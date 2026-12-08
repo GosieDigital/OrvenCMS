@@ -1,0 +1,21 @@
+{
+  "name": "@orven/playground",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Runnable SDK walkthrough against a running OrvenCMS server.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "start": "tsx --conditions=@orven/source --env-file-if-exists=../../.env src/main.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "eslint .",
+    "clean": "node ../../scripts/clean-package.mjs"
+  },
+  "dependencies": {
+    "@orven/sdk": "workspace:*"
+  },
+  "devDependencies": {
+    "@orven/config": "workspace:*",
+    "tsx": "^4.23.15"
+  }
+}

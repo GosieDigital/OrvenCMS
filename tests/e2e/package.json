@@ -1,0 +1,21 @@
+{
+  "name": "@orven/test-e2e",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Browser end-to-end tests of the admin against a real server and database.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "test:e2e": "playwright test",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "eslint .",
+    "clean": "node ../../scripts/clean-package.mjs playwright-report test-results"
+  },
+  "devDependencies": {
+    "@orven/admin": "workspace:*",
+    "@orven/config": "workspace:*",
+    "@orven/server": "workspace:*",
+    "@orven/testing": "workspace:*",
+    "@playwright/test": "^1.65.2"
+  }
+}

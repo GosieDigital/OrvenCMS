@@ -1,0 +1,142 @@
+import { ForbiddenError, scopeContains, type ResourceScope } from '@orven/core';
+
+/**
+ * Permissions are `<resource>:<action>` strings owned by OrvenCMS. They are
+ * independent of any identity provider: an IdP tells us *who* a user is, Orven
+ * decides *what* they may do.
+ */
+export const PERMISSIONS = [
+  'organization:read',
+  'organization:update',
+  'organization:delete',
+  'member:manage',
+  'brand:read',
+  'brand:create',
+  'brand:update',
+  'location:read',
+  'location:create',
+  'location:update',
+  'dish:read',
+  'dish:create',
+  'dish:update',
+  'dish:delete',
+  'menu:read',
+  'menu:write',
+  'media:read',
+  'media:write',
+] as const;
+
+export type Permission = (typeof PERMISSIONS)[number];
+
+const READ_PERMISSIONS: readonly Permission[] = PERMISSIONS.filter((permission) =>
+  permission.endsWith(':read'),
+);
+
+/** Built-in roles. Custom roles are planned (see ADR 0007). */
+export const ROLE_PERMISSIONS = {
+  owner: PERMISSIONS,
+  admin: PERMISSIONS.filter((permission) => permission !== 'organization:delete'),
+  editor: [
+    ...READ_PERMISSIONS,
+    'location:update',
+    'dish:create',
+    'dish:update',
+    'dish:delete',
+    'menu:write',
+    'media:write',
+  ],
+  viewer: READ_PERMISSIONS,
+} as const satisfies Record<string, readonly Permission[]>;
+
+export type Role = keyof typeof ROLE_PERMISSIONS;
+
+export const ROLES = Object.keys(ROLE_PERMISSIONS) as Role[];
+
+export function isRole(value: unknown): value is Role {
+  return typeof value === 'string' && Object.hasOwn(ROLE_PERMISSIONS, value);
+}
+
+export function roleHasPermission(role: Role, permission: Permission): boolean {
+  return (ROLE_PERMISSIONS[role] as readonly Permission[]).includes(permission);
+}
+
+/** A role granted to a user at a position in the tenant hierarchy. */
+export interface RoleAssignment {
+  id: string;
+  userId: string;
+  role: Role;
+  scope: ResourceScope;
+}
+
+/** The authenticated user together with all of their role assignments. */
+export interface AuthorizationSubject {
+  userId: string;
+  assignments: readonly RoleAssignment[];
+}
+
+/**
+ * True when one of the subject's assignments grants `permission` at a scope
+ * that contains `resource` (organization ⊇ brand ⊇ location).
+ */
+export function can(
+  subject: AuthorizationSubject,
+  permission: Permission,
+  resource: ResourceScope,
+): boolean {
+  return subject.assignments.some(
+    (assignment) =>
+      roleHasPermission(assignment.role, permission) && scopeContains(assignment.scope, resource),
+  );
+}
+
+/** Throws `ForbiddenError` unless `can(...)` holds. */
+export function authorize(
+  subject: AuthorizationSubject,
+  permission: Permission,
+  resource: ResourceScope,
+): void {
+  if (!can(subject, permission, resource)) {
+    throw new ForbiddenError(`Missing permission "${permission}"`, {
+      details: { permission, scope: resource.level },
+    });
+  }
+}
+
+/** True when the subject holds any role inside the organization. */
+export function isMemberOf(subject: AuthorizationSubject, organizationId: string): boolean {
+  return subject.assignments.some(
+    (assignment) => assignment.scope.organizationId === organizationId,
+  );
+}
+
+export function organizationIdsOf(subject: AuthorizationSubject): string[] {
+  return [...new Set(subject.assignments.map((assignment) => assignment.scope.organizationId))];
+}
+
+/**
+ * Describes which part of an organization a subject may access with a
+ * permission. Used to build server-side query filters for list endpoints.
+ */
+export type ScopeAccess =
+  | { kind: 'organization' }
+  | { kind: 'partial'; brandIds: readonly string[]; locationIds: readonly string[] }
+  | { kind: 'none' };
+
+export function resolveAccess(
+  subject: AuthorizationSubject,
+  permission: Permission,
+  organizationId: string,
+): ScopeAccess {
+  const brandIds = new Set<string>();
+  const locationIds = new Set<string>();
+  for (const assignment of subject.assignments) {
+    const { scope } = assignment;
+    if (scope.organizationId !== organizationId) continue;
+    if (!roleHasPermission(assignment.role, permission)) continue;
+    if (scope.level === 'organization') return { kind: 'organization' };
+    if (scope.level === 'brand') brandIds.add(scope.brandId);
+    else locationIds.add(scope.locationId);
+  }
+  if (brandIds.size === 0 && locationIds.size === 0) return { kind: 'none' };
+  return { kind: 'partial', brandIds: [...brandIds], locationIds: [...locationIds] };
+}

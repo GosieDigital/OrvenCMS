@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest';
+import { OrvenApiError, createOrvenClient } from './index.js';
+
+function recordingFetch(response: Response) {
+  const calls: { url: string; init: RequestInit | undefined }[] = [];
+  const fetch: typeof globalThis.fetch = (input, init) => {
+    const url = input instanceof Request ? input.url : input.toString();
+    calls.push({ url, init });
+    return Promise.resolve(response);
+  };
+  return { calls, fetch };
+}
+
+describe('createOrvenClient', () => {
+  it('sends authenticated JSON requests with query parameters', async () => {
+    const { calls, fetch } = recordingFetch(Response.json({ data: [], nextCursor: null }));
+    const client = createOrvenClient({
+      baseUrl: 'https://cms.example.com/',
+      token: () => 'tok',
+      fetch,
+    });
+    await client.dishes.list('org-1', { limit: 5, status: 'published', brandId: undefined });
+    expect(calls[0]?.url).toBe(
+      'https://cms.example.com/v1/organizations/org-1/dishes?limit=5&status=published',
+    );
+    expect((calls[0]?.init?.headers as Record<string, string>).authorization).toBe('Bearer tok');
+  });
+
+  it('serializes bodies', async () => {
+    const { calls, fetch } = recordingFetch(Response.json({ id: 'o1' }, { status: 201 }));
+    const client = createOrvenClient({ baseUrl: 'http://api', fetch });
+    await client.organizations.create({ name: 'Org' });
+    expect(calls[0]?.init?.method).toBe('POST');
+    expect(calls[0]?.init?.body).toBe('{"name":"Org"}');
+  });
+
+  it('throws OrvenApiError carrying the problem document', async () => {
+    const problem = {
+      type: 'urn:orven:problem:not_found',
+      title: 'Not Found',
+      status: 404,
+      detail: 'Dish "x" not found',
+      code: 'not_found',
+    };
+    const { fetch } = recordingFetch(new Response(JSON.stringify(problem), { status: 404 }));
+    const client = createOrvenClient({ baseUrl: 'http://api', fetch });
+    const error = await client.dishes.get('o', 'x').catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(OrvenApiError);
+    expect(error).toMatchObject({ status: 404, code: 'not_found', message: 'Dish "x" not found' });
+  });
+
+  it('handles 204 responses', async () => {
+    const { fetch } = recordingFetch(new Response(null, { status: 204 }));
+    const client = createOrvenClient({ baseUrl: 'http://api', fetch });
+    await expect(client.dishes.delete('o', 'd')).resolves.toBeUndefined();
+  });
+});

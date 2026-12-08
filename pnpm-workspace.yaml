@@ -1,0 +1,8 @@
+packages:
+  - apps/*
+  - packages/*
+  - tests/*
+
+# Only allow lifecycle scripts for packages that genuinely need them.
+onlyBuiltDependencies:
+  - esbuild

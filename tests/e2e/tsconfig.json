@@ -1,0 +1,4 @@
+{
+  "extends": "@orven/config/tsconfig/node.json",
+  "include": ["tests", "playwright.config.ts"]
+}

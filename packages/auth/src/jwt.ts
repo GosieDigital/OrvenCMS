@@ -1,0 +1,199 @@
+import { AuthenticationError, ConfigurationError, OrvenError } from '@orven/core';
+import {
+  SignJWT,
+  createRemoteJWKSet,
+  errors as joseErrors,
+  jwtVerify,
+  type JWTVerifyGetKey,
+} from 'jose';
+import { z } from 'zod';
+import type { AuthenticatedIdentity, Authenticator } from './types.js';
+
+const claimsSchema = z.object({
+  iss: z.string().min(1),
+  sub: z.string().min(1).max(255),
+  email: z.string().optional(),
+  name: z.string().optional(),
+});
+
+type VerificationKey = JWTVerifyGetKey | Uint8Array;
+
+interface JwtAuthenticatorOptions {
+  kind: string;
+  key: VerificationKey;
+  issuer: string;
+  audience: string;
+  algorithms: string[];
+  clockToleranceSeconds?: number;
+}
+
+function createJwtAuthenticator(options: JwtAuthenticatorOptions): Authenticator {
+  const verifyOptions = {
+    issuer: options.issuer,
+    audience: options.audience,
+    algorithms: options.algorithms,
+    clockTolerance: options.clockToleranceSeconds ?? 5,
+    requiredClaims: ['sub', 'exp'],
+  };
+
+  return {
+    kind: options.kind,
+    async authenticate(token): Promise<AuthenticatedIdentity> {
+      let payload: unknown;
+      try {
+        const result =
+          options.key instanceof Uint8Array
+            ? await jwtVerify(token, options.key, verifyOptions)
+            : await jwtVerify(token, options.key, verifyOptions);
+        payload = result.payload;
+      } catch (error) {
+        if (error instanceof joseErrors.JWKSTimeout || !(error instanceof joseErrors.JOSEError)) {
+          // Infrastructure problem (JWKS unreachable, unexpected failure): not the caller's fault.
+          throw new OrvenError('internal', 'Token verification is unavailable', { cause: error });
+        }
+        throw new AuthenticationError('Invalid or expired access token', { cause: error });
+      }
+      const claims = claimsSchema.safeParse(payload);
+      if (!claims.success) {
+        throw new AuthenticationError('Access token is missing required claims', {
+          cause: claims.error,
+        });
+      }
+      return {
+        issuer: claims.data.iss,
+        subject: claims.data.sub,
+        email: claims.data.email,
+        name: claims.data.name,
+      };
+    },
+  };
+}
+
+export interface OidcAuthenticatorOptions {
+  /** Expected `iss` claim, e.g. `https://auth.example.com/realms/orven`. */
+  issuer: string;
+  /** Expected `aud` claim (the API's client id / resource identifier). */
+  audience: string;
+  /** JWKS endpoint. When omitted it is discovered from the issuer's OIDC metadata. */
+  jwksUri?: string;
+  algorithms?: string[];
+  clockToleranceSeconds?: number;
+  /** Injectable for tests or custom key resolution. Takes precedence over `jwksUri`. */
+  keyResolver?: JWTVerifyGetKey;
+  fetch?: typeof globalThis.fetch;
+}
+
+async function discoverJwksUri(issuer: string, fetchImpl: typeof globalThis.fetch): Promise<URL> {
+  const url = new URL(`${issuer.replace(/\/$/, '')}/.well-known/openid-configuration`);
+  const response = await fetchImpl(url);
+  if (!response.ok) {
+    throw new OrvenError('internal', `OIDC discovery failed with status ${response.status}`);
+  }
+  const metadata = z.object({ jwks_uri: z.url() }).parse(await response.json());
+  return new URL(metadata.jwks_uri);
+}
+
+/**
+ * Verifies RS/ES/PS-signed access tokens issued by any OIDC-compliant identity
+ * provider (Keycloak, Auth0, Entra ID, Zitadel, Authentik, …).
+ */
+export function createOidcAuthenticator(options: OidcAuthenticatorOptions): Authenticator {
+  const fetchImpl = options.fetch ?? globalThis.fetch;
+  let resolver: JWTVerifyGetKey | undefined = options.keyResolver;
+  let pending: Promise<JWTVerifyGetKey> | undefined;
+
+  const getResolver = async (): Promise<JWTVerifyGetKey> => {
+    if (resolver) return resolver;
+    pending ??= (async () => {
+      const jwksUrl = options.jwksUri
+        ? new URL(options.jwksUri)
+        : await discoverJwksUri(options.issuer, fetchImpl);
+      resolver = createRemoteJWKSet(jwksUrl);
+      return resolver;
+    })().catch((error: unknown) => {
+      pending = undefined; // allow a retry on the next request
+      throw error;
+    });
+    return pending;
+  };
+
+  const lazyKey: JWTVerifyGetKey = async (header, token) => {
+    const resolve = await getResolver();
+    return resolve(header, token);
+  };
+
+  return createJwtAuthenticator({
+    kind: 'oidc',
+    key: lazyKey,
+    issuer: options.issuer,
+    audience: options.audience,
+    algorithms: options.algorithms ?? ['RS256', 'ES256', 'PS256', 'EdDSA'],
+    ...(options.clockToleranceSeconds === undefined
+      ? {}
+      : { clockToleranceSeconds: options.clockToleranceSeconds }),
+  });
+}
+
+export interface LocalJwtOptions {
+  /** Shared HMAC secret. Must be at least 32 characters. */
+  secret: string;
+  issuer: string;
+  audience: string;
+}
+
+const MIN_SECRET_LENGTH = 32;
+
+function secretKey(secret: string): Uint8Array {
+  if (secret.length < MIN_SECRET_LENGTH) {
+    throw new ConfigurationError(
+      `Local JWT secret must be at least ${MIN_SECRET_LENGTH} characters long`,
+    );
+  }
+  return new TextEncoder().encode(secret);
+}
+
+/**
+ * HS256 tokens signed with a shared secret. Intended for local development,
+ * automated tests and trusted service-to-service calls – not as a replacement
+ * for an identity provider in multi-user production deployments.
+ */
+export function createLocalJwtAuthenticator(options: LocalJwtOptions): Authenticator {
+  return createJwtAuthenticator({
+    kind: 'local',
+    key: secretKey(options.secret),
+    issuer: options.issuer,
+    audience: options.audience,
+    algorithms: ['HS256'],
+  });
+}
+
+export interface SignLocalTokenOptions extends LocalJwtOptions {
+  subject: string;
+  email?: string;
+  name?: string;
+  /** jose time span, e.g. "1h". Defaults to "1h". */
+  expiresIn?: string;
+}
+
+export async function signLocalToken(options: SignLocalTokenOptions): Promise<string> {
+  const claims = {
+    ...(options.email === undefined ? {} : { email: options.email }),
+    ...(options.name === undefined ? {} : { name: options.name }),
+  };
+  return new SignJWT(claims)
+    .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
+    .setIssuer(options.issuer)
+    .setAudience(options.audience)
+    .setSubject(options.subject)
+    .setIssuedAt()
+    .setExpirationTime(options.expiresIn ?? '1h')
+    .sign(secretKey(options.secret));
+}
+
+/** Extracts the token from an `Authorization: Bearer <token>` header value. */
+export function extractBearerToken(header: string | null | undefined): string {
+  if (!header) throw new AuthenticationError('Missing Authorization header');
+  const match = /^Bearer\s+(\S+)$/i.exec(header.trim());
+  if (!match?.[1]) throw new AuthenticationError('Authorization header must use the Bearer scheme');
+  return match[1];
+}

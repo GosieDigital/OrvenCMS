@@ -1,0 +1,41 @@
+{
+  "name": "orvencms",
+  "version": "0.0.1",
+  "private": true,
+  "description": "OrvenCMS \u2013 open-source, API-first headless CMS for hospitality.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22.12.0",
+    "pnpm": ">=10.0.0"
+  },
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "test:watch": "turbo run test:watch",
+    "test:integration": "turbo run test:integration",
+    "test:e2e": "turbo run test:e2e",
+    "clean": "turbo run clean && node scripts/clean-root.mjs",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check:graph": "node scripts/check-package-graph.mjs",
+    "check": "pnpm check:graph && pnpm format:check && turbo run lint typecheck test build",
+    "db:migrate": "pnpm --filter @orven/server db:migrate",
+    "db:seed": "pnpm --filter @orven/server db:seed",
+    "infra:up": "docker compose -f infrastructure/development/docker-compose.yml up -d",
+    "infra:down": "docker compose -f infrastructure/development/docker-compose.yml down"
+  },
+  "devDependencies": {
+    "@orven/config": "workspace:*",
+    "@types/node": "^22.19.0",
+    "eslint": "^10.16.0",
+    "prettier": "^3.10.2",
+    "turbo": "^2.11.14",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "name": "@orven/docs",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Generates the OrvenCMS API reference (OpenAPI document + static HTML).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "build": "tsx src/build.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "clean": "node ../../scripts/clean-package.mjs"
+  },
+  "dependencies": {
+    "@orven/api": "workspace:*"
+  },
+  "devDependencies": {
+    "@orven/config": "workspace:*",
+    "tsx": "^4.23.15"
+  }
+}

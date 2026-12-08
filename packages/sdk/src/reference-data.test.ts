@@ -1,0 +1,12 @@
+import { describe, expect, it } from 'vitest';
+import { PUBLICATION_STATUSES as DOMAIN_STATUSES } from '@orven/content';
+import { ALLERGENS as DOMAIN_ALLERGENS, DIETARY_TAGS as DOMAIN_TAGS } from '@orven/gastronomy';
+import { ALLERGENS, DIETARY_TAGS, PUBLICATION_STATUSES } from './index.js';
+
+describe('reference data', () => {
+  it('matches the domain definitions', () => {
+    expect(ALLERGENS).toEqual(DOMAIN_ALLERGENS);
+    expect(DIETARY_TAGS).toEqual(DOMAIN_TAGS);
+    expect(PUBLICATION_STATUSES).toEqual(DOMAIN_STATUSES);
+  });
+});

@@ -1,0 +1,43 @@
+{
+  "name": "@orven/server",
+  "version": "0.0.1",
+  "private": true,
+  "description": "OrvenCMS server: composes the packages into a runnable modular monolith.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@orven/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "dev": "tsx watch --conditions=@orven/source --env-file-if-exists=../../.env src/main.ts",
+    "start": "node --env-file-if-exists=../../.env dist/main.js",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "clean": "node ../../scripts/clean-package.mjs",
+    "db:migrate": "tsx --conditions=@orven/source --env-file-if-exists=../../.env src/cli/migrate.ts",
+    "db:seed": "tsx --conditions=@orven/source --env-file-if-exists=../../.env src/cli/seed.ts",
+    "token": "tsx --conditions=@orven/source --env-file-if-exists=../../.env src/cli/token.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.11",
+    "@orven/api": "workspace:*",
+    "@orven/auth": "workspace:*",
+    "@orven/core": "workspace:*",
+    "@orven/database": "workspace:*",
+    "@orven/gastronomy": "workspace:*",
+    "@orven/logger": "workspace:*",
+    "@orven/plugins": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@orven/config": "workspace:*",
+    "tsx": "^4.23.15"
+  }
+}

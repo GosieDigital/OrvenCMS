@@ -1,0 +1,38 @@
+{
+  "name": "@orven/testing",
+  "version": "0.0.1",
+  "description": "Shared test utilities: test databases, token signing, adapter conformance suites.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "private": true,
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "@orven/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "clean": "node ../../scripts/clean-package.mjs"
+  },
+  "dependencies": {
+    "@orven/auth": "workspace:*",
+    "@orven/gastronomy": "workspace:*",
+    "@orven/storage": "workspace:*"
+  },
+  "devDependencies": {
+    "@orven/config": "workspace:*"
+  },
+  "peerDependencies": {
+    "vitest": "^5.0.0"
+  }
+}
