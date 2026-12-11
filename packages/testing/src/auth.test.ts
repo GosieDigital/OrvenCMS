@@ -13,7 +13,7 @@ describe('test helpers', () => {
     const repositories = createInMemoryGastronomyRepositories();
     const service = createGastronomyService({ repositories });
     const organization = await service.organizations.create(
-      { userId: 'u', assignments: [] },
+      { userId: 'u', assignments: [], platformPermissions: ['platform:create-organization'] },
       fixtures.organization(),
     );
     const actor = {

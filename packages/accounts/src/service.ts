@@ -38,7 +38,9 @@ import {
   ROLES,
   assertCanManageRole,
   assertTenantContext,
-  roleHasPermission,
+  type PlatformGrant,
+  type PlatformGrantRepository,
+  type PlatformPermission,
   type RoleAssignment,
   type RoleAssignmentRepository,
   type TenantContext,
@@ -92,15 +94,36 @@ export type SetupInput = z.input<typeof setupInputSchema>;
 export const loginInputSchema = z.strictObject({ email: emailSchema, password: passwordSchema });
 export type LoginInput = z.input<typeof loginInputSchema>;
 
-export const addMemberInputSchema = z.strictObject({
-  email: emailSchema,
-  role: z.enum(ROLES as [string, ...string[]]),
-  brandId: z.uuid().nullable().optional(),
-  locationId: z.uuid().nullable().optional(),
-  /** Self-hosted: create a local account when no user has this email yet. */
-  displayName: displayNameSchema.optional(),
-  password: passwordSchema.optional(),
-});
+/**
+ * Granting a role (ADR 0014). The target is one of:
+ *
+ * - `userId` of an account that is already a member of this organization
+ *   (another role or scope for an existing member), or of any account when the
+ *   caller holds the platform permission `platform:provision-membership`;
+ * - `email` of an account that is already a member of this organization;
+ * - `email` + `password` (+ `displayName`), self-hosted only: a new local
+ *   account is created together with its first role, atomically.
+ *
+ * An email address never links an existing account that is not a member yet.
+ */
+export const addMemberInputSchema = z
+  .strictObject({
+    email: emailSchema.optional(),
+    userId: z.uuid().optional(),
+    role: z.enum(ROLES as [string, ...string[]]),
+    brandId: z.uuid().nullable().optional(),
+    locationId: z.uuid().nullable().optional(),
+    displayName: displayNameSchema.optional(),
+    password: passwordSchema.optional(),
+  })
+  .refine((value) => (value.email === undefined) !== (value.userId === undefined), {
+    error: 'Provide either email or userId',
+    path: ['email'],
+  })
+  .refine((value) => value.password === undefined || value.email !== undefined, {
+    error: 'A new local account needs an email address',
+    path: ['password'],
+  });
 export type AddMemberInput = z.input<typeof addMemberInputSchema>;
 
 export interface SessionPolicy {
@@ -122,6 +145,8 @@ export interface AccountsServiceDependencies {
   accounts: AccountRepository;
   sessions: SessionRepository;
   roleAssignments: RoleAssignmentRepository;
+  /** Platform grants (ADR 0014); needed by the operator recovery commands. */
+  platformGrants?: PlatformGrantRepository;
   /** Optional shared secret required by the setup endpoint (hardening). */
   setupToken?: string | undefined;
   /**
@@ -168,6 +193,11 @@ export function createAccountsService(deps: AccountsServiceDependencies) {
   const policy = deps.sessionPolicy ?? DEFAULT_SESSION_POLICY;
   const hash = (password: string) => hashPassword(password, deps.passwordParameters);
   const isSelfHosted = deps.deploymentMode === 'self-hosted';
+
+  const requirePlatformGrants = (): PlatformGrantRepository => {
+    if (!deps.platformGrants) throw new InvalidStateError('Platform grants are not configured');
+    return deps.platformGrants;
+  };
 
   const requireSelfHosted = (what: string) => {
     if (!isSelfHosted) {
@@ -465,32 +495,50 @@ export function createAccountsService(deps: AccountsServiceDependencies) {
   };
 
   /**
-   * Local accounts are identified only by an email nobody verified, and their
-   * password is known to whoever created them. A local account may therefore
-   * join another organization only through someone who already manages it:
-   * the caller must hold organization-level `member:manage` in an organization
-   * the account belongs to. Identity-provider users are matched freely; their
-   * email is stored only when the provider verified it.
+   * Uniform answer for every target that is not (yet) a member: unknown
+   * address, unknown user id, or an existing account of another organization.
+   * The response never tells which, so it cannot be used to probe accounts.
    */
-  const assertMayLink = async (tenant: TenantContext, user: OrvenUser) => {
-    if (user.issuer !== LOCAL_ISSUER) return;
-    const theirOrganizations = new Set(
-      (await deps.roleAssignments.listForUser(user.id)).map(
-        (assignment) => assignment.scope.organizationId,
-      ),
-    );
-    if (theirOrganizations.has(tenant.organizationId)) return;
-    const vouched = (await deps.roleAssignments.listForUser(tenant.userId)).some(
-      (assignment) =>
-        assignment.scope.level === 'organization' &&
-        theirOrganizations.has(assignment.scope.organizationId) &&
-        roleHasPermission(assignment.role, 'member:manage'),
-    );
-    if (!vouched) {
-      throw new ForbiddenError(
-        'This email belongs to an account of another organization; the installation operator can grant access with the admin CLI',
-      );
+  const notAMember = () =>
+    new NotFoundError('Member', undefined, {
+      details: {
+        hint: isSelfHosted
+          ? 'No member of this organization matches. Create a new local account by providing a display name and an initial password, or ask the installation operator to provision an existing account.'
+          : 'No member of this organization matches. Existing accounts join through an invitation or operator provisioning.',
+      },
+    });
+
+  /** Resolves the target of `members.add` without ever linking by email alone. */
+  const resolveMemberTarget = async (
+    tenant: TenantContext,
+    data: z.output<typeof addMemberInputSchema>,
+  ): Promise<{ userId: string; provisioned: boolean }> => {
+    const current = await deps.roleAssignments.listForOrganization(tenant.organizationId);
+    const memberIds = new Set(current.map((assignment) => assignment.userId));
+
+    if (data.userId !== undefined) {
+      if (memberIds.has(data.userId)) return { userId: data.userId, provisioned: false };
+      // Trusted provisioning: an explicit platform grant, never an
+      // organization role (ADR 0014).
+      if (tenant.platformPermissions.has('platform:provision-membership')) {
+        const user = await deps.accounts.findUserById(data.userId);
+        if (user) return { userId: user.id, provisioned: true };
+      }
+      throw notAMember();
     }
+
+    const email = (data.email ?? '').toLowerCase();
+    const matches = (await deps.accounts.findUsersByIds([...memberIds])).filter(
+      (user) => user.email?.toLowerCase() === email,
+    );
+    const [only, ...others] = matches;
+    if (!only) throw notAMember();
+    if (others.length > 0) {
+      throw new ConflictError('Several members share this email address; use their userId', {
+        details: { field: 'email' },
+      });
+    }
+    return { userId: only.id, provisioned: false };
   };
 
   const members = {
@@ -509,7 +557,7 @@ export function createAccountsService(deps: AccountsServiceDependencies) {
       tenant: TenantContext,
       input: AddMemberInput,
       verifyScope: (scope: ResourceScope) => Promise<void>,
-    ): Promise<MemberView> {
+    ): Promise<MemberView & { provisioned: boolean }> {
       assertTenantContext(tenant);
       const data = parse(addMemberInputSchema, input, 'member');
       const role = data.role as RoleAssignment['role'];
@@ -521,54 +569,53 @@ export function createAccountsService(deps: AccountsServiceDependencies) {
       }
       assertCanManageRole(tenant, role, scope);
 
-      let user = await deps.accounts.findUserByEmail(data.email);
-      if (user) {
-        if (data.password !== undefined) {
-          // Never silently ignore a password the caller expects to be used.
-          throw new ConflictError(
-            'An account with this email already exists; add it without a password',
-            { details: { field: 'password' } },
-          );
-        }
-        await assertMayLink(tenant, user);
-      } else {
-        if (!isSelfHosted || data.password === undefined) {
-          throw new NotFoundError('User', data.email, {
-            details: {
-              hint: isSelfHosted
-                ? 'Provide a display name and an initial password to create a local account'
-                : 'The user must sign in through the identity provider first',
-            },
-          });
-        }
-        // Whoever creates a local account knows its password, so only
+      let provisioned = false;
+      let assignment: RoleAssignment;
+      if (data.password !== undefined) {
+        // A new local account. Whoever creates it knows its password, so only
         // organization-wide member managers (owners, admins) may create one.
+        if (!isSelfHosted) {
+          throw new InvalidStateError('Local accounts exist only in self-hosted installations');
+        }
         if (!tenant.can('member:manage', organizationScope(tenant.organizationId))) {
           throw new ForbiddenError(
             'Only organization owners and admins can create accounts; ask them to add this person',
           );
         }
-        passwordIssue(data.password, [data.email, data.displayName ?? ''], ['password']);
-        user = await deps.accounts.createLocalUser(
-          { id: generateId(), email: data.email, displayName: data.displayName ?? data.email },
+        const email = data.email ?? '';
+        passwordIssue(data.password, [email, data.displayName ?? ''], ['password']);
+        // Account and first role in one transaction. An address that already
+        // belongs to any account is a conflict: it is never linked (ADR 0014).
+        const user = await deps.accounts.createLocalUser(
+          { id: generateId(), email, displayName: data.displayName ?? email },
           await hash(data.password),
+          { role, scope },
         );
+        const created = (
+          await deps.roleAssignments.listForOrganization(tenant.organizationId)
+        ).find((candidate) => candidate.userId === user.id);
+        if (!created) throw new InvalidStateError('Member could not be loaded');
+        assignment = created;
+      } else {
+        const target = await resolveMemberTarget(tenant, data);
+        const existing = await deps.roleAssignments.listForOrganization(tenant.organizationId);
+        if (
+          existing.some(
+            (candidate) =>
+              candidate.userId === target.userId &&
+              candidate.role === role &&
+              JSON.stringify(candidate.scope) === JSON.stringify(scope),
+          )
+        ) {
+          throw new ConflictError('The member already has this role');
+        }
+        // The unique constraint on role assignments settles concurrent grants.
+        assignment = await deps.roleAssignments.assign({ userId: target.userId, role, scope });
+        provisioned = target.provisioned;
       }
-      const existing = await deps.roleAssignments.listForOrganization(tenant.organizationId);
-      if (
-        existing.some(
-          (assignment) =>
-            assignment.userId === user.id &&
-            assignment.role === role &&
-            JSON.stringify(assignment.scope) === JSON.stringify(scope),
-        )
-      ) {
-        throw new ConflictError('The member already has this role');
-      }
-      const assignment = await deps.roleAssignments.assign({ userId: user.id, role, scope });
       const [view] = await toMembers([assignment]);
       if (!view) throw new InvalidStateError('Member could not be loaded');
-      return view;
+      return { ...view, provisioned };
     },
 
     /** Revokes a role assignment, with the same escalation guard as `add`. */
@@ -596,37 +643,61 @@ export function createAccountsService(deps: AccountsServiceDependencies) {
       await deps.sessions.deleteForUser(account.userId);
     },
 
-    /** Creates (or reuses) a local user and grants it the owner role. */
-    async grantOwner(input: {
-      email: string;
-      displayName: string;
-      password?: string | undefined;
-      organizationId: string;
-    }): Promise<OrvenUser> {
+    /**
+     * Grants the owner role (operator CLI). The target is either an existing
+     * account named by its user id, or a new local account created from email,
+     * display name and password. An email address is never resolved to an
+     * existing account: unverified local addresses can be squatted (SEC-01).
+     */
+    async grantOwner(
+      input:
+        | { organizationId: string; userId: string }
+        | { organizationId: string; email: string; displayName: string; password: string },
+    ): Promise<OrvenUser> {
+      const scope = organizationScope(input.organizationId);
+      if ('userId' in input) {
+        const user = await deps.accounts.findUserById(input.userId);
+        if (!user) throw new NotFoundError('User', input.userId);
+        const assignments = await deps.roleAssignments.listForUser(user.id);
+        const isOwner = assignments.some(
+          (assignment) =>
+            assignment.role === 'owner' &&
+            assignment.scope.level === 'organization' &&
+            assignment.scope.organizationId === input.organizationId,
+        );
+        if (!isOwner) await deps.roleAssignments.assign({ userId: user.id, role: 'owner', scope });
+        return user;
+      }
       requireSelfHosted('Creating local users');
       const email = parse(emailSchema, input.email, 'email');
-      let user = await deps.accounts.findUserByEmail(email);
-      if (!user) {
-        if (input.password === undefined) throw new NotFoundError('User', email);
-        passwordIssue(input.password, [email, input.displayName], ['password']);
-        user = await deps.accounts.createLocalUser(
-          { id: generateId(), email, displayName: input.displayName },
-          await hash(input.password),
-        );
-      }
-      const assignments = await deps.roleAssignments.listForUser(user.id);
-      const isOwner = assignments.some(
-        (assignment) =>
-          assignment.role === 'owner' && assignment.scope.organizationId === input.organizationId,
+      passwordIssue(input.password, [email, input.displayName], ['password']);
+      return deps.accounts.createLocalUser(
+        { id: generateId(), email, displayName: input.displayName },
+        await hash(input.password),
+        { role: 'owner', scope },
       );
-      if (!isOwner) {
-        await deps.roleAssignments.assign({
-          userId: user.id,
-          role: 'owner',
-          scope: organizationScope(input.organizationId),
-        });
-      }
+    },
+
+    /** Explicit platform grants (operator CLI, ADR 0014). */
+    async grantPlatform(userId: string, permission: PlatformPermission): Promise<OrvenUser> {
+      const grants = requirePlatformGrants();
+      const user = await deps.accounts.findUserById(userId);
+      if (!user) throw new NotFoundError('User', userId);
+      await grants.grant({ userId: user.id, permission, grantedBy: null, source: 'operator-cli' });
       return user;
+    },
+
+    async revokePlatform(userId: string, permission: PlatformPermission): Promise<boolean> {
+      return requirePlatformGrants().revoke(userId, permission);
+    },
+
+    listPlatformGrants(): Promise<PlatformGrant[]> {
+      return requirePlatformGrants().list();
+    },
+
+    /** All accounts using an address (operator display only; never used to grant access). */
+    findUsersByEmail(email: string): Promise<OrvenUser[]> {
+      return deps.accounts.findUsersByEmail(parse(emailSchema, email, 'email'));
     },
   };
 

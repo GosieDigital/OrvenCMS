@@ -14,8 +14,8 @@ describeStorageConformance('local filesystem', async () => {
 });
 
 /**
- * The S3 suite runs when an S3-compatible endpoint is configured, e.g. MinIO from
- * `docker compose --profile s3 up` with ORVEN_TEST_S3_ENDPOINT=http://localhost:9000.
+ * The S3 suite runs when an S3-compatible endpoint is configured through ORVEN_TEST_S3_ENDPOINT
+ * (see infrastructure/development/README.md).
  */
 const s3 = {
   endpoint: process.env.ORVEN_TEST_S3_ENDPOINT,

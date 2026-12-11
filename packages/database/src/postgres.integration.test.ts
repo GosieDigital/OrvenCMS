@@ -84,9 +84,11 @@ describe('migrations', () => {
       '0002_setup_auth_content',
       '0003_published_slug',
       '0004_media_scope',
+      '0005_platform_grants',
     ]);
     expect(status.every((migration) => migration.executedAt instanceof Date)).toBe(true);
 
+    expect(await migrateDown(database.db)).toEqual(['Down 0005_platform_grants']);
     expect(await migrateDown(database.db)).toEqual(['Down 0004_media_scope']);
     expect(await migrateDown(database.db)).toEqual(['Down 0003_published_slug']);
     expect(await migrateDown(database.db)).toEqual(['Down 0002_setup_auth_content']);
@@ -100,6 +102,7 @@ describe('migrations', () => {
       'Up 0002_setup_auth_content',
       'Up 0003_published_slug',
       'Up 0004_media_scope',
+      'Up 0005_platform_grants',
     ]);
     expect(await migrateToLatest(database.db)).toEqual([]);
   });

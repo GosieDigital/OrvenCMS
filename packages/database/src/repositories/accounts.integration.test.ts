@@ -110,7 +110,12 @@ describe('setup', () => {
       email: 'acme@example.com',
       displayName: 'acme',
     });
-    expect(await repos.accounts.findUserByEmail('ACME@example.COM')).toEqual(user);
+    expect(await repos.accounts.findUsersByEmail('ACME@example.COM')).toEqual([user]);
+    // ADR 0014: the setup administrator holds both platform grants.
+    expect(await repos.platformGrants.listForUser(record.user.id)).toEqual([
+      'platform:create-organization',
+      'platform:provision-membership',
+    ]);
     expect(await repos.accounts.findLocalAccountByEmail('Acme@Example.com')).toEqual({
       userId: record.user.id,
       email: 'acme@example.com',
@@ -221,7 +226,7 @@ describe('local accounts', () => {
       subject: user.id,
       email: 'ann@example.com',
     });
-    expect(await repos.accounts.findUserByEmail('ann@EXAMPLE.com')).toEqual(user);
+    expect(await repos.accounts.findUsersByEmail('ann@EXAMPLE.com')).toEqual([user]);
     expect(await repos.accounts.findUsersByIds([user.id, generateId(), 'bad'])).toEqual([user]);
     expect(await repos.accounts.findUsersByIds([])).toEqual([]);
 
@@ -309,7 +314,7 @@ describe('local accounts', () => {
     });
     expect(await repos.accounts.findLocalAccountByUserId(generateId())).toBeNull();
     expect(await repos.accounts.findLocalAccountByEmail('missing@example.com')).toBeNull();
-    expect(await repos.accounts.findUserByEmail('missing@example.com')).toBeNull();
+    expect(await repos.accounts.findUsersByEmail('missing@example.com')).toEqual([]);
   });
 });
 

@@ -162,3 +162,21 @@ describe('assertCanManageRole (escalation guard)', () => {
     );
   });
 });
+
+describe('tenant context permission sets', () => {
+  it('cannot be extended at runtime (platform and organization permissions)', () => {
+    const tenant = createTenantContext(
+      { ...subject({ role: 'viewer', scope: organizationScope(ORG) }), platformPermissions: [] },
+      ORG,
+      { auth },
+    );
+    const platform = tenant.platformPermissions as unknown as Set<string>;
+    const permissions = tenant.permissions as unknown as Set<string>;
+    expect(() => platform.add('platform:provision-membership')).toThrow(TypeError);
+    expect(() => permissions.add('member:manage')).toThrow(TypeError);
+    expect(tenant.platformPermissions.has('platform:provision-membership')).toBe(false);
+    expect(tenant.permissions.has('member:manage')).toBe(false);
+    expect(tenant.permissions.has('organization:read')).toBe(true);
+    expect([...tenant.permissions]).toContain('organization:read');
+  });
+});

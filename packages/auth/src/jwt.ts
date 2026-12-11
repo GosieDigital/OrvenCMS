@@ -28,9 +28,10 @@ interface JwtAuthenticatorOptions {
   algorithms: string[];
   clockToleranceSeconds?: number;
   /**
-   * Keep the `email` claim only when `email_verified` is true. Emails are used
-   * to find existing users (adding members), so an unverified address must
-   * never be stored: it would let anyone claim someone else's address.
+   * Keep the `email` claim only when `email_verified` is true. An address
+   * identifies an existing member when roles are added (never a non-member,
+   * ADR 0014), so an unverified one must never be stored: it would let anyone
+   * claim someone else's address.
    */
   requireVerifiedEmail: boolean;
 }

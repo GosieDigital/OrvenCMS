@@ -830,13 +830,14 @@ describe('scoped roles inside one organization', () => {
         password: MEMBER_PASSWORD,
       }),
     ).toBe(201);
-    // …organization A's owner cannot then grant that account a role in A,
+    // …organization A's owner cannot then grant that account a role in A: an
+    // address never links an account that is not a member (SEC-01, ADR 0014),
     expect(
       await statusOf(alice, 'POST', `${orgPath(A.org)}/members`, {
         email: 'prehijack@example.test',
         role: 'admin',
       }),
-    ).toBe(403);
+    ).toBe(404);
     // and a password for an existing account is refused rather than ignored.
     expect(
       await statusOf(alice, 'POST', `${orgPath(A.org)}/members`, {

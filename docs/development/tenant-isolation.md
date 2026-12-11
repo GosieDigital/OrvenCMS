@@ -74,13 +74,25 @@ HTTP request
 ## Accounts across organizations
 
 Users are installation-wide; roles belong to one organization. Emails of local accounts are not
-verified, and whoever creates a local account knows its password. So `members.add` (ADR 0010,
-amendment of 2026-12-11) never links an existing local account across organizations on email alone:
+verified, and whoever creates a local account knows its password. So `members.add`
+([ADR 0014](../architecture/decisions/0014-organization-creation-and-membership.md)) **never links
+an account that is not yet a member on email alone**:
 
-- Only owners and admins (organization-level `member:manage`) create local accounts.
-- An existing local account joins only if it is already a member, or if the caller manages members
-  at organization level in an organization the account belongs to. Otherwise the answer is `403`.
-- Identity-provider users are matched by email, which is stored only when the provider verified it.
+- An `email` target only matches accounts that are already members of the organization. A `userId`
+  target matches a member, or any account if the caller holds the platform permission
+  `platform:provision-membership`. Everything else gets the same `404 Member`, whether the account
+  exists elsewhere or not.
+- Only owners and admins (organization-level `member:manage`) create local accounts. The account
+  and its first role are created in one transaction; an address used by any account is `409`.
+- Platform permissions (`platform:create-organization`, `platform:provision-membership`) are
+  explicit grants in `platform_grants`. No organization role implies them, so being owner of one
+  organization gives no authority over accounts or organizations outside it.
+- Identity-provider emails are stored only when the provider verified them, and are never used to
+  link accounts either.
+
+Regression tests: `tests/integration/src/account-takeover.test.ts` (the SEC-01 chain over HTTP,
+the CLI and concurrency), `packages/accounts/src/service.test.ts` and
+`packages/database/src/repositories/*.integration.test.ts`.
 
 ## Media files
 

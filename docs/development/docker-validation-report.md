@@ -1,5 +1,10 @@
 # Docker validation report
 
+> Historical record. The image tag (`orvencms/server:dev`) and the unpinned base image tags below are
+> what this run used on 2026-12-08. Since OPS-01 (ADR 0016) the image is built locally as
+> `orven-server:<tag>` and all base images are pinned by digest; see
+> `docs/guides/docker-deployment.md` for the current procedure.
+
 - Date: 2026-12-08
 - Host: Linux x86_64, Docker Engine 29.9.3 (containerd image store), Buildx 0.39.0, Compose 5.7.1
 - Image under test: `orvencms/server:dev`, built from `infrastructure/docker/Dockerfile`

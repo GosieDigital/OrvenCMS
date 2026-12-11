@@ -2,7 +2,13 @@
 import type { AuthenticatedIdentity, OrvenUser, UserRepository } from '@orven/auth';
 import { ConflictError, NotFoundError, generateId, organizationScope } from '@orven/core';
 import type { GastronomyRepositories } from '@orven/gastronomy';
-import type { RoleAssignment, RoleAssignmentRepository } from '@orven/permissions';
+import type {
+  PlatformGrant,
+  PlatformGrantRepository,
+  RoleAssignment,
+  RoleAssignmentRepository,
+} from '@orven/permissions';
+import { scopeKey } from './scope-key.js';
 import {
   LOCAL_ISSUER,
   type AccountRepository,
@@ -29,6 +35,7 @@ export function createInMemoryIdentityStore(
   const accounts = new Map<string, LocalAccount>();
   const sessions = new Map<string, AccountSession>();
   const assignments: RoleAssignment[] = [];
+  const platformGrants: PlatformGrant[] = [];
   const imported = new Set<string>();
   let installation: Installation | null = null;
 
@@ -46,14 +53,31 @@ export function createInMemoryIdentityStore(
     }
   };
 
-  const byEmail = (email: string) =>
-    [...users.values()].find((user) => user.email?.toLowerCase() === email.toLowerCase()) ?? null;
+  const usersByEmail = (email: string) =>
+    [...users.values()].filter((user) => user.email?.toLowerCase() === email.toLowerCase());
+
+  /** Mirrors the UNIQUE (user, role, organization, brand, location) constraint. */
+  const addAssignment = (assignment: RoleAssignment) => {
+    const key = `${assignment.userId}|${assignment.role}|${scopeKey(assignment.scope)}`;
+    if (
+      assignments.some(
+        (existing) => `${existing.userId}|${existing.role}|${scopeKey(existing.scope)}` === key,
+      )
+    ) {
+      throw new ConflictError('The role is already assigned');
+    }
+    assignments.push(assignment);
+    return assignment;
+  };
 
   const createLocalUser = (
     user: { id: string; email: string; displayName: string },
     passwordHash: string,
+    membership?: Pick<RoleAssignment, 'role' | 'scope'>,
   ) => {
-    if (byEmail(user.email)) throw new ConflictError('A user with this email already exists');
+    if (usersByEmail(user.email).length > 0) {
+      throw new ConflictError('A user with this email already exists');
+    }
     const created: OrvenUser = {
       id: user.id,
       issuer: LOCAL_ISSUER,
@@ -70,6 +94,7 @@ export function createInMemoryIdentityStore(
       failedLoginCount: 0,
       lockedUntil: null,
     });
+    if (membership) addAssignment({ id: generateId(), userId: created.id, ...membership });
     return created;
   };
 
@@ -98,9 +123,7 @@ export function createInMemoryIdentityStore(
     },
     async assign({ userId, role, scope }) {
       syncOwnerGrants();
-      const assignment: RoleAssignment = { id: generateId(), userId, role, scope };
-      assignments.push(assignment);
-      return assignment;
+      return addAssignment({ id: generateId(), userId, role, scope });
     },
     async listForOrganization(organizationId) {
       syncOwnerGrants();
@@ -159,6 +182,18 @@ export function createInMemoryIdentityStore(
           scope: organizationScope(record.organization.id),
         });
       }
+      for (const permission of [
+        'platform:create-organization',
+        'platform:provision-membership',
+      ] as const) {
+        platformGrants.push({
+          userId: record.user.id,
+          permission,
+          grantedBy: null,
+          source: 'setup',
+          grantedAt: new Date(),
+        });
+      }
       installation = record.installation;
     },
     async findLocalAccountByEmail(email) {
@@ -195,14 +230,15 @@ export function createInMemoryIdentityStore(
       account.failedLoginCount = 0;
       account.lockedUntil = null;
     },
-    async createLocalUser(user, passwordHash) {
-      return createLocalUser(user, passwordHash);
+    async createLocalUser(user, passwordHash, membership) {
+      syncOwnerGrants();
+      return createLocalUser(user, passwordHash, membership);
     },
     async findUserById(id) {
       return users.get(id) ?? null;
     },
-    async findUserByEmail(email) {
-      return byEmail(email);
+    async findUsersByEmail(email) {
+      return usersByEmail(email);
     },
     async findUsersByIds(ids) {
       return ids.map((id) => users.get(id)).filter((user): user is OrvenUser => user !== undefined);
@@ -242,12 +278,38 @@ export function createInMemoryIdentityStore(
     },
   };
 
+  const platformGrantRepository: PlatformGrantRepository = {
+    async listForUser(userId) {
+      return platformGrants
+        .filter((grant) => grant.userId === userId)
+        .map((grant) => grant.permission)
+        .sort();
+    },
+    async list() {
+      return platformGrants.map((grant) => ({ ...grant }));
+    },
+    async grant({ userId, permission, grantedBy, source }) {
+      if (!users.has(userId)) throw new NotFoundError('User', userId);
+      if (platformGrants.some((g) => g.userId === userId && g.permission === permission)) return;
+      platformGrants.push({ userId, permission, grantedBy, source, grantedAt: new Date() });
+    },
+    async revoke(userId, permission) {
+      const index = platformGrants.findIndex(
+        (grant) => grant.userId === userId && grant.permission === permission,
+      );
+      if (index < 0) return false;
+      platformGrants.splice(index, 1);
+      return true;
+    },
+  };
+
   return {
     users: userRepository,
     roleAssignments,
+    platformGrants: platformGrantRepository,
     accounts: accountRepository,
     sessions: sessionRepository,
     /** Raw state for assertions. */
-    state: { users, accounts, sessions, assignments },
+    state: { users, accounts, sessions, assignments, platformGrants },
   };
 }

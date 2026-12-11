@@ -96,7 +96,12 @@ function AddMemberForm(props: {
     <form className="form" onSubmit={(event) => void submit(event)}>
       {error !== null && <Alert tone="error">{describeError(error)}</Alert>}
       {success && <Alert tone="success">{success}</Alert>}
-      <Field label="Email" required error={issue('email')}>
+      <Field
+        label="Email"
+        required
+        hint="Without a password: a person who is already a member of this organization (to give them another role)."
+        error={issue('email')}
+      >
         <input
           className="input"
           type="email"
@@ -166,8 +171,9 @@ function AddMemberForm(props: {
       <details className="disclosure">
         <summary>New user without an account?</summary>
         <p className="field__hint">
-          On self-hosted installations you can create the account here. Share the initial password
-          securely; the user should change it after signing in.
+          On self-hosted installations you can create a new account here. Share the initial password
+          securely; the user should change it after signing in. Existing accounts of other
+          organizations cannot be added by email: the installation operator provisions them.
         </p>
         <Field label="Display name" error={issue('displayName')}>
           <input

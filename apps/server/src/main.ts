@@ -14,6 +14,14 @@ async function main(): Promise<void> {
     if (stopping) return;
     stopping = true;
     application.logger.info('Shutting down', { signal });
+    // Never hang forever (e.g. a request stuck on an unreachable database):
+    // in-flight work gets a bounded grace period, then the process exits.
+    setTimeout(() => {
+      application.logger.fatal('Graceful shutdown timed out; exiting', {
+        timeoutMs: config.shutdownTimeoutMs,
+      });
+      process.exit(1);
+    }, config.shutdownTimeoutMs).unref();
     application.runtime.stop().then(
       () => process.exit(0),
       (error: unknown) => {

@@ -14,6 +14,7 @@ import {
   roleHasPermission,
   type AuthorizationSubject,
   type Permission,
+  type PlatformPermission,
   type Role,
   type RoleAssignment,
 } from './rbac.js';
@@ -39,6 +40,30 @@ export interface AuthContext {
 export interface AccessFilter {
   brandIds?: readonly string[] | undefined;
   locationIds?: readonly string[] | undefined;
+}
+
+/**
+ * A read-only set view. A frozen `Set` can still be changed with `add`, so the
+ * context exposes this wrapper instead: it has no mutating methods at all.
+ */
+function readonlySet<T>(values: Iterable<T>): ReadonlySet<T> {
+  const inner = new Set(values);
+  const view: ReadonlySet<T> = {
+    get size() {
+      return inner.size;
+    },
+    has: (value) => inner.has(value),
+    forEach: (callback, thisArg?: unknown) => {
+      inner.forEach((value) => {
+        callback.call(thisArg, value, value, view);
+      });
+    },
+    entries: () => inner.entries(),
+    keys: () => inner.keys(),
+    values: () => inner.values(),
+    [Symbol.iterator]: () => inner.values(),
+  };
+  return Object.freeze(view);
 }
 
 /** A role the caller holds, with the permissions it grants at its scope. */
@@ -77,8 +102,10 @@ export interface TenantContext {
   /** Permissions effective at the active scope (inherited from parent scopes). */
   readonly permissions: ReadonlySet<Permission>;
   readonly auth: AuthContext;
-  /** The authorization subject restricted to this organization. */
+  /** The authorization subject restricted to this organization (platform grants included). */
   readonly subject: AuthorizationSubject;
+  /** Explicit platform grants of the caller (never derived from organization roles). */
+  readonly platformPermissions: ReadonlySet<PlatformPermission>;
   /** True when the caller holds `permission` at `scope` (which must be in this organization). */
   can(permission: Permission, scope?: ResourceScope): boolean;
   /** Throws `ForbiddenError` unless `can(permission, scope)`; scopes of other organizations are `NotFoundError`. */
@@ -143,7 +170,12 @@ export function createTenantContext(
     throw new ForbiddenError('No access to this part of the organization');
   }
 
-  const scoped: AuthorizationSubject = { userId: subject.userId, assignments };
+  const platformPermissions = Object.freeze([...(subject.platformPermissions ?? [])]);
+  const scoped: AuthorizationSubject = {
+    userId: subject.userId,
+    assignments,
+    platformPermissions,
+  };
   const ensureInOrganization = (target: ResourceScope): void => {
     if (target.organizationId !== organizationId) {
       throw new NotFoundError('Organization', target.organizationId);
@@ -160,9 +192,10 @@ export function createTenantContext(
       assignments.map(({ role, scope: grantScope }) => ({ role, scope: grantScope })),
     ),
     roles: Object.freeze([...new Set(assignments.map((assignment) => assignment.role))]),
-    permissions: new Set(permissionsAt(scoped, scope)),
+    permissions: readonlySet(permissionsAt(scoped, scope)),
     auth: Object.freeze({ ...options.auth }),
     subject: Object.freeze(scoped),
+    platformPermissions: readonlySet(platformPermissions),
     can(permission: Permission, target: ResourceScope = scope): boolean {
       return target.organizationId === organizationId && can(scoped, permission, target);
     },

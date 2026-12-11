@@ -99,13 +99,20 @@ export interface MemberDto {
   scope: ResourceScopeDto;
 }
 
+/**
+ * Grant a role. Give either `email` or `userId`. Existing accounts are found
+ * only among the organization's members (or by `userId` with the platform
+ * permission `platform:provision-membership`); an email address never links
+ * an account that is not a member yet.
+ */
 export interface AddMemberInput {
-  email: string;
+  email?: string;
+  userId?: string;
   role: string;
   brandId?: string | null;
   locationId?: string | null;
   displayName?: string;
-  /** Self-hosted only: creates a local account when the email is unknown. */
+  /** Self-hosted only: creates a new local account (409 if the address is in use). */
   password?: string;
 }
 

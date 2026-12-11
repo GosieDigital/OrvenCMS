@@ -110,10 +110,54 @@ export interface RoleAssignment {
   scope: ResourceScope;
 }
 
+/**
+ * Platform-level permissions (ADR 0014). They are not part of any organization
+ * role and are never implied by one: holding `member:manage` or the owner role
+ * in an organization does not let anyone create organizations or provision
+ * existing accounts. They are granted explicitly (setup wizard, operator CLI or
+ * development seed) and stored in `platform_grants`.
+ *
+ * - `platform:create-organization`: create additional organizations.
+ * - `platform:provision-membership`: grant a role to an existing account by its
+ *   user id without an invitation (the caller still needs `member:manage` in
+ *   the target organization and may not escalate).
+ */
+export const PLATFORM_PERMISSIONS = [
+  'platform:create-organization',
+  'platform:provision-membership',
+] as const;
+export type PlatformPermission = (typeof PLATFORM_PERMISSIONS)[number];
+
+export function isPlatformPermission(value: unknown): value is PlatformPermission {
+  return typeof value === 'string' && (PLATFORM_PERMISSIONS as readonly string[]).includes(value);
+}
+
 /** The authenticated user together with all of their role assignments. */
 export interface AuthorizationSubject {
   userId: string;
   assignments: readonly RoleAssignment[];
+  /** Explicit platform grants loaded from the server-side store. Absent means none. */
+  platformPermissions?: readonly PlatformPermission[] | undefined;
+}
+
+/** True when the subject holds the platform permission through an explicit grant. */
+export function hasPlatformPermission(
+  subject: AuthorizationSubject,
+  permission: PlatformPermission,
+): boolean {
+  return subject.platformPermissions?.includes(permission) ?? false;
+}
+
+/** Throws `ForbiddenError` unless the subject holds the platform permission. */
+export function requirePlatformPermission(
+  subject: AuthorizationSubject,
+  permission: PlatformPermission,
+): void {
+  if (!hasPlatformPermission(subject, permission)) {
+    throw new ForbiddenError(`Missing platform permission "${permission}"`, {
+      details: { permission },
+    });
+  }
 }
 
 /**

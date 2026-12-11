@@ -31,8 +31,19 @@ const Member = z
   .meta({ id: 'Member' });
 
 const AddMember = z
-  .object({
-    email: z.email(),
+  .strictObject({
+    email: z
+      .email()
+      .optional()
+      .describe(
+        'An existing member of this organization, or (with password) the address of a new local account',
+      ),
+    userId: z
+      .uuid()
+      .optional()
+      .describe(
+        'An existing member of this organization; any account with the platform permission platform:provision-membership',
+      ),
     role: z.enum(ROLES as [string, ...string[]]),
     brandId: z.uuid().nullable().optional(),
     locationId: z.uuid().nullable().optional(),
@@ -42,7 +53,9 @@ const AddMember = z
       .min(1)
       .max(256)
       .optional()
-      .describe('Self-hosted only: creates a local account when the email is unknown'),
+      .describe(
+        'Self-hosted only: creates a new local account with this initial password. Fails with 409 when any account already uses the email address',
+      ),
   })
   .meta({ id: 'AddMember' });
 
@@ -89,7 +102,7 @@ const addMember = createRoute({
   security,
   summary: 'Grant a role',
   description:
-    'Requires member:manage at the target scope, and the caller must hold every permission of the granted role (no privilege escalation).',
+    'Requires member:manage at the target scope, and the caller must hold every permission of the granted role (no privilege escalation). An email address never links an existing account that is not yet a member (ADR 0014): such accounts join only through operator provisioning (platform:provision-membership, by userId) or, in a later release, an invitation they accept.',
   request: { params: OrganizationParams, body: jsonBody(AddMember, 'Role assignment') },
   responses: { 201: jsonResponse(Member, 'Granted'), ...errorResponses, ...conflictResponse },
 });
@@ -135,8 +148,18 @@ export function memberRoutes(accounts: AccountsService, gastronomy: GastronomySe
             throw new NotFoundError('Location', scope.locationId);
         }
       };
-      const member = await accounts.members.add(tenant, c.req.valid('json'), verifyScope);
-      c.get('logger').info('role granted', { memberId: member.id, role: member.role });
+      const { provisioned, ...member } = await accounts.members.add(
+        tenant,
+        c.req.valid('json'),
+        verifyScope,
+      );
+      c.get('logger').info(provisioned ? 'membership provisioned' : 'role granted', {
+        memberId: member.id,
+        targetUserId: member.userId,
+        organizationId: tenant.organizationId,
+        role: member.role,
+        provisioned,
+      });
       return c.json(member, 201);
     })
     .openapi(removeMember, async (c) => {

@@ -11,6 +11,7 @@ import { signLocalToken } from '@orven/auth';
 import { createDatabase, createPostgresRepositories } from '@orven/database';
 import { createGastronomyService } from '@orven/gastronomy';
 import { createLogger } from '@orven/logger';
+import { PLATFORM_PERMISSIONS } from '@orven/accounts';
 import { loadConfig } from '../config.js';
 
 const logger = createLogger({ bindings: { service: 'orvencms-seed' } });
@@ -35,6 +36,16 @@ try {
     subject: 'dev',
     name: 'Developer',
   });
+  // Development only (refused in production above): the "dev" token user may
+  // create organizations and provision members, like a setup administrator.
+  for (const permission of PLATFORM_PERMISSIONS) {
+    await repositories.platformGrants.grant({
+      userId: user.id,
+      permission,
+      grantedBy: null,
+      source: 'seed',
+    });
+  }
   const existing = await database.db
     .selectFrom('organizations')
     .select('id')
@@ -45,7 +56,11 @@ try {
     logger.info('Demo data already present', { organizationId: existing.id });
   } else {
     const organization = await service.organizations.create(
-      { userId: user.id, assignments: [] },
+      {
+        userId: user.id,
+        assignments: [],
+        platformPermissions: await repositories.platformGrants.listForUser(user.id),
+      },
       {
         name: 'Demo Restaurant Group',
         slug: 'demo-restaurant-group',

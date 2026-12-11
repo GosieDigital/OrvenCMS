@@ -133,7 +133,8 @@ The independent review of Phase 2 found two ways around the rules above. Both ar
 - **Setup token in production.** With `NODE_ENV=production`, setup refuses to run until
   `ORVEN_SETUP_TOKEN` is configured. The token is no longer optional hardening there.
 - **Accounts are identified by unverified emails.** Whoever creates a local account knows its
-  password. Adding a member therefore follows these rules:
+  password. Adding a member therefore follows these rules (superseded by ADR 0014, see the next
+  amendment):
   - Only organization-level member managers (owners, admins) may create local accounts.
   - Supplying a password for an email that already has an account is refused (`409`) instead of
     being ignored.
@@ -148,3 +149,17 @@ The independent review of Phase 2 found two ways around the rules above. Both ar
   Restricting this in self-hosted mode would break the documented bearer-token developer flow, so it
   is left as a product decision. The rules above already stop such an owner from taking over
   accounts of other organizations.
+
+## Amendment (2026-12-11): superseded membership rules
+
+The production readiness audit (SEC-01) showed that the "vouching" rule above still allowed a
+cross-tenant takeover, and that the open decision on organization creation mattered. Both are
+replaced by [ADR 0014](0014-organization-creation-and-membership.md):
+
+- Creating organizations requires the platform permission `platform:create-organization`. Setup
+  grants it to the setup administrator.
+- An email address never links an account that is not yet a member. Existing accounts join through
+  trusted provisioning by `userId` (`platform:provision-membership`), the operator CLI, or later an
+  invitation they accept.
+- `admin grant-owner` takes `--user-id` for an existing account; `--email` only creates a new
+  account. `--existing` was removed.

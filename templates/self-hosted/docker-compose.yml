@@ -2,6 +2,7 @@
 # (API + admin UI under /admin).
 #
 #   cp orven.env.example orven.env     # replace every change-me value, chmod 600
+#   docker compose --env-file orven.env build
 #   docker compose --env-file orven.env up -d
 #
 # `--env-file orven.env` makes the values available for the ${...} checks below;
@@ -12,18 +13,23 @@
 # migration keeps the server from starting. Guide: docs/guides/docker-deployment.md
 name: orvencms
 
+# The server image is built locally from this repository checkout: no official
+# OrvenCMS image is published to any registry (ADR 0016), so nothing is pulled.
+# `pull_policy: build` makes Compose build instead of trying a registry, even if
+# an image with the same name exists there. ORVEN_IMAGE only names the local tag.
 x-orven-image: &orven-image
-  image: ${ORVEN_IMAGE:-orvencms/server:latest}
-  # Or build from a checkout of the repository:
-  # build:
-  #   context: ../..
-  #   dockerfile: infrastructure/docker/Dockerfile
+  image: ${ORVEN_IMAGE:-orven-server:local}
+  build:
+    context: ../..
+    dockerfile: infrastructure/docker/Dockerfile
+  pull_policy: build
 
 x-database-url: &database-url postgres://${POSTGRES_USER:-orven}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in orven.env and run with --env-file orven.env}@postgres:5432/${POSTGRES_DB:-orven}
 
 services:
   postgres:
-    image: postgres:16-alpine
+    # Pinned by version and digest (OPS-01).
+    image: postgres:16.16-alpine3.25@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-orven}

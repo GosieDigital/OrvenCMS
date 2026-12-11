@@ -58,3 +58,12 @@ the server at startup instead of falling back to something insecure.
 
 See [Self-hosted setup → Recovery](self-hosted-setup.md#6-lost-access-recovery). Email-based
 password reset is not implemented.
+
+## Membership and platform permissions
+
+Signing in never adds anyone to an organization. Membership comes from setup, from an owner or
+admin creating a new local account, or from trusted provisioning by user ID with the platform
+permission `platform:provision-membership` (or the operator CLI). An email address, verified or
+not, never links an existing account to an organization. See
+[ADR 0014](../architecture/decisions/0014-organization-creation-and-membership.md) and
+[Self-hosted setup → Invite your team](self-hosted-setup.md#5-invite-your-team).

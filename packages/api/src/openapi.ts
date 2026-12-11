@@ -20,6 +20,7 @@ export function generateOpenApiDocument(): OpenApiDocument {
     authenticator: { kind: 'none', authenticate: unavailable },
     users: new Proxy({} as never, { get: unavailable }),
     roleAssignments: new Proxy({} as never, { get: unavailable }),
+    platformGrants: new Proxy({} as never, { get: unavailable }),
     logger: createNoopLogger(),
     previewSecret: 'openapi-generation-only-not-a-secret',
     mediaFiles: new Proxy({} as never, { get: unavailable }),

@@ -4,9 +4,9 @@
 under `/admin`). Build it from the repository root:
 
 ```bash
-docker build -f infrastructure/docker/Dockerfile -t orvencms/server .
+docker build -f infrastructure/docker/Dockerfile -t orven-server:local .
 # Behind a TLS-intercepting proxy (the CA never ends up in a layer):
-docker build --secret id=ca,src=/path/to/ca-bundle.crt -f infrastructure/docker/Dockerfile -t orvencms/server .
+docker build --secret id=ca,src=/path/to/ca-bundle.crt -f infrastructure/docker/Dockerfile -t orven-server:local .
 ```
 
 Stages: `base` (pnpm via corepack) → `deps` (`pnpm fetch` from the lockfile) → `build` (offline

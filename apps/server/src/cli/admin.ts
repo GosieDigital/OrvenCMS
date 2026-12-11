@@ -7,7 +7,15 @@
  *   pnpm --filter @orven/server admin reset-password --email admin@example.com
  *   pnpm --filter @orven/server admin grant-owner --email new@example.com \
  *        --name "New Admin" --organization <organization-id>
+ *   pnpm --filter @orven/server admin grant-owner --user-id <user-id> --organization <id>
+ *   pnpm --filter @orven/server admin find-users --email someone@example.com
+ *   pnpm --filter @orven/server admin platform-grant --user-id <id> \
+ *        --permission platform:create-organization
  *   pnpm --filter @orven/server admin purge-sessions
+ *
+ * Existing accounts are always named by user id, never by email address:
+ * email addresses of local accounts are not verified and can be claimed by
+ * anyone who can create an account (SEC-01, ADR 0014).
  *
  * Passwords are never accepted as command-line arguments (they would end up
  * in shell history and process lists). They are read from an interactive
@@ -15,19 +23,24 @@
  */
 import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
-import { createAccountsService } from '@orven/accounts';
+import { PLATFORM_PERMISSIONS, createAccountsService, isPlatformPermission } from '@orven/accounts';
 import { createDatabase, createPostgresRepositories } from '@orven/database';
 import { loadConfig } from '../config.js';
 
 const USAGE = `Usage: admin <command> [options]
 
 Commands:
-  status                              Installation state and organizations
+  status                              Installation state, organizations and platform grants
   reset-password --email <email>      Set a new password and end all sessions of the account
-  grant-owner --email <email> --organization <id> [--name <display name>] [--existing]
-                                      Grant the owner role; creates a local account if needed.
-                                      If the email already belongs to an account, its
-                                      memberships are shown and --existing must confirm it
+  grant-owner --organization <id> --user-id <user id>
+                                      Grant the owner role to an existing account
+  grant-owner --organization <id> --email <email> [--name <display name>]
+                                      Create a new local account and make it an owner.
+                                      Refused when any account already uses the address
+  find-users --email <email>          Accounts using an address, with their memberships
+  platform-grant --user-id <id> --permission <permission>
+  platform-revoke --user-id <id> --permission <permission>
+                                      Platform permissions: ${PLATFORM_PERMISSIONS.join(', ')}
   purge-sessions                      Delete expired sessions
 `;
 
@@ -70,7 +83,8 @@ const { values } = parseArgs({
     email: { type: 'string' },
     name: { type: 'string' },
     organization: { type: 'string' },
-    existing: { type: 'boolean' },
+    'user-id': { type: 'string' },
+    permission: { type: 'string' },
   },
 });
 
@@ -87,7 +101,30 @@ const accounts = createAccountsService({
   accounts: repositories.accounts,
   sessions: repositories.sessions,
   roleAssignments: repositories.roleAssignments,
+  platformGrants: repositories.platformGrants,
 });
+
+/** Every account using the address, with its memberships (operator display only). */
+async function describeAccounts(email: string): Promise<string[]> {
+  const lines: string[] = [];
+  for (const user of await accounts.recovery.findUsersByEmail(email)) {
+    lines.push(`Account ${user.id}  issuer ${user.issuer}  (${user.displayName ?? '-'})`);
+    const memberships = await repositories.roleAssignments.listForUser(user.id);
+    if (memberships.length === 0) lines.push('  (no memberships)');
+    for (const assignment of memberships) {
+      lines.push(`  ${assignment.role} in organization ${assignment.scope.organizationId}`);
+    }
+  }
+  return lines;
+}
+
+const platformPermission = (value: string | undefined) => {
+  const permission = required(value, 'permission');
+  if (!isPlatformPermission(permission)) {
+    throw new Error(`Unknown platform permission "${permission}"\n\n${USAGE}`);
+  }
+  return permission;
+};
 
 const required = (value: string | undefined, name: string): string => {
   if (!value) throw new Error(`--${name} is required\n\n${USAGE}`);
@@ -108,6 +145,11 @@ try {
       for (const organization of organizations) {
         write(`Organization:    ${organization.id}  ${organization.slug}  (${organization.name})`);
       }
+      for (const grant of await accounts.recovery.listPlatformGrants()) {
+        write(
+          `Platform grant:  ${grant.userId}  ${grant.permission}  (${grant.source}, ${grant.grantedAt.toISOString()})`,
+        );
+      }
       break;
     }
     case 'reset-password': {
@@ -117,34 +159,54 @@ try {
       break;
     }
     case 'grant-owner': {
-      const email = required(values.email, 'email');
       const organizationId = required(values.organization, 'organization');
-      const existing = await repositories.accounts.findUserByEmail(email);
-      if (existing && values.existing !== true) {
-        // Emails of local accounts are not verified: someone else may have
-        // created this account. Show what it is before granting owner rights.
-        const memberships = await repositories.roleAssignments.listForUser(existing.id);
-        const summary =
-          memberships.length === 0
-            ? '  (no memberships)'
-            : memberships
-                .map(
-                  (assignment) =>
-                    `  ${assignment.role} in organization ${assignment.scope.organizationId}`,
-                )
-                .join('\n');
+      const userId = values['user-id'];
+      if (userId !== undefined) {
+        const user = await accounts.recovery.grantOwner({ organizationId, userId });
+        write(
+          `Account ${user.id} (${user.email ?? '-'}) is an owner of organization ${organizationId}.`,
+        );
+        break;
+      }
+      const email = required(values.email, 'email');
+      const existing = await describeAccounts(email);
+      if (existing.length > 0) {
+        // Never resolve an address to an existing account: whoever created a
+        // local account chose its (unverified) address and knows its password.
         throw new Error(
-          `${email} already belongs to account ${existing.id} (${existing.issuer}):\n${summary}\n` +
-            'Re-run with --existing to grant the owner role to this account.',
+          `${email} is already used by:\n${existing.join('\n')}\n` +
+            'Check which account belongs to the person, then re-run with --user-id <user id>.',
         );
       }
       const user = await accounts.recovery.grantOwner({
-        email,
         organizationId,
+        email,
         displayName: values.name ?? email,
-        ...(existing ? {} : { password: await newPassword() }),
+        password: await newPassword(),
       });
-      write(`${user.email ?? email} is an owner of organization ${organizationId}.`);
+      write(
+        `New local account ${user.id} (${user.email ?? email}) is an owner of organization ${organizationId}.`,
+      );
+      break;
+    }
+    case 'find-users': {
+      const email = required(values.email, 'email');
+      const lines = await describeAccounts(email);
+      write(lines.length === 0 ? `No account uses ${email}.` : lines.join('\n'));
+      break;
+    }
+    case 'platform-grant': {
+      const userId = required(values['user-id'], 'user-id');
+      const permission = platformPermission(values.permission);
+      const user = await accounts.recovery.grantPlatform(userId, permission);
+      write(`Granted ${permission} to account ${user.id} (${user.email ?? '-'}).`);
+      break;
+    }
+    case 'platform-revoke': {
+      const userId = required(values['user-id'], 'user-id');
+      const permission = platformPermission(values.permission);
+      const removed = await accounts.recovery.revokePlatform(userId, permission);
+      write(removed ? `Revoked ${permission} from account ${userId}.` : 'No such grant.');
       break;
     }
     case 'purge-sessions': {

@@ -16,6 +16,7 @@ import {
   assertTenantContext,
   createTenantContext,
   organizationIdsOf,
+  requirePlatformPermission,
   type AuthContext,
   type AuthorizationSubject,
   type TenantContext,
@@ -164,7 +165,13 @@ export function createGastronomyService(options: GastronomyServiceOptions) {
   };
 
   const organizations = {
+    /**
+     * Creating an organization is a platform operation (ADR 0014): it needs the
+     * explicit grant `platform:create-organization`. Being signed in, or
+     * holding any organization role, is not enough.
+     */
     async create(actor: Actor, input: CreateOrganizationInput): Promise<Organization> {
+      requirePlatformPermission(actor, 'platform:create-organization');
       const data = parseInput(createOrganizationInputSchema, input, 'organization');
       const now = clock.now();
       const organization = await repositories.organizations.create(

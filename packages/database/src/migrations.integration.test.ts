@@ -90,7 +90,10 @@ describe('migration upgrade paths', () => {
       'Up 0002_setup_auth_content',
       'Up 0003_published_slug',
       'Up 0004_media_scope',
+      'Up 0005_platform_grants',
     ]);
+    // No installation row (setup never ran): nobody receives a platform grant.
+    expect(await count(db, 'platform_grants')).toBe(0);
 
     // Phase 1 data is intact and readable through today's repositories.
     for (const [table, rows] of [
@@ -176,7 +179,11 @@ describe('migration upgrade paths', () => {
       published: { revision: 1, slug: 'menu' },
     });
 
-    expect(await migrateToLatest(db)).toEqual(['Up 0003_published_slug', 'Up 0004_media_scope']);
+    expect(await migrateToLatest(db)).toEqual([
+      'Up 0003_published_slug',
+      'Up 0004_media_scope',
+      'Up 0005_platform_grants',
+    ]);
 
     const rows = await sql<{ id: string; publishedSlug: string | null }>`
       SELECT id, published_slug FROM content_entries`.execute(db);
@@ -215,13 +222,40 @@ describe('migration upgrade paths', () => {
       db,
     );
 
+    expect(await migrateDown(db)).toEqual(['Down 0005_platform_grants']);
     expect(await migrateDown(db)).toEqual(['Down 0004_media_scope']);
     // The asset survives the rollback but loses its scope (organization-wide).
     expect(await count(db, 'media_assets')).toBe(1);
     expect(await migrateDown(db)).toEqual(['Down 0003_published_slug']);
-    expect(await migrateToLatest(db)).toEqual(['Up 0003_published_slug', 'Up 0004_media_scope']);
+    expect(await migrateToLatest(db)).toEqual([
+      'Up 0003_published_slug',
+      'Up 0004_media_scope',
+      'Up 0005_platform_grants',
+    ]);
     const scope = await sql<{ brandId: string | null }>`
       SELECT brand_id FROM media_assets WHERE id = ${asset}`.execute(db);
     expect(scope.rows[0]?.brandId).toBeNull();
+  });
+
+  it('0005 grants platform permissions to the setup administrator only', async () => {
+    const db = await databaseAt('0004_media_scope');
+    const ids = await seedPhaseOne(db);
+    await sql`
+      INSERT INTO installation (deployment_mode, settings, completed_by)
+      VALUES ('self-hosted', '{}'::jsonb, ${ids.owner})`.execute(db);
+    expect(await migrateToLatest(db)).toEqual(['Up 0005_platform_grants']);
+    const grants = await sql<{ userId: string; permission: string; source: string }>`
+      SELECT user_id, permission, source FROM platform_grants ORDER BY permission`.execute(db);
+    expect(grants.rows).toEqual([
+      { userId: ids.owner, permission: 'platform:create-organization', source: 'migration' },
+      { userId: ids.owner, permission: 'platform:provision-membership', source: 'migration' },
+    ]);
+    // Unknown permissions are rejected by the schema.
+    await expect(
+      sql`INSERT INTO platform_grants (user_id, permission, source)
+          VALUES (${ids.editor}, 'platform:everything', 'test')`.execute(db),
+    ).rejects.toThrow();
+    expect(await migrateDown(db)).toEqual(['Down 0005_platform_grants']);
+    expect(await migrateToLatest(db)).toEqual(['Up 0005_platform_grants']);
   });
 });

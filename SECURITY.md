@@ -26,6 +26,13 @@ We credit reporters unless you prefer to stay anonymous.
   is refused in production unless explicitly enabled.
 - **Authorization** is role-based and scoped (organization, brand, location), enforced on the server
   in the domain service layer.
+- **Membership** is never established by email address equality. Accounts join an organization only
+  as new local accounts created with their first role, through trusted provisioning by user ID that
+  needs an explicit platform grant, or through the operator CLI. Creating organizations needs the
+  platform permission `platform:create-organization`; no organization role implies a platform
+  permission (ADR 0014).
+- **Container images**: no official image is published. The self-hosted template builds the image
+  from the checkout, and every base image is pinned by digest (ADR 0016).
 - **Tenant isolation** is enforced in the service layer and by composite foreign keys in PostgreSQL.
   Requests for another tenant's resources return 404.
 - **Plugins are not sandboxed.** They run in-process with full privileges. Install only plugins you

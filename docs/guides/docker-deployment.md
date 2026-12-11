@@ -8,11 +8,20 @@ behind the design are in [ADR 0012](../architecture/decisions/0012-container-ima
 
 ## Build the image
 
+**No official OrvenCMS image is published to any container registry**, and no registry namespace
+(such as `orvencms/…` on Docker Hub) belongs to this project. Do not pull an image that claims to be
+OrvenCMS; build it from a checkout of the official repository at the release you want to run
+([ADR 0016](../architecture/decisions/0016-container-supply-chain-and-docker-ci.md)).
+
 From the repository root:
 
 ```bash
-docker build -f infrastructure/docker/Dockerfile -t orvencms/server:latest .
+git checkout <release tag>          # the version you want to run
+docker build -f infrastructure/docker/Dockerfile -t orven-server:local .
 ```
+
+The compose template builds the same image itself (`docker compose build`), with
+`pull_policy: build`, so Compose never tries to pull it from a registry.
 
 BuildKit is required (the default since Docker 23). The build installs from the lockfile, builds
 `@orven/server` and `@orven/admin`, and keeps only production dependencies. Building behind a
@@ -22,7 +31,7 @@ What the image contains:
 
 | Item             | Value                                                                     |
 | ---------------- | ------------------------------------------------------------------------- |
-| Base             | `node:22-alpine`                                                          |
+| Base             | `node:22.23.5-alpine3.25`, pinned by sha256 digest in the Dockerfile      |
 | User             | `node` (uid/gid 1000). Application files are owned by root and read-only. |
 | Workdir          | `/app` (`dist/`, production `node_modules/`, `admin/`)                    |
 | Command          | `node dist/main.js` (exec form; node receives `SIGTERM` directly)         |
@@ -40,6 +49,7 @@ cp orven.env.example orven.env
 chmod 600 orven.env
 # Replace every change-me value (see "Generating secrets" below)
 export COMPOSE_ENV_FILES=orven.env     # or pass --env-file orven.env to every command
+docker compose build                   # builds orven-server:local from this checkout
 docker compose up -d
 docker compose ps
 ```
@@ -76,30 +86,37 @@ to start with them.
 `ORVEN_AUTO_MIGRATE=false`, `DATABASE_URL` and `ORVEN_MEDIA_DIR` itself. Startup fails with a list
 of every invalid value, so a mistake never falls back to an insecure default.
 
-| Variable                       | Required    | Default (image / server)    | Description                                                                                                |
-| ------------------------------ | ----------- | --------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `POSTGRES_PASSWORD`            | yes         | —                           | Database password (compose only, also used to build `DATABASE_URL`).                                       |
-| `POSTGRES_USER`, `POSTGRES_DB` | no          | `orven`, `orven`            | Database role and name (compose only).                                                                     |
-| `ORVEN_DEPLOYMENT_MODE`        | yes         | set to `self-hosted`        | `self-hosted` or `cloud`. Never guessed.                                                                   |
-| `DATABASE_URL`                 | yes         | set by compose              | `postgres://user:password@host:5432/db`.                                                                   |
-| `ORVEN_PREVIEW_SECRET`         | yes         | —                           | HMAC secret for preview links, at least 32 characters.                                                     |
-| `ORVEN_PUBLIC_URL`             | recommended | —                           | Public base URL, e.g. `https://cms.example.com`. Used for preview and media links.                         |
-| `ORVEN_SETUP_TOKEN`            | for setup   | —                           | The setup wizard must present it (at least 16 characters). In production, setup refuses to run without it. |
-| `ORVEN_TRUST_PROXY`            | no          | `false`                     | Take the client IP from the right-most `X-Forwarded-For` entry. Only behind exactly one proxy.             |
-| `ORVEN_COOKIE_SECURE`          | no          | `true` in production        | `Secure` + `__Host-` session cookie. `false` is rejected in production.                                    |
-| `ORVEN_AUTH_MODE`              | no          | `none` (self-hosted)        | Bearer tokens for API clients: `oidc`, `local` (development only) or `none`.                               |
-| `ORVEN_OIDC_ISSUER`            | with `oidc` | —                           | OIDC issuer URL. `ORVEN_OIDC_JWKS_URI` and `ORVEN_AUTH_AUDIENCE` (`orven-api`) are optional.               |
-| `ORVEN_CORS_ORIGINS`           | no          | empty                       | Comma-separated browser origins allowed to call the API.                                                   |
-| `ORVEN_LOG_LEVEL`              | no          | `info`                      | `trace`, `debug`, `info`, `warn`, `error`, `fatal`.                                                        |
-| `ORVEN_DATABASE_POOL_MAX`      | no          | `10`                        | Connection pool size.                                                                                      |
-| `ORVEN_SESSION_IDLE_MINUTES`   | no          | `120`                       | Session idle timeout.                                                                                      |
-| `ORVEN_SESSION_ABSOLUTE_HOURS` | no          | `168`                       | Absolute session lifetime.                                                                                 |
-| `ORVEN_PREVIEW_TTL_MINUTES`    | no          | `30`                        | Lifetime of preview links.                                                                                 |
-| `ORVEN_AUTO_MIGRATE`           | no          | `false` (forced by compose) | Let the server migrate at startup. Keep `false`; the `migrate` job does it.                                |
-| `ORVEN_HOST`, `ORVEN_PORT`     | no          | `0.0.0.0`, `3000` (image)   | Listen address inside the container.                                                                       |
-| `ORVEN_MEDIA_DIR`              | no          | `/var/lib/orven/media`      | Upload directory. Must be a volume.                                                                        |
-| `ORVEN_ADMIN_DIR`              | no          | `/app/admin`                | Built admin SPA, served at `/admin`. Unset it to run the API without the admin.                            |
-| `ORVEN_IMAGE`                  | no          | `orvencms/server:latest`    | Image used by `migrate` and `orven` (compose only).                                                        |
+| Variable                                        | Required    | Default (image / server)    | Description                                                                                                |
+| ----------------------------------------------- | ----------- | --------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `POSTGRES_PASSWORD`                             | yes         | —                           | Database password (compose only, also used to build `DATABASE_URL`).                                       |
+| `POSTGRES_USER`, `POSTGRES_DB`                  | no          | `orven`, `orven`            | Database role and name (compose only).                                                                     |
+| `ORVEN_DEPLOYMENT_MODE`                         | yes         | set to `self-hosted`        | `self-hosted` or `cloud`. Never guessed.                                                                   |
+| `DATABASE_URL`                                  | yes         | set by compose              | `postgres://user:password@host:5432/db`.                                                                   |
+| `ORVEN_PREVIEW_SECRET`                          | yes         | —                           | HMAC secret for preview links, at least 32 characters.                                                     |
+| `ORVEN_PUBLIC_URL`                              | recommended | —                           | Public base URL, e.g. `https://cms.example.com`. Used for preview and media links.                         |
+| `ORVEN_SETUP_TOKEN`                             | for setup   | —                           | The setup wizard must present it (at least 16 characters). In production, setup refuses to run without it. |
+| `ORVEN_TRUST_PROXY`                             | no          | `false`                     | Take the client IP from the right-most `X-Forwarded-For` entry. Only behind exactly one proxy.             |
+| `ORVEN_COOKIE_SECURE`                           | no          | `true` in production        | `Secure` + `__Host-` session cookie. `false` is rejected in production.                                    |
+| `ORVEN_AUTH_MODE`                               | no          | `none` (self-hosted)        | Bearer tokens for API clients: `oidc`, `local` (development only) or `none`.                               |
+| `ORVEN_OIDC_ISSUER`                             | with `oidc` | —                           | OIDC issuer URL. `ORVEN_OIDC_JWKS_URI` and `ORVEN_AUTH_AUDIENCE` (`orven-api`) are optional.               |
+| `ORVEN_CORS_ORIGINS`                            | no          | empty                       | Comma-separated browser origins allowed to call the API.                                                   |
+| `ORVEN_LOG_LEVEL`                               | no          | `info`                      | `trace`, `debug`, `info`, `warn`, `error`, `fatal`.                                                        |
+| `ORVEN_DATABASE_POOL_MAX`                       | no          | `10`                        | Connection pool size.                                                                                      |
+| `ORVEN_DATABASE_CONNECT_TIMEOUT_MS`             | no          | `5000`                      | Give up waiting for a database connection (requests then get 503).                                         |
+| `ORVEN_DATABASE_IDLE_TIMEOUT_MS`                | no          | `30000`                     | Close pooled connections idle this long.                                                                   |
+| `ORVEN_DATABASE_STATEMENT_TIMEOUT_MS`           | no          | `30000`                     | PostgreSQL `statement_timeout`.                                                                            |
+| `ORVEN_DATABASE_LOCK_TIMEOUT_MS`                | no          | `10000`                     | PostgreSQL `lock_timeout`.                                                                                 |
+| `ORVEN_DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS` | no          | `60000`                     | PostgreSQL `idle_in_transaction_session_timeout`.                                                          |
+| `ORVEN_DATABASE_STARTUP_ATTEMPTS`               | no          | `5`                         | Connection attempts at start-up (exponential backoff, max 8 s apart).                                      |
+| `ORVEN_SHUTDOWN_TIMEOUT_MS`                     | no          | `25000`                     | Force exit if graceful shutdown takes longer.                                                              |
+| `ORVEN_SESSION_IDLE_MINUTES`                    | no          | `120`                       | Session idle timeout.                                                                                      |
+| `ORVEN_SESSION_ABSOLUTE_HOURS`                  | no          | `168`                       | Absolute session lifetime.                                                                                 |
+| `ORVEN_PREVIEW_TTL_MINUTES`                     | no          | `30`                        | Lifetime of preview links.                                                                                 |
+| `ORVEN_AUTO_MIGRATE`                            | no          | `false` (forced by compose) | Let the server migrate at startup. Keep `false`; the `migrate` job does it.                                |
+| `ORVEN_HOST`, `ORVEN_PORT`                      | no          | `0.0.0.0`, `3000` (image)   | Listen address inside the container.                                                                       |
+| `ORVEN_MEDIA_DIR`                               | no          | `/var/lib/orven/media`      | Upload directory. Must be a volume.                                                                        |
+| `ORVEN_ADMIN_DIR`                               | no          | `/app/admin`                | Built admin SPA, served at `/admin`. Unset it to run the API without the admin.                            |
+| `ORVEN_IMAGE`                                   | no          | `orven-server:local`        | Local tag of the image that Compose builds for `migrate` and `orven` (compose only; never pulled).         |
 
 ## Health endpoints
 
@@ -133,21 +150,39 @@ docker compose run --rm migrate node dist/cli/migrate.js status
 docker compose run --rm migrate                              # apply pending migrations
 ```
 
+Migrations run with the same lock and statement timeouts as the server (10 s and 30 s by default).
+A migration that has to wait for a lock on a busy table, or that runs longer, fails instead of
+blocking the database; nothing is applied and the server is not replaced. To give one run more
+time, pass larger limits to the job, for example:
+
+```bash
+docker compose run --rm -e ORVEN_DATABASE_LOCK_TIMEOUT_MS=60000 \
+  -e ORVEN_DATABASE_STATEMENT_TIMEOUT_MS=600000 migrate
+```
+
 Migrations are **forward-only** in production. `migrate.js down` exists for development; do not
 rely on it to roll back a release.
 
 ## Upgrades
 
 1. **Back up** the database and the media volume (next section).
-2. Pull or build the new image: `docker compose pull` (or `docker build … -t orvencms/server:<version>`
-   and set `ORVEN_IMAGE`).
+2. Check out the new release and build it: `git fetch --tags && git checkout <new release tag>`,
+   then `docker compose build`. Tag the previous image first if you want to keep it for a rollback
+   (`docker tag orven-server:local orven-server:<old version>`), or set `ORVEN_IMAGE` to a
+   versioned local tag such as `orven-server:<version>`.
 3. Apply migrations and restart: `docker compose up -d`. Compose runs `migrate` with the new image
-   first and recreates `orven` only after it succeeded.
+   first and recreates `orven` only after it succeeded. There is no `docker compose pull` step: the
+   server image is never pulled.
 4. Check: `docker compose ps`, `curl -fsS http://127.0.0.1:3000/health/ready`.
+
+Upgrading from a version before the OPS-01 fix: if your `orven.env` still sets `ORVEN_IMAGE` to
+the old Docker Hub name, change it to `orven-server:local` (or a versioned local tag). With
+`pull_policy: build` the old value would only name your local build, never pull it, but the name
+belongs to a namespace this project does not own. `pnpm check:images` cannot see your `orven.env`.
 
 Rollback: an older image cannot be assumed to work on a database migrated by a newer one, because
 migrations are forward-only. To roll back, restore the backup taken in step 1 and start the older
-image. Pin image tags (`orvencms/server:<version>`, not `latest`) so you know what to roll back to.
+image. Keep versioned local tags (`orven-server:<version>`) so you know what to roll back to.
 
 ## Backup and restore
 

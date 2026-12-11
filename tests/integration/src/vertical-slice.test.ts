@@ -44,6 +44,30 @@ async function clientFor(subject: string): Promise<OrvenClient> {
   return createOrvenClient({ baseUrl, token: await signTestToken(subject) });
 }
 
+/**
+ * Bearer users may create organizations only with an explicit platform grant
+ * (ADR 0014). The first authenticated request creates the user; the grant is
+ * then added like the operator CLI would.
+ */
+async function operatorFor(subject: string): Promise<OrvenClient> {
+  const client = await clientFor(subject);
+  await client.organizations.list();
+  const repositories = createPostgresRepositories(database.db);
+  const user = await database.db
+    .selectFrom('users')
+    .select('id')
+    .where('issuer', '=', TEST_AUTH.issuer)
+    .where('subject', '=', subject)
+    .executeTakeFirstOrThrow();
+  await repositories.platformGrants.grant({
+    userId: user.id,
+    permission: 'platform:create-organization',
+    grantedBy: null,
+    source: 'test',
+  });
+  return client;
+}
+
 async function expectStatus(promise: Promise<unknown>, status: number): Promise<void> {
   const error = await promise.then(
     () => null,
@@ -76,7 +100,7 @@ describe('vertical slice', () => {
   });
 
   it('creates organization → brand → location → dish and retrieves the dish via REST', async () => {
-    const alice = await clientFor('alice');
+    const alice = await operatorFor('alice');
     const organization = await alice.organizations.create(fixtures.organization());
     const brand = await alice.brands.create(organization.id, { name: 'Alpenblick' });
     const location = await alice.locations.create(organization.id, brand.id, fixtures.location());
@@ -116,7 +140,7 @@ describe('vertical slice', () => {
   });
 
   it('persists data across server restarts', async () => {
-    const alice = await clientFor('alice');
+    const alice = await operatorFor('alice');
     const organization = await alice.organizations.create({ name: 'Persistent Bistro' });
     const dish = await alice.dishes.create(organization.id, { name: 'Gulasch' });
 
@@ -134,8 +158,8 @@ describe('vertical slice', () => {
 
 describe('tenant isolation (server-side)', () => {
   it('prevents one organization from reading or changing another organization’s data', async () => {
-    const alice = await clientFor('alice-tenant');
-    const bob = await clientFor('bob-tenant');
+    const alice = await operatorFor('alice-tenant');
+    const bob = await operatorFor('bob-tenant');
     const orgA = await alice.organizations.create({ name: 'Tenant A' });
     const orgB = await bob.organizations.create({ name: 'Tenant B' });
     const brandB = await bob.brands.create(orgB.id, { name: 'Brand B' });
@@ -157,7 +181,7 @@ describe('tenant isolation (server-side)', () => {
   });
 
   it('applies brand-scoped roles from the database', async () => {
-    const owner = await clientFor('owner-rbac');
+    const owner = await operatorFor('owner-rbac');
     const organization = await owner.organizations.create({ name: 'RBAC Group' });
     const pizza = await owner.brands.create(organization.id, { name: 'Pizza' });
     const sushi = await owner.brands.create(organization.id, { name: 'Sushi' });

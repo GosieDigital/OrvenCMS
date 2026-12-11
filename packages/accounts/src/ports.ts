@@ -1,4 +1,6 @@
 import type { OrvenUser } from '@orven/auth';
+import type { ResourceScope } from '@orven/core';
+import type { Role } from '@orven/permissions';
 import type { Brand, Location, Organization } from '@orven/gastronomy';
 
 export const DEPLOYMENT_MODES = ['self-hosted', 'cloud'] as const;
@@ -68,7 +70,9 @@ export interface AccountRepository {
   hasOrganizations(): Promise<boolean>;
   /**
    * Creates user, local account, organization, owner role, optional brand and
-   * location and the installation row in one transaction. Throws
+   * location, the installation row and the administrator's platform grants
+   * (`platform:create-organization`, `platform:provision-membership`, source
+   * `setup`; ADR 0014) in one transaction. Throws
    * `ConflictError` when the installation is already complete or any
    * organization already exists (checked under the same lock).
    */
@@ -86,10 +90,23 @@ export interface AccountRepository {
   recordLoginSuccess(userId: string): Promise<void>;
   /** Replaces the password hash (also clears lockout). */
   setPassword(userId: string, passwordHash: string): Promise<void>;
-  /** Creates a user with a local password. `ConflictError` if the email is taken. */
-  createLocalUser(user: NewLocalUser, passwordHash: string): Promise<OrvenUser>;
+  /**
+   * Creates a user with a local password and, when given, its first role
+   * assignment, in one transaction (no account without its membership is left
+   * behind). `ConflictError` if any user already has the email address.
+   */
+  createLocalUser(
+    user: NewLocalUser,
+    passwordHash: string,
+    membership?: { role: Role; scope: ResourceScope },
+  ): Promise<OrvenUser>;
   findUserById(id: string): Promise<OrvenUser | null>;
-  findUserByEmail(email: string): Promise<OrvenUser | null>;
+  /**
+   * Every user (local or external identity) with this address, for operator
+   * display only. Email addresses are never used to decide who an account is
+   * or to grant access (ADR 0014).
+   */
+  findUsersByEmail(email: string): Promise<OrvenUser[]>;
   findUsersByIds(ids: readonly string[]): Promise<OrvenUser[]>;
 }
 

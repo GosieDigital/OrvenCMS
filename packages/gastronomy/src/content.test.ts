@@ -50,6 +50,7 @@ async function setup() {
 
   const actorFor = (userId: string, extra: RoleAssignment[] = []): Actor => ({
     userId,
+    platformPermissions: ['platform:create-organization'],
     assignments: [
       ...repositories.ownerGrants
         .filter((grant) => grant.userId === userId)

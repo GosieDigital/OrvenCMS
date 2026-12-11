@@ -1,14 +1,18 @@
 # Local development services for OrvenCMS.
 #
 #   pnpm infra:up      # start PostgreSQL
-#   docker compose -f infrastructure/development/docker-compose.yml --profile s3 up -d   # + MinIO
+#
+# Images are pinned by version and digest (OPS-01). There is no bundled S3
+# service: the former minio/minio:latest reference was unpinned and could not
+# be resolved from a verifiable source. Point ORVEN_TEST_S3_ENDPOINT at an
+# S3-compatible service you trust to run the S3 conformance tests.
 #
 # Credentials here are for local development only. Never reuse them anywhere else.
 name: orvencms-dev
 
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16.16-alpine3.25@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
     restart: unless-stopped
     environment:
       POSTGRES_USER: orven
@@ -24,27 +28,5 @@ services:
       timeout: 5s
       retries: 10
 
-  # Optional S3-compatible object storage for the S3 storage adapter.
-  # Enable with `--profile s3`.
-  minio:
-    image: minio/minio:latest
-    profiles: ['s3']
-    restart: unless-stopped
-    command: server /data --console-address ':9001'
-    environment:
-      MINIO_ROOT_USER: orven
-      MINIO_ROOT_PASSWORD: orven-local-dev
-    ports:
-      - '127.0.0.1:9000:9000'
-      - '127.0.0.1:9001:9001'
-    volumes:
-      - minio-data:/data
-    healthcheck:
-      test: ['CMD', 'mc', 'ready', 'local']
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
 volumes:
   postgres-data:
-  minio-data:

@@ -11,13 +11,19 @@ import type { ContentService } from '@orven/content';
 import {
   AuthenticationError,
   ForbiddenError,
-  ValidationError,
+  OrvenError,
   RateLimitError,
+  ServiceUnavailableError,
+  ValidationError,
   toValidationIssues,
 } from '@orven/core';
 import type { GastronomyService } from '@orven/gastronomy';
 import type { Logger } from '@orven/logger';
-import type { AuthContext, RoleAssignmentRepository } from '@orven/permissions';
+import type {
+  AuthContext,
+  PlatformGrantRepository,
+  RoleAssignmentRepository,
+} from '@orven/permissions';
 import type { Context, MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { getCookie } from 'hono/cookie';
@@ -55,6 +61,13 @@ export interface ApiDependencies {
   authenticator?: Authenticator | undefined;
   users: UserRepository;
   roleAssignments: RoleAssignmentRepository;
+  /**
+   * Classifies infrastructure errors that mean "temporarily unavailable"
+   * (answered with 503 and Retry-After), e.g. `isDatabaseUnavailableError`.
+   */
+  isUnavailableError?: (error: unknown) => boolean;
+  /** Explicit platform grants (ADR 0014), loaded into every authenticated actor. */
+  platformGrants: PlatformGrantRepository;
   logger: Logger;
   /** Secret (>= 32 chars) for preview tokens. */
   previewSecret: string;
@@ -205,15 +218,23 @@ export function createApi(deps: ApiDependencies): OpenAPIHono<ApiEnv> {
     ),
   );
 
-  app.onError((error, c) => {
+  app.onError((thrown, c) => {
+    // Infrastructure outages (e.g. the database is unreachable) become a
+    // retryable 503 instead of an opaque 500. They are still logged as errors.
+    const error =
+      !(thrown instanceof OrvenError) && deps.isUnavailableError?.(thrown) === true
+        ? new ServiceUnavailableError(undefined, { cause: thrown })
+        : thrown;
     const { problem, expected } = toProblem(error, c.get('requestId'));
     const logger = c.get('logger');
     if (expected) logger.debug('request rejected', { code: problem.code, status: problem.status });
-    else logger.error('request failed', { err: error });
+    else logger.error('request failed', { err: thrown, code: problem.code });
     return problemResponse(
       c,
       problem,
-      error instanceof RateLimitError ? error.retryAfterSeconds : undefined,
+      error instanceof RateLimitError || error instanceof ServiceUnavailableError
+        ? error.retryAfterSeconds
+        : undefined,
     );
   });
 
@@ -259,6 +280,7 @@ export function createApi(deps: ApiDependencies): OpenAPIHono<ApiEnv> {
       c.set('actor', {
         userId: user.id,
         assignments: await deps.roleAssignments.listForUser(user.id),
+        platformPermissions: await deps.platformGrants.listForUser(user.id),
       });
       c.set('logger', c.get('logger').child({ userId: user.id }));
       return next();
@@ -277,6 +299,7 @@ export function createApi(deps: ApiDependencies): OpenAPIHono<ApiEnv> {
     c.set('actor', {
       userId: session.user.id,
       assignments: await deps.roleAssignments.listForUser(session.user.id),
+      platformPermissions: await deps.platformGrants.listForUser(session.user.id),
     });
     c.set('logger', c.get('logger').child({ userId: session.user.id }));
     return next();
