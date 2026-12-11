@@ -82,7 +82,8 @@ test shows that the original behaviour is no longer possible; each record has th
 | GAS-01 | Fixed (PR #6, ADR 0017; archive instead of delete)             | `4798f17` |
 | SEC-09 | Fixed (by the SEC-01 work; status recorded in Phase 3)         | `941c376` |
 | OPS-03 | Partially fixed (P3-02: actions SHA-pinned, Dependabot)        | `2d5e076` |
-| OPS-07 | Partially fixed (P3-03a: package managers removed)             | P3-03a    |
+| OPS-07 | Partially fixed (P3-03a: package managers removed)             | `952d583` |
+| OPS-09 | Fixed (P3-04: causes redacted, key patterns, URL credentials)  | P3-04     |
 
 Owner decisions D1, D2 and D6 are recorded as ADR 0014, 0015 and 0016.
 
@@ -1250,6 +1251,15 @@ CONCURRENTLY` or retry strategy.
 - **Status (Phase 3 verification at `ef33bd0`)**: **Open, understated**: redaction is disabled
   inside `error.cause` (`packages/logger/src/logger.ts:82` passes an empty set; reproduced), and a
   custom `redactKeys` option replaces the defaults instead of extending them (`logger.ts:106`).
+- **Status (Phase 3, P3-04)**: **Fixed** in `packages/logger/src/logger.ts`. Error causes (at every
+  level) get the same redaction as other fields; custom `redactKeys` extend the defaults; keys are
+  also matched case-insensitively by pattern (password/passwd/passphrase, secret, token, cookie,
+  session, authorization, api key, private key, credential, csrf, connection string, database url,
+  dsn); `scheme://user:password@host` in messages, string values, error messages and stacks becomes
+  `scheme://***@host` (URL userinfo only: a `/` in the password or `password=…` text in a message is
+  not masked; the pattern is bounded so it runs in linear time on request paths). Regression tests in `logger.test.ts` (`redaction (OPS-09)`) cover every key
+  from assessment 5.2, two-level causes, circular causes, URL masking and fields that must stay
+  readable (`requestId`, `status`, `path`, …). Call sites are unchanged.
 
 #### OPS-10 · Medium · observability
 
