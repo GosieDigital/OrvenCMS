@@ -8,8 +8,9 @@
 
 ## Context
 
-The self-hosted compose template defaulted to `${ORVEN_IMAGE:-orvencms/server:latest}` and the docs
-told operators to `docker compose pull` on upgrade (OPS-01). The project does not own the
+The self-hosted compose template defaulted to the `server` image with the `latest` tag in the
+`orvencms` Docker Hub namespace (audit finding OPS-01 quotes the exact reference), and the docs
+told operators to `docker compose pull` on upgrade. The project does not own the
 `orvencms` Docker Hub namespace and publishes no image anywhere. Whoever controls that name would
 control the image that runs migrations with full database access and receives every secret in
 `orven.env`. Base images were referenced by floating tags (`node:22-alpine`, `postgres:16-alpine`,
