@@ -12,19 +12,19 @@ reserved capabilities, and the host rejects plugins that request them.
 
 ## Building blocks
 
-| Concept        | Where                                    | Status                                |
-| -------------- | ---------------------------------------- | ------------------------------------- |
-| Manifest       | `packages/plugins/src/manifest.ts`       | Fully implemented                     |
-| `definePlugin` | `packages/plugins/src/plugin.ts`         | Fully implemented                     |
-| Host / runtime | `createPluginModules` → `OrvenModule`s   | Fully implemented                     |
-| Configuration  | `config` schema + operator config per id | Fully implemented                     |
-| Events         | `events:subscribe`, `events:emit`        | Fully implemented                     |
-| Content schema | `content` module, `content:schema`       | Fully implemented                     |
-| Custom fields  | `registerFieldType` via content module   | Prepared (see below)                  |
-| API routes     | `api:routes`                             | Architecture defined only             |
-| Admin UI       | `admin:extensions`                       | Architecture defined only             |
-| Permissions    | `permissions` in the manifest            | Declared and logged, **not enforced** |
-| Isolation      | —                                        | Not implemented (roadmap)             |
+| Concept        | Where                                    | Status                              |
+| -------------- | ---------------------------------------- | ----------------------------------- |
+| Manifest       | `packages/plugins/src/manifest.ts`       | Fully implemented                   |
+| `definePlugin` | `packages/plugins/src/plugin.ts`         | Fully implemented                   |
+| Host / runtime | `createPluginModules` → `OrvenModule`s   | Fully implemented                   |
+| Configuration  | `config` schema + operator config per id | Fully implemented                   |
+| Events         | `events:subscribe`, `events:emit`        | Fully implemented                   |
+| Content schema | `content` module, `content:schema`       | Fully implemented                   |
+| Custom fields  | `registerFieldType` via content module   | Prepared (see below)                |
+| API routes     | `api:routes`                             | Not yet implemented (designed)      |
+| Admin UI       | `admin:extensions`                       | Not yet implemented (designed)      |
+| Permissions    | `permissions` in the manifest            | Prepared (logged, **not enforced**) |
+| Isolation      | —                                        | Not yet implemented (roadmap)       |
 
 ## Life of a plugin
 

@@ -49,6 +49,7 @@ docker compose down                                                     # stop; 
 Full guide (environment variables, upgrades, rollback, backup and restore, reverse proxy, health
 endpoints): [docs/guides/docker-deployment.md](../../docs/guides/docker-deployment.md).
 
-Status: _Fully implemented_. The stack was built and run end to end (fresh volumes, setup,
+Status: _Foundation created_ (validated locally, not yet in CI; see OPS-02). The stack was built and
+run end to end (fresh volumes, setup,
 uploads, restart persistence, failed migration, graceful shutdown, recovery CLI). Results:
 [docs/development/docker-validation-report.md](../../docs/development/docker-validation-report.md).

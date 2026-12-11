@@ -80,9 +80,14 @@ test shows that the original behaviour is no longer possible; each record has th
 | DB-03  | Fixed for dishes (with GAS-02)                                 | `f0da583` |
 | ADM-01 | Fixed (PR #5)                                                  | `7dfe315` |
 | GAS-01 | Fixed (PR #6, ADR 0017; archive instead of delete)             | `4798f17` |
+| SEC-09 | Fixed (by the SEC-01 work; status recorded in Phase 3)         | –         |
 
-Owner decisions D1, D2 and D6 are recorded as ADR 0014, 0015 and 0016. All other findings are
-unchanged.
+Owner decisions D1, D2 and D6 are recorded as ADR 0014, 0015 and 0016.
+
+Phase 3 verification (2026-12-11, `main` @ `ef33bd0`, see `PHASE3_READINESS_ASSESSMENT.md`):
+records whose status or location changed carry a "Status (Phase 3 verification at `ef33bd0`)" line.
+Line references in records without such a line refer to the audit baseline `e357133` and may have
+moved; the assessment lists current locations for the open items it re-verified.
 
 ## Register
 
@@ -273,6 +278,7 @@ controlled scope headers never widen a scoped role`, plus the existing forged-he
   gone and an email only resolves among existing members of the organization. Residual case: a
   member whose stale stored address equals someone else's could receive a role meant for that
   person. The `coalesce` in `upsertFromIdentity` is unchanged.
+- **Status (Phase 3 verification at `ef33bd0`)**: **Open**. Location now `database/src/repositories/identity.ts:33-34`. Additional residual: a stale stored email also makes `createLocalUser` answer 409 for that address (`database/src/repositories/accounts.ts:216-220`).
 
 #### SEC-08 · Low · gastronomy
 
@@ -296,6 +302,7 @@ controlled scope headers never widen a scoped role`, plus the existing forged-he
   password returns 409.
 - **Remediation**: one repository method that creates the user and assignment in one transaction.
 - **Blocker**: No. · **Prior**: L4 (also DB-04b).
+- **Status (Phase 3 verification at `ef33bd0`)**: **Fixed** (by the SEC-01 work): `createLocalUser` checks the email and inserts the user, credentials and membership in one transaction (`database/src/repositories/accounts.ts:213-222`). The record had no status line.
 
 #### SEC-10 · Low · accounts / auth
 
@@ -346,6 +353,7 @@ controlled scope headers never widen a scoped role`, plus the existing forged-he
 - **Evidence**: C.
 - **Remediation**: warn loudly at startup when non-production mode binds a non-loopback host.
 - **Blocker**: No. · **Prior**: —.
+- **Status (Phase 3 verification at `ef33bd0`)**: **Open**. The Dockerfile path is now `infrastructure/docker/Dockerfile` (runtime stage sets `NODE_ENV=production`).
 
 #### SEC-15 · Informational · content / api
 
@@ -357,6 +365,7 @@ controlled scope headers never widen a scoped role`, plus the existing forged-he
 - **Remediation**: document; consider shorter maximum lifetime and `referrer-policy: no-referrer`
   on preview responses.
 - **Blocker**: No. · **Prior**: —.
+- **Status (Phase 3 verification at `ef33bd0`)**: **Partially mitigated**: preview responses send `referrer-policy: no-referrer` (`api/src/routes/public.ts:122`). The 24 h maximum lifetime is unchanged.
 
 #### SEC-16 · Informational · various
 
@@ -433,8 +442,9 @@ controlled scope headers never widen a scoped role`, plus the existing forged-he
 - **Remediation**: `revision` column with compare-and-set and an `If-Match`-style API, or
   column-level partial updates; map a missing row to `NotFoundError`.
 - **Blocker**: No (recommended before GA; part of GAS-02 work). · **Prior**: —.
-- **Status (2026-12-11)**: **Fixed for dishes** in PR #4 (with GAS-02; pending review and CI at
-  the time of writing). Dishes carry a `revision`; every write (update, publish, unpublish,
+- **Status (2026-12-11)**: **Fixed for dishes** in PR #4 (with GAS-02), approved by the independent
+  reviewer, CI green, squash-merged as `f0da583`. Organizations, brands and locations received the
+  same compare-and-set in PR #6 (`4798f17`). Dishes carry a `revision`; every write (update, publish, unpublish,
   restore, delete) is compare-and-set in SQL and answers 409 on a stale revision. Clients send the
   revision they read in `If-Match` (the API returns it as `ETag`). A row that vanishes between
   read and write is a 409 conflict, not a 500. Tests: `gastronomy.integration.test.ts` (eight
@@ -455,6 +465,7 @@ controlled scope headers never widen a scoped role`, plus the existing forged-he
 - **Remediation**: unit-of-work / `trx`-accepting repository variants; outbox or reconciliation job
   for blobs.
 - **Blocker**: No. · **Prior**: M7 (part), L4 (part).
+- **Status (Phase 3 verification at `ef33bd0`)**: **Partially fixed**: (b) fixed (see SEC-09). (a) and (c) open; (c) is now at `content/src/service/service.ts:1087-1099` (row deleted before the file, no error handling on the file delete).
 
 #### DB-05 · Medium · content / database
 
@@ -474,7 +485,10 @@ controlled scope headers never widen a scoped role`, plus the existing forged-he
 #### DB-06 · Medium · database
 
 - **Location**: `0001_initial.ts:85-86` (dishes → brand RESTRICT); `0002:98-101`,
-  `0004:227-230` (content, versions, media, role assignments CASCADE from brand/location).
+  `0004:16-19` (content, versions, media, role assignments CASCADE from brand/location; line
+  reference corrected in Phase 3, the original `0004:227-230` was wrong). Also cascading:
+  locations → brands (`0001:61-62`), `content_entry_versions` (`0002:133-134`), `dish_versions`
+  (`0006:44-45`).
 - **Finding**: inconsistent `ON DELETE` behaviour. A brand with dishes cannot be deleted; a brand
   without dishes silently loses all content, history and media rows. No code deletes storage blobs
   on cascade, and `/media/*` never consults the database, so orphaned files stay public.
@@ -484,6 +498,7 @@ controlled scope headers never widen a scoped role`, plus the existing forged-he
 - **Remediation**: scope FKs `RESTRICT`; delete explicitly through the service (which deletes
   blobs); storage reconciliation job.
 - **Blocker**: Yes (cond.: as soon as brand/location/organization delete is exposed). · **Prior**: L5.
+- **Status (Phase 3 verification at `ef33bd0`)**: **Open, latent**. No delete path exists for brands, locations or organizations (routes, services, repositories and CLI checked); ADR 0017 archives instead.
 
 #### DB-07 · Low · database
 
@@ -512,6 +527,7 @@ locale)`); `content/src/service/service.ts:603-625`.
 - **Evidence**: R-PG (down migrations run with data on a scratch database).
 - **Remediation**: document destructive downs; make 0004 down refuse when scoped assets exist.
 - **Blocker**: No. · **Prior**: L6.
+- **Status (Phase 3 verification at `ef33bd0`)**: **Open, wider**: the down migrations of `0006_dish_publication` and `0007_hospitality_lifecycle` also widen visibility on rollback (unpublished dish edits become visible, archived brands and locations become active again).
 
 #### DB-09 · Low · database
 
@@ -525,6 +541,7 @@ locale)`); `content/src/service/service.ts:603-625`.
 - **Remediation**: partial index `(organization_id, content_type, locale, brand_id, location_id, id)
 WHERE status = 'published'`; FK-side indexes; session expiry index. Measure with the benchmark plan.
 - **Blocker**: No. · **Prior**: —.
+- **Status (Phase 3 verification at `ef33bd0`)**: **Partially fixed**: `sessions.expires_at` is indexed and `findPublished` uses `=` / `IS NULL`; `listPublished` still uses `IS NOT DISTINCT FROM`. FK-side indexes remain open.
 
 ### Media and storage (MED)
 
@@ -545,6 +562,7 @@ WHERE status = 'published'`; FK-side indexes; session expiry index. Measure with
   separate prefix, version-bump revocation, scope check at publish).
 - **Blocker**: Yes (cond.: any confidential use); No for public imagery with the warning documented.
 - **Prior**: — (also SEC-12).
+- **Status (Phase 3 verification at `ef33bd0`)**: **Open by design**: the capability-URL model and "do not upload confidential files" are documented (`docs/development/media-security.md`); the private-media design is not implemented.
 
 #### MED-02 · Low · content (media)
 
@@ -796,6 +814,9 @@ over HTTP`); `tests/integration/src/tenancy.test.ts` (`GAS-02: …`, real server
 - **Finding**: dish deletion is a hard delete with no reference check; content references are plain
   JSON ids without FKs. Pages silently drop the dish and drafts become unsaveable (CNT-04).
 - **Remediation**: reference check via the DB-05 table. **Blocker**: No. · **Prior**: —.
+  (Phase 3 note: the "DB-05 table" does not exist yet; the available primitive is
+  `entries.referencesId`, already used by media delete.)
+- **Status (Phase 3 verification at `ef33bd0`)**: **Open**. Location now `gastronomy/src/service.ts:905-925`. Editors can delete never-published draft dishes that drafts reference; users with `dish:publish` can delete published dishes used on live pages.
 
 #### GAS-04 · Medium · gastronomy
 
@@ -823,6 +844,7 @@ over HTTP`); `tests/integration/src/tenancy.test.ts` (`GAS-02: …`, real server
   no "may contain traces"; overlapping opening periods accepted (`opening-hours.ts:18-30`); no
   holiday/special hours. The EU-14 list itself is correct.
 - **Remediation**: model decisions listed in `CONTENT_ENGINE_AUDIT.md`. **Blocker**: No. · **Prior**: —.
+- **Status (Phase 3 verification at `ef33bd0`)**: **Open, more reachable**: the opening-hours editor added in PR #6 accepts overlapping periods.
 
 #### GAS-07 · Informational · gastronomy
 
@@ -884,12 +906,14 @@ over HTTP`); `tests/integration/src/tenancy.test.ts` (`GAS-02: …`, real server
   selected assets beyond the first 200 as "Missing".
 - **Remediation**: product scope plus fixing the 200-cap correctness bug. **Blocker**: No (the
   200-cap is a correctness bug to fix before larger tenants). · **Prior**: —.
+- **Status (Phase 3 verification at `ef33bd0`)**: **Partially fixed**: brand and location editing and the opening-hours editor shipped in PR #6 (`4798f17`). Translation creation, dish editing and pagination remain open.
 
 #### ADM-04 · Low · admin
 
 - Dish Publish/Delete always enabled, even for viewers (`DishesPage.tsx:189-212`); "Delete entry"
   checks only `content:delete` while the server also needs `content:publish` for published entries
   (`EntryEditorPage.tsx:595-600`). Server rejects both; UX only. **Blocker**: No.
+- **Status (Phase 3 verification at `ef33bd0`)**: **Open, wider than recorded**: PR #6 added brand, location and organization edit and archive forms that are shown regardless of permissions; the dish create form and the Dishes navigation item are also ungated. The server rejects every one of these actions.
 
 #### ADM-05 · Low · admin
 
@@ -1139,6 +1163,7 @@ over HTTP`); `tests/integration/src/tenancy.test.ts` (`GAS-02: …`, real server
 - **Remediation**: migration-specific timeouts (`statement_timeout=0`, short `lock_timeout` with retry);
   `CREATE INDEX CONCURRENTLY` for large tables; documented maintenance window.
 - **Blocker**: No (before large tenants). · **Prior**: —.
+- **Status (Phase 3 verification at `ef33bd0`)**: **Partially fixed**: the migrate CLI uses configurable lock and statement timeouts (`ORVEN_DATABASE_LOCK_TIMEOUT_MS`, `ORVEN_DATABASE_STATEMENT_TIMEOUT_MS`, `apps/server/src/cli/migrate.ts`). No `CREATE INDEX CONCURRENTLY` or retry strategy.
 
 #### OPS-06 · Low · deployment (originally Medium)
 
@@ -1157,12 +1182,14 @@ over HTTP`); `tests/integration/src/tenancy.test.ts` (`GAS-02: …`, real server
   runtime keeps npm, corepack and yarn; no SBOM, provenance, signing or scan. Strengths: multi-stage,
   offline frozen install, CA as build secret, root-owned app files, `USER node`, healthcheck, exec-form
   CMD, `read_only`, `cap_drop: ALL`, `no-new-privileges`. **Blocker**: Public.
+- **Status (Phase 3 verification at `ef33bd0`)**: **Partially fixed**: base images are digest-pinned (OPS-01, `941c376`). npm, corepack and yarn remain in the runtime stage; Trivy 0.58.1 found 51 vulnerabilities (1 Critical, 34 High), all in the bundled npm (Phase 3 assessment). No SBOM, provenance or signing.
 
 #### OPS-08 · Low · server
 
 - SIGTERM handler has no drain deadline (`apps/server/src/main.ts:12-26`); readiness not flipped to 503
   before close (`application.ts:289-300`); no explicit `requestTimeout`/`headersTimeout`/`keepAliveTimeout`
   (`application.ts:278`); event handlers awaited in the request without timeout. **Blocker**: Public.
+- **Status (Phase 3 verification at `ef33bd0`)**: **Partially fixed**: shutdown has a deadline (`ORVEN_SHUTDOWN_TIMEOUT_MS`, `apps/server/src/main.ts`; verified clean SIGTERM exit in the image). Readiness is not flipped before close and HTTP server timeouts are not set.
 
 #### OPS-09 · Low · logger
 
@@ -1171,6 +1198,7 @@ over HTTP`); `tests/integration/src/tenancy.test.ts` (`GAS-02: …`, real server
   `databaseUrl`, `passwordHash` would not be redacted. No current log call passes these keys; query
   strings are deliberately not logged (`app.ts:164`). Remediation: pattern-based redaction with tests.
   **Blocker**: No.
+- **Status (Phase 3 verification at `ef33bd0`)**: **Open, understated**: redaction is disabled inside `error.cause` (`packages/logger/src/logger.ts:82` passes an empty set; reproduced), and a custom `redactKeys` option replaces the defaults instead of extending them (`logger.ts:106`).
 
 #### OPS-10 · Medium · observability
 
@@ -1204,6 +1232,7 @@ over HTTP`); `tests/integration/src/tenancy.test.ts` (`GAS-02: …`, real server
   statement timeout not exposed as settings (`application.ts:194-215`). Good: mandatory deployment mode,
   32-character preview secret, secure cookies, local auth blocked, setup token required in production.
   **Blocker**: Public.
+- **Status (Phase 3 verification at `ef33bd0`)**: **Partially fixed**: the database statement timeout is configurable (`ORVEN_DATABASE_STATEMENT_TIMEOUT_MS`). `ORVEN_PUBLIC_URL` is still optional; body and upload limits are not configurable.
 
 #### OPS-15 · Informational (operational) · repository settings
 
@@ -1214,6 +1243,7 @@ over HTTP`); `tests/integration/src/tenancy.test.ts` (`GAS-02: …`, real server
 - **Remediation**: repository owner sets `main` as default in GitHub Settings and adds branch
   protection (OPS-03). Not changed by this audit, as instructed.
 - **Blocker**: Yes (operational; trivial, owner-only).
+- **Status (Phase 3 verification at `ef33bd0`)**: **Partially fixed**: the default branch is `main`. `main` has no branch protection or rulesets, there is no CODEOWNERS file, and secret scanning and push protection are disabled (GitHub API). Owner action (decisions D1, D2 in `PHASE3_EXECUTION_PLAN.md`).
 
 #### PERF-01 · Medium · database / api
 
@@ -1264,6 +1294,10 @@ over HTTP`); `tests/integration/src/tenancy.test.ts` (`GAS-02: …`, real server
   `PLUGIN_ARCHITECTURE.md:24-27`; `templates/self-hosted/README.md:51`; audit log listed in both Next
   (`:53`) and Later (`:61`); roadmap "Fully implemented" for gastronomy despite GAS-01.
   **Blocker**: Yes (cheap; status claims must match reality). · **Prior**: L14.
+- **Status (Phase 3)**: **Fixed** in the Phase 3 register-corrections PR: Docker status is _Foundation
+  created_ until OPS-02 (`roadmap.md`, `templates/self-hosted/README.md`); "Architecture defined only"
+  and "Not implemented" mapped to the four status terms (`roadmap.md`, `PLUGIN_ARCHITECTURE.md`); the
+  duplicated audit-log entry under "Later" removed. Gastronomy statuses are accurate since GAS-01.
 
 #### DOC-02 · Low · docs
 

@@ -27,8 +27,8 @@ Status labels used throughout the project:
 | Media uploads (local storage), media library with organization, brand and location scopes           | Fully implemented                                                                                   |
 | Admin: setup, login, content editor/page builder, members, media, dishes, locations                 | Fully implemented (core flows; see limits below)                                                    |
 | Plugin system: manifest, lifecycle, config, events, content contributions                           | Foundation created                                                                                  |
-| Plugin API routes, admin extensions, isolation                                                      | Architecture defined only                                                                           |
-| Docker image (built locally, base images pinned by digest), compose template with migration job     | Fully implemented (validated locally, not in CI; CI job required by ADR 0016)                       |
+| Plugin API routes, admin extensions, isolation                                                      | Not yet implemented (architecture defined in ADR 0008)                                              |
+| Docker image (built locally, base images pinned by digest), compose template with migration job     | Foundation created (validated locally, not in CI; CI job required by ADR 0016, OPS-02)              |
 | Menus, categories, availability                                                                     | Prepared (schemas only)                                                                             |
 | Framework examples (Next.js, Nuxt, Astro, SvelteKit)                                                | Prepared (placeholders)                                                                             |
 
@@ -62,7 +62,6 @@ Known limits:
 ## Later
 
 - PostgreSQL row-level security as optional defense in depth for tenancy (not required; ADR 0009).
-- Audit log of who changed what.
 - Webhooks and outbound events (plugin and integration triggers).
 - Plugin isolation for untrusted plugins (out-of-process or isolate host with enforced permissions)
   and a plugin registry.
