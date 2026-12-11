@@ -100,7 +100,7 @@ function MediaItem(props: {
 }
 
 function MediaView(props: { organization: OrganizationDto }) {
-  const { can } = useOrganizations();
+  const { can, canAt } = useOrganizations();
   const library = useMediaLibrary(props.organization.id);
   const canWrite = can('media:write');
   const assets = library.data ?? [];
@@ -119,7 +119,7 @@ function MediaView(props: { organization: OrganizationDto }) {
                 key={asset.id}
                 organizationId={props.organization.id}
                 asset={asset}
-                canWrite={canWrite}
+                canWrite={canAt('media:write', asset)}
                 onChanged={library.reload}
               />
             ))}

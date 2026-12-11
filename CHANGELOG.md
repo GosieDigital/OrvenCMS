@@ -26,6 +26,16 @@ All notable changes to this project are documented here. The format follows
   - SDK: `dishes.publish`, `unpublish`, `versions`, `restoreVersion`, a `revision` option on
     writes, and `DISH_STATUSES`.
 
+- **ADM-01**: brand- and location-scoped roles can use the admin. `GET
+  /v1/organizations/{organizationId}/access` adds `scopes` (the caller's permissions at the
+  organization and at every scope where it holds a role) and `permissionsAnywhere`; `permissions`
+  is unchanged (the active scope). The admin shows navigation by `permissionsAnywhere` and decides
+  each action at the resource's own scope, so nothing is widened to the organization. The
+  page-create form offers only the levels, brands and locations where the caller may create.
+- `GET …/members`: callers without organization-wide `organization:read` now see the members whose
+  scope they may manage (`member:manage` there) instead of `403`; without `member:manage` anywhere
+  it stays `403`.
+
 ### Security and reliability (production hardening Phase 1)
 
 - **SEC-01**: an email address no longer links an existing account to an organization. Creating

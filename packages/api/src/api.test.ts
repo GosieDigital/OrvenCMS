@@ -937,3 +937,58 @@ describe('content over HTTP', () => {
     );
   });
 });
+
+describe('scoped access for the admin (ADM-01)', () => {
+  it('reports per-scope permissions without widening scoped roles', async () => {
+    const { request, identity } = setup({ platformOperators: ['alice'] });
+    const organization = (await (
+      await request('POST', '/v1/organizations', 'alice', { name: 'Group' })
+    ).json()) as OrganizationDto;
+    const base = `/v1/organizations/${organization.id}`;
+    const brand = (await (
+      await request('POST', `${base}/brands`, 'alice', { name: 'Trattoria' })
+    ).json()) as { id: string };
+    const otherBrand = (await (
+      await request('POST', `${base}/brands`, 'alice', { name: 'Sushi' })
+    ).json()) as { id: string };
+    await request('GET', '/v1/organizations', 'mia');
+    const mia = [...identity.state.users.values()].find((user) => user.subject === 'mia');
+    expect(
+      (
+        await request('POST', `${base}/members`, 'alice', {
+          userId: mia?.id,
+          role: 'manager',
+          brandId: brand.id,
+        })
+      ).status,
+    ).toBe(201);
+
+    const access = (await (await request('GET', `${base}/access`, 'mia')).json()) as {
+      permissions: string[];
+      permissionsAnywhere: string[];
+      scopes: { scope: { level: string; brandId?: string }; permissions: string[] }[];
+    };
+    // The active scope is the organization, where a brand manager has nothing (unchanged).
+    expect(access.permissions).toEqual([]);
+    expect(access.scopes.map((entry) => entry.scope.level)).toEqual(['organization', 'brand']);
+    expect(access.scopes[0]?.permissions).toEqual([]);
+    expect(access.scopes[1]).toMatchObject({ scope: { brandId: brand.id } });
+    expect(access.scopes[1]?.permissions).toEqual(
+      expect.arrayContaining(['content:update', 'content:publish', 'media:write']),
+    );
+    expect(access.permissionsAnywhere).toContain('content:update');
+    expect(access.permissionsAnywhere).not.toContain('organization:update');
+    expect(JSON.stringify(access)).not.toContain(otherBrand.id);
+
+    // The server still refuses what the admin will not offer.
+    expect(
+      (await request('POST', `${base}/brands/${otherBrand.id}/locations`, 'mia', locationBody))
+        .status,
+    ).toBe(403);
+    // Another organization's access is not reachable.
+    const other = (await (
+      await request('POST', '/v1/organizations', 'alice', { name: 'Other' })
+    ).json()) as OrganizationDto;
+    expect((await request('GET', `/v1/organizations/${other.id}/access`, 'mia')).status).toBe(404);
+  });
+});

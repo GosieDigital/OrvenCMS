@@ -78,6 +78,7 @@ test shows that the original behaviour is no longer possible; each record has th
 | SEC-06 | Fixed (PR #3)                                                  | PR #3     |
 | GAS-02 | Fixed (PR #4, ADR 0015 implemented)                            | PR #4     |
 | DB-03  | Fixed for dishes (with GAS-02)                                 | PR #4     |
+| ADM-01 | Fixed (PR #5)                                                  | PR #5     |
 
 Owner decisions D1, D2 and D6 are recorded as ADR 0014, 0015 and 0016. All other findings are
 unchanged.
@@ -824,6 +825,24 @@ over HTTP`); `tests/integration/src/tenancy.test.ts` (`GAS-02: …`, real server
 - **Remediation**: evaluate `can(permission, scopeOfResource)` on the client from `grants` (share the
   `can` logic via the SDK), or make `/access` return per-scope permissions.
 - **Blocker**: Yes. · **Prior**: —.
+- **Status (2026-12-11)**: **Fixed** in PR #5 (branch `claude/adm-01-scoped-admin`), pending
+  independent review and CI at the time of writing; the PR merge records the outcome.
+  - _Fix_: the server computes per-scope permissions (`describeAccessByScope` in
+    `@orven/permissions`, from `tenant.permissionsAt`). `/access` returns them as `scopes` and
+    `permissionsAnywhere`. The admin (`apps/admin/src/lib/access.ts`, `canAt`) shows navigation
+    by `permissionsAnywhere` and checks each action at the resource's scope; it has no role logic
+    of its own. No permission is widened to the organization.
+  - _Found while fixing_: `members.list` required organization-wide `organization:read`, so a
+    brand manager holding `member:manage` for its brand got `403` on the Members page. It now
+    returns the assignments inside scopes the caller manages (organization-wide readers still see
+    all; no `member:manage` anywhere stays `403`).
+  - _Tests_: `permissions/src/tenant-context.test.ts` (per-scope description, no other brands, no
+    organization widening, agreement with `can`), `apps/admin/src/lib/access.test.ts`,
+    `api/src/api.test.ts` (scoped `/access`, 403 in another brand, 404 for another organization),
+    `accounts/src/service.test.ts` (scoped member list), `tests/integration/src/tenancy.test.ts`
+    (ADM-01 over HTTP + PostgreSQL), and E2E Scenario D: a brand manager added through Members signs
+    in, sees Content, Media and Members, sees only its brand's members, is offered only brand and
+    location levels and only its brand, and creates, edits and publishes a brand page.
 
 #### ADM-02 · Medium · admin
 
