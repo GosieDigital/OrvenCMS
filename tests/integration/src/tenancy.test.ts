@@ -797,10 +797,54 @@ describe('scoped roles inside one organization', () => {
       .execute();
     expect(managerRoles).toEqual([{ role: 'manager', brandId: A.brand1 }]);
 
-    // A grant within the manager's own brand and strength is allowed.
+    // Creating an account is reserved for organization owners and admins
+    // (its creator knows the password), even inside the manager's brand…
     expect(
       await grant({ email: 'brand-viewer@example.test', role: 'viewer', brandId: A.brand1 }),
+    ).toBe(403);
+    // …but a grant to an existing member within the manager's brand and strength is allowed.
+    expect(
+      await statusOf(alice, 'POST', `${a}/members`, {
+        email: 'brand-viewer@example.test',
+        role: 'viewer',
+        brandId: A.brand1,
+        password: MEMBER_PASSWORD,
+      }),
     ).toBe(201);
+    expect(
+      await statusOf(users.manager, 'POST', `${a}/members`, {
+        email: 'brand-viewer@example.test',
+        role: 'editor',
+        brandId: A.brand1,
+      }),
+    ).toBe(201);
+  });
+
+  it('does not link a local account created by another organization', async () => {
+    // The owner of organization B creates an account for an address with a password they know…
+    expect(
+      await statusOf(bob, 'POST', `${orgPath(B.org)}/members`, {
+        email: 'prehijack@example.test',
+        role: 'viewer',
+        displayName: 'Planted',
+        password: MEMBER_PASSWORD,
+      }),
+    ).toBe(201);
+    // …organization A's owner cannot then grant that account a role in A,
+    expect(
+      await statusOf(alice, 'POST', `${orgPath(A.org)}/members`, {
+        email: 'prehijack@example.test',
+        role: 'admin',
+      }),
+    ).toBe(403);
+    // and a password for an existing account is refused rather than ignored.
+    expect(
+      await statusOf(alice, 'POST', `${orgPath(A.org)}/members`, {
+        email: 'prehijack@example.test',
+        role: 'admin',
+        password: MEMBER_PASSWORD,
+      }),
+    ).toBe(409);
   });
 
   it('lets a brand editor edit but not publish within its brand', async () => {

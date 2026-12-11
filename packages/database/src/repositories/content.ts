@@ -190,6 +190,25 @@ export function createContentEntryRepository(db: OrvenKysely): ContentEntryRepos
         .execute();
     },
 
+    referencesId: async (organizationId, id) => {
+      if (!isUuid(id)) return false;
+      // A UUID cannot occur by accident, so a text search over the JSON is exact enough.
+      const pattern = `%${id}%`;
+      const row = await db
+        .selectFrom('contentEntries')
+        .select('id')
+        .where('organizationId', '=', organizationId)
+        .where((eb) =>
+          eb.or([
+            eb(sql<string>`${sql.ref('data')}::text`, 'like', pattern),
+            eb(sql<string>`${sql.ref('publishedData')}::text`, 'like', pattern),
+          ]),
+        )
+        .limit(1)
+        .executeTakeFirst();
+      return row !== undefined;
+    },
+
     listVersions: async (organizationId, entryId) => {
       if (!isUuid(entryId)) return [];
       const rows = await db
@@ -203,18 +222,21 @@ export function createContentEntryRepository(db: OrvenKysely): ContentEntryRepos
     },
 
     findPublished: async (organizationId, lookup) => {
-      const row = await db
+      const query = db
         .selectFrom('contentEntries')
         .selectAll()
         .where('organizationId', '=', organizationId)
         .where('status', '=', 'published')
         .where('contentType', '=', lookup.contentType)
         .where('locale', '=', lookup.locale)
-        .where('publishedSlug', 'is not distinct from', lookup.slug)
-        .where('brandId', 'is not distinct from', lookup.brandId)
-        .where('locationId', 'is not distinct from', lookup.locationId)
-        .orderBy('id')
-        .executeTakeFirst();
+        // `=` / `IS NULL` rather than IS NOT DISTINCT FROM, which B-tree indexes
+        // cannot use: delivery must hit content_entries_published_slug_key.
+        .where('publishedSlug', lookup.slug === null ? 'is' : '=', lookup.slug)
+        .where('brandId', lookup.brandId === null ? 'is' : '=', lookup.brandId)
+        .where('locationId', lookup.locationId === null ? 'is' : '=', lookup.locationId);
+      // With a slug the unique index allows one row at most; ordering would
+      // only steer the planner away from that index.
+      const row = await (lookup.slug === null ? query.orderBy('id') : query).executeTakeFirst();
       return row ? toEntry(row) : null;
     },
 

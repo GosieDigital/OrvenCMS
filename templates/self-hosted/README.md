@@ -27,7 +27,7 @@ What you need to provide:
   `ORVEN_IMAGE` to a tag you built or pulled, or uncomment the `build:` section in
   `docker-compose.yml`.
 - **Secrets** in `orven.env`: `POSTGRES_PASSWORD`, `ORVEN_PREVIEW_SECRET` (at least 32 characters)
-  and, recommended, `ORVEN_SETUP_TOKEN`. Nothing secret is hardcoded in the compose file; missing
+  and `ORVEN_SETUP_TOKEN` (required in production before setup can run). Nothing secret is hardcoded in the compose file; missing
   values stop `docker compose` with an error. Never commit `orven.env` (it is git-ignored).
 - **TLS termination.** Put a reverse proxy (Caddy, Traefik, nginx) in front of port 3000. Session
   cookies are `Secure`, so browsers need HTTPS. Set `ORVEN_PUBLIC_URL` and, behind exactly one

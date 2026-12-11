@@ -57,7 +57,8 @@ wizard:
 2. **Organization**: name and URL slug.
 3. **Brand** (optional) and **Location** (optional, with address).
 4. **Default locale** and **time zone**.
-5. **Setup token**, if `ORVEN_SETUP_TOKEN` is configured.
+5. **Setup token**, if `ORVEN_SETUP_TOKEN` is configured. In production (`NODE_ENV=production`)
+   setup refuses to run until it is configured.
 
 Submitting the wizard creates everything in **one transaction** and signs you in. Setup is then
 closed permanently. Concurrent submissions cannot create two administrators: one succeeds, the
@@ -108,7 +109,7 @@ read from a hidden prompt, or from stdin when piped
 | `ORVEN_PREVIEW_SECRET`                                            | — (required)         | HMAC secret (≥ 32 chars) for preview links.                                              |
 | `ORVEN_PUBLIC_URL`                                                | —                    | Public base URL for preview and media links.                                             |
 | `ORVEN_HOST` / `ORVEN_PORT`                                       | `127.0.0.1` / `3000` | Listen address.                                                                          |
-| `ORVEN_SETUP_TOKEN`                                               | —                    | Token the setup wizard must present (≥ 16 chars).                                        |
+| `ORVEN_SETUP_TOKEN`                                               | —                    | Token the setup wizard must present (≥ 16 chars). Required for setup in production.      |
 | `ORVEN_COOKIE_SECURE`                                             | `true` in production | `Secure` + `__Host-` session cookie.                                                     |
 | `ORVEN_SESSION_IDLE_MINUTES`                                      | `120`                | Idle timeout.                                                                            |
 | `ORVEN_SESSION_ABSOLUTE_HOURS`                                    | `168`                | Absolute session lifetime.                                                               |

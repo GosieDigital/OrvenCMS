@@ -339,7 +339,12 @@ export function createApi(deps: ApiDependencies): OpenAPIHono<ApiEnv> {
     const files = deps.mediaFiles;
     app.get('/media/*', async (c) => {
       // The public path is the storage key itself: /media/<organization>/<asset>.<ext>.
-      const key = decodeURIComponent(c.req.path.slice(1));
+      let key: string;
+      try {
+        key = decodeURIComponent(c.req.path.slice(1));
+      } catch {
+        return c.notFound(); // malformed percent-encoding, e.g. /media/%E0
+      }
       if (!/^media\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.[a-z]{3,4}$/.test(key)) {
         return c.notFound();
       }

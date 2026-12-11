@@ -727,6 +727,8 @@ describe('content over HTTP', () => {
     });
     expect(removed.status).toBe(204);
     expect((await app.request(asset.url)).status).toBe(404);
+    // Malformed percent-encoding is a missing file, not a server error.
+    expect((await app.request('/media/%E0')).status).toBe(404);
   });
 
   it('uploads media at brand and location scope and rejects foreign scope ids', async () => {

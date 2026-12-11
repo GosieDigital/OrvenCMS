@@ -119,8 +119,10 @@ describe('migration upgrade paths', () => {
       VALUES (${generateId()}, ${ids.editor}, 'manager', ${ids.organization}, ${ids.brand})`.execute(
       db,
     );
-    // An upgraded installation is not "installed": the setup wizard is still available.
+    // No installation row is created, but the existing organizations mark the
+    // upgraded database as set up, so the setup wizard can never run on it.
     expect(await count(db, 'installation')).toBe(0);
+    expect(await repos.accounts.hasOrganizations()).toBe(true);
     await sql`
       INSERT INTO media_assets (id, organization_id, brand_id, location_id, storage_key, file_name,
         content_type, size_bytes)

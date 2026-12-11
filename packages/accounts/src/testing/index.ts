@@ -139,8 +139,13 @@ export function createInMemoryIdentityStore(
     async getInstallation() {
       return installation;
     },
+    async hasOrganizations() {
+      return (gastronomy.ownerGrants ?? []).length > 0;
+    },
     async completeSetup(record) {
-      if (installation) throw new ConflictError('OrvenCMS is already set up');
+      if (installation || (gastronomy.ownerGrants ?? []).length > 0) {
+        throw new ConflictError('OrvenCMS is already set up');
+      }
       createLocalUser(record.user, record.passwordHash);
       await gastronomy.organizations.create(record.organization, { userId: record.user.id });
       if (record.brand) await gastronomy.brands.create(record.brand);
@@ -164,11 +169,16 @@ export function createInMemoryIdentityStore(
     async findLocalAccountByUserId(userId) {
       return accounts.get(userId) ?? null;
     },
-    async recordLoginFailure(userId, lockedUntil) {
+    async recordLoginFailure(userId, policy) {
       const account = accounts.get(userId);
       if (account) {
-        account.failedLoginCount += 1;
-        account.lockedUntil = lockedUntil;
+        const expired = account.lockedUntil !== null && account.lockedUntil <= policy.now;
+        account.failedLoginCount = expired ? 1 : account.failedLoginCount + 1;
+        if (account.failedLoginCount >= policy.maxFailures) {
+          account.lockedUntil = new Date(policy.now.getTime() + policy.lockMs);
+        } else if (expired) {
+          account.lockedUntil = null;
+        }
       }
     },
     async recordLoginSuccess(userId) {

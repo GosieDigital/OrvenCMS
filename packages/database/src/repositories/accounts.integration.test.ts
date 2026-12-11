@@ -265,17 +265,25 @@ describe('local accounts', () => {
       { id: generateId(), email: 'lock@example.com', displayName: 'Lock' },
       'old-hash',
     );
-    const lockedUntil = new Date(Date.now() + 60_000);
-    await repos.accounts.recordLoginFailure(user.id, null);
-    await repos.accounts.recordLoginFailure(user.id, lockedUntil);
+    const now = new Date();
+    const policy = { now, maxFailures: 2, lockMs: 60_000 };
+    const lockedUntil = new Date(now.getTime() + 60_000);
+    await repos.accounts.recordLoginFailure(user.id, policy);
+    expect(await repos.accounts.findLocalAccountByUserId(user.id)).toMatchObject({
+      failedLoginCount: 1,
+      lockedUntil: null,
+    });
+    await repos.accounts.recordLoginFailure(user.id, policy);
     expect(await repos.accounts.findLocalAccountByUserId(user.id)).toMatchObject({
       failedLoginCount: 2,
       lockedUntil,
     });
-    await repos.accounts.recordLoginFailure(user.id, null);
+    // After the lock has expired, the next failure restarts the count and unlocks.
+    const later = { ...policy, now: new Date(lockedUntil.getTime() + 1000) };
+    await repos.accounts.recordLoginFailure(user.id, later);
     expect(await repos.accounts.findLocalAccountByUserId(user.id)).toMatchObject({
-      failedLoginCount: 3,
-      lockedUntil,
+      failedLoginCount: 1,
+      lockedUntil: null,
     });
     await repos.accounts.recordLoginSuccess(user.id);
     expect(await repos.accounts.findLocalAccountByUserId(user.id)).toMatchObject({
@@ -283,7 +291,16 @@ describe('local accounts', () => {
       lockedUntil: null,
     });
 
-    await repos.accounts.recordLoginFailure(user.id, lockedUntil);
+    // Concurrent failures are counted exactly (no lost updates) and lock once.
+    await Promise.all(
+      Array.from({ length: 5 }, () =>
+        repos.accounts.recordLoginFailure(user.id, { ...policy, maxFailures: 5 }),
+      ),
+    );
+    expect(await repos.accounts.findLocalAccountByUserId(user.id)).toMatchObject({
+      failedLoginCount: 5,
+      lockedUntil,
+    });
     await repos.accounts.setPassword(user.id, 'new-hash');
     expect(await repos.accounts.findLocalAccountByUserId(user.id)).toMatchObject({
       passwordHash: 'new-hash',

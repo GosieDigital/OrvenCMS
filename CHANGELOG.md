@@ -60,6 +60,35 @@ All notable changes to this project are documented here. The format follows
   as a one-shot `migrate` job that gates server startup (ADR 0012). The real configuration file
   is now `templates/self-hosted/orven.env`.
 
+### Security (independent review of PR #1)
+
+- **Account pre-hijacking across organizations is blocked.** Adding a member no longer links an
+  existing local account by email alone. Only organization owners and admins can create local
+  accounts. An existing local account joins only if it is already a member, or if the caller
+  manages members at organization level in an organization it belongs to (otherwise `403`). A
+  password sent for an existing account is refused with `409` instead of being ignored.
+- **OIDC emails are stored only when `email_verified` is true.**
+- **`admin grant-owner` shows an existing account's memberships** and requires `--existing` to grant
+  it the owner role.
+- **Setup stays closed on upgraded data.** A database that already has organizations counts as
+  installed (checked again under the setup lock). With `NODE_ENV=production`, setup refuses to run
+  until `ORVEN_SETUP_TOKEN` is configured.
+- **Block permissions survive a type swap.** Changing a block's type under the same id counts as
+  removing the old block, so its permission and restricted fields apply. The restricted fields of
+  removed blocks are checked too.
+- **Deleting a published entry needs `content:publish`.** Media still used by any entry's draft or
+  published data cannot be deleted (`409`).
+- **Lockout cannot be renewed with a single failure.** Failures are counted atomically in SQL, and
+  the count restarts after an expired lock.
+- **The login rate limiter no longer fails closed when full.** It evicts the oldest window, keeps
+  IP and email keys apart, and the self-hosted template now ships `ORVEN_TRUST_PROXY=false`.
+- **Link URLs** reject whitespace, control characters and backslashes, which browsers rewrite into
+  links to other hosts.
+- **Malformed `/media/` paths** answer `404` instead of `500`.
+- **Published-entry delivery uses the published-slug unique index** (`=`/`IS NULL` instead of
+  `IS NOT DISTINCT FROM`).
+- **ADR 0013** records the Phase 2 package graph, which ADR 0003's table no longer matched.
+
 ### Added (0.0.1 foundation)
 
 - Monorepo foundation: pnpm workspaces, Turborepo tasks, shared TypeScript, ESLint and Vitest config,

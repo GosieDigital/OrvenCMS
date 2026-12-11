@@ -15,14 +15,30 @@ export function createRateLimiter(options: {
   limit: number;
   windowMs: number;
   now?: () => number;
-  /** Upper bound on tracked keys, to keep memory bounded under attack. */
+  /**
+   * Upper bound on tracked keys per key class (the part before the first
+   * `:`, e.g. `login-ip` or `login-email`), to keep memory bounded under
+   * attack. When a class is full, its oldest window is evicted: flooding one
+   * class (e.g. rotating IPs) can neither lock everyone out nor evict the
+   * windows of another class.
+   */
   maxKeys?: number;
 }): RateLimiter {
   const now = options.now ?? Date.now;
   const maxKeys = options.maxKeys ?? 10_000;
-  const windows = new Map<string, { start: number; count: number }>();
+  const classes = new Map<string, Map<string, { start: number; count: number }>>();
 
-  const sweep = (time: number) => {
+  const windowsFor = (key: string) => {
+    const name = key.includes(':') ? key.slice(0, key.indexOf(':')) : '';
+    let windows = classes.get(name);
+    if (!windows) {
+      windows = new Map();
+      classes.set(name, windows);
+    }
+    return windows;
+  };
+
+  const sweep = (windows: Map<string, { start: number; count: number }>, time: number) => {
     for (const [key, window] of windows) {
       if (time - window.start >= options.windowMs) windows.delete(key);
     }
@@ -31,12 +47,16 @@ export function createRateLimiter(options: {
   return {
     hit(key) {
       const time = now();
+      const windows = windowsFor(key);
       let window = windows.get(key);
       if (!window || time - window.start >= options.windowMs) {
-        if (windows.size >= maxKeys) sweep(time);
-        if (windows.size >= maxKeys) {
-          // Still full: fail closed for new keys rather than grow without bound.
-          throw new RateLimitError(Math.ceil(options.windowMs / 1000));
+        windows.delete(key);
+        if (windows.size >= maxKeys) sweep(windows, time);
+        // Still full: evict the oldest window (Map keeps insertion order).
+        while (windows.size >= maxKeys) {
+          const oldest = windows.keys().next();
+          if (oldest.done === true) break;
+          windows.delete(oldest.value);
         }
         window = { start: time, count: 0 };
         windows.set(key, window);
@@ -49,7 +69,7 @@ export function createRateLimiter(options: {
       }
     },
     reset(key) {
-      windows.delete(key);
+      windowsFor(key).delete(key);
     },
   };
 }

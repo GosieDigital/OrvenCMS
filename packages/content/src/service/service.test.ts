@@ -424,6 +424,43 @@ describe('content service: tenancy and permissions', () => {
     ).rejects.toThrow(ForbiddenError);
   });
 
+  it('treats a changed block type under the same id as removing the old block', async () => {
+    const { service } = setup();
+    const owner = tenant('owner', organizationScope(ORG_A));
+    const editor = tenant('editor', organizationScope(ORG_A));
+    const notice = blockOf('announcement', { text: 'Closed today' });
+    const entry = await service.entries.create(owner, pageInput({ data: { layout: [notice] } }));
+    // Keeping the id but swapping the type would drop the restricted block.
+    await expect(
+      service.entries.update(editor, entry.id, {
+        revision: entry.revision,
+        data: { layout: [{ ...blockOf('hero', { heading: 'Hi' }), id: notice.id }] },
+      }),
+    ).rejects.toThrow(ForbiddenError);
+    // Removing it outright is just as restricted; the owner may do both.
+    await expect(
+      service.entries.update(editor, entry.id, { revision: entry.revision, data: { layout: [] } }),
+    ).rejects.toThrow(ForbiddenError);
+    await expect(
+      service.entries.update(owner, entry.id, {
+        revision: entry.revision,
+        data: { layout: [{ ...blockOf('hero', { heading: 'Hi' }), id: notice.id }] },
+      }),
+    ).resolves.toMatchObject({ revision: entry.revision + 1 });
+  });
+
+  it('requires content:publish to delete a published entry', async () => {
+    const { service } = setup();
+    const owner = tenant('owner', organizationScope(ORG_A));
+    const editor = tenant('editor', organizationScope(ORG_A));
+    const draft = await service.entries.create(owner, pageInput({ slug: 'draft-only' }));
+    const published = await service.entries.create(owner, pageInput({ slug: 'live' }));
+    await service.entries.publish(owner, published.id, { revision: published.revision });
+    await expect(service.entries.delete(editor, published.id)).rejects.toThrow(ForbiddenError);
+    await expect(service.entries.delete(editor, draft.id)).resolves.toBeUndefined();
+    await expect(service.entries.delete(owner, published.id)).resolves.toBeUndefined();
+  });
+
   it('denies viewers any change', async () => {
     const { service } = setup();
     const owner = tenant('owner', organizationScope(ORG_A));
@@ -463,6 +500,32 @@ describe('media', () => {
     await expect(
       service.media.upload(owner, { fileName: 'x.svg', contentType: 'image/svg+xml', data: PNG }),
     ).rejects.toThrow(ValidationError);
+  });
+
+  it('refuses to delete media that content still uses', async () => {
+    const { service } = setup();
+    const owner = tenant('owner', organizationScope(ORG_A));
+    const asset = await service.media.upload(owner, {
+      fileName: 'pasta.png',
+      contentType: 'image/png',
+      data: PNG,
+    });
+    const unused = await service.media.upload(owner, {
+      fileName: 'spare.png',
+      contentType: 'image/png',
+      data: PNG,
+    });
+    const entry = await service.entries.create(
+      owner,
+      pageInput({
+        slug: 'gallery',
+        data: { layout: [blockOf('hero', { heading: 'Hi', image: { id: asset.id } })] },
+      }),
+    );
+    await expect(service.media.delete(owner, asset.id)).rejects.toThrow(ConflictError);
+    await expect(service.media.delete(owner, unused.id)).resolves.toBeUndefined();
+    await service.entries.delete(owner, entry.id);
+    await expect(service.media.delete(owner, asset.id)).resolves.toBeUndefined();
   });
 
   describe('media scopes', () => {

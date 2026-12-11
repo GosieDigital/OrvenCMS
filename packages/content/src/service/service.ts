@@ -369,11 +369,19 @@ export function createContentService(deps: ContentServiceDependencies) {
         ]),
       );
       const current = (after[field.name] as unknown as BlockInstance[] | undefined) ?? [];
-      const currentIds = new Set(current.map((block) => block.id));
+      // A block counts as kept only if its id AND type survive. Changing the
+      // type under the same id removes the old block and adds a new one, so
+      // both blocks' permissions apply (otherwise a restricted block could be
+      // replaced without the permission it requires).
+      const kept = new Set(
+        current
+          .filter((block) => previous.get(block.id)?.type === block.type)
+          .map((block) => block.id),
+      );
       for (const block of current) {
         const blockDefinition = registry.getBlock(block.type);
         if (!blockDefinition) continue;
-        const old = previous.get(block.id);
+        const old = kept.has(block.id) ? previous.get(block.id) : undefined;
         if (blockDefinition.permission && !sameJson(old, block))
           needed.add(blockDefinition.permission);
         for (const permission of restrictedFieldChanges(
@@ -385,8 +393,14 @@ export function createContentService(deps: ContentServiceDependencies) {
         }
       }
       for (const [id, old] of previous) {
-        const permission = registry.getBlock(old.type)?.permission;
-        if (!currentIds.has(id) && permission) needed.add(permission);
+        if (kept.has(id)) continue;
+        // Removed (or retyped) block: its permission and its restricted fields apply.
+        const oldDefinition = registry.getBlock(old.type);
+        if (!oldDefinition) continue;
+        if (oldDefinition.permission) needed.add(oldDefinition.permission);
+        for (const permission of restrictedFieldChanges(oldDefinition.fields, old.data, {})) {
+          needed.add(permission);
+        }
       }
     }
     for (const permission of needed) requirePermission(tenant, permission, scope);
@@ -836,6 +850,8 @@ export function createContentService(deps: ContentServiceDependencies) {
       assertTenantContext(tenant);
       const entry = await loadEntry(tenant, id);
       tenant.require('content:delete', scopeOfEntry(entry));
+      // Deleting a published entry takes it offline, which is a publishing decision.
+      if (entry.publishedData !== null) tenant.require('content:publish', scopeOfEntry(entry));
       await entries.delete(tenant.organizationId, entry.id);
     },
 
@@ -1068,6 +1084,11 @@ export function createContentService(deps: ContentServiceDependencies) {
       const media = requireMedia();
       const asset = await loadMedia(tenant, id);
       tenant.require('media:write', scopeOfMedia(asset));
+      // Deleting a file that content still shows would silently break pages
+      // (including published ones, which the caller may not be allowed to change).
+      if (await entries.referencesId(tenant.organizationId, asset.id)) {
+        throw new ConflictError('This file is used by content; remove it from the content first');
+      }
       await media.repository.delete(tenant.organizationId, asset.id);
       await media.store.delete(asset.storageKey);
     },

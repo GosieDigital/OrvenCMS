@@ -46,6 +46,12 @@ export interface InitialSetupRecord {
   installation: Installation;
 }
 
+export interface LoginFailurePolicy {
+  now: Date;
+  maxFailures: number;
+  lockMs: number;
+}
+
 /**
  * Persistence port for accounts. @orven/database implements it with
  * PostgreSQL; `completeSetup` must be atomic and serialized (advisory lock +
@@ -55,15 +61,27 @@ export interface InitialSetupRecord {
 export interface AccountRepository {
   getInstallation(): Promise<Installation | null>;
   /**
+   * Whether any organization exists. An installation with organizations but no
+   * installation row (upgraded from Phase 1, or set up without the wizard)
+   * counts as set up, so the wizard never opens on live data.
+   */
+  hasOrganizations(): Promise<boolean>;
+  /**
    * Creates user, local account, organization, owner role, optional brand and
    * location and the installation row in one transaction. Throws
-   * `ConflictError` when the installation is already complete.
+   * `ConflictError` when the installation is already complete or any
+   * organization already exists (checked under the same lock).
    */
   completeSetup(record: InitialSetupRecord): Promise<void>;
   findLocalAccountByEmail(email: string): Promise<LocalAccount | null>;
   findLocalAccountByUserId(userId: string): Promise<LocalAccount | null>;
-  /** Increments the failure counter and optionally locks the account. */
-  recordLoginFailure(userId: string, lockedUntil: Date | null): Promise<void>;
+  /**
+   * Records a failed login atomically (no read-modify-write): increments the
+   * failure counter, or restarts it at 1 when an earlier lock has expired, and
+   * locks the account until `now + lockMs` once the counter reaches
+   * `maxFailures`. An expired lock is cleared; an active lock is kept.
+   */
+  recordLoginFailure(userId: string, policy: LoginFailurePolicy): Promise<void>;
   /** Resets the failure counter and lock. */
   recordLoginSuccess(userId: string): Promise<void>;
   /** Replaces the password hash (also clears lockout). */

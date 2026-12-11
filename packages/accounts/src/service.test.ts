@@ -29,7 +29,12 @@ const setupInput: SetupInput = {
 };
 
 function setup(
-  options: { mode?: 'self-hosted' | 'cloud'; setupToken?: string; now?: () => Date } = {},
+  options: {
+    mode?: 'self-hosted' | 'cloud';
+    setupToken?: string;
+    requireSetupToken?: boolean;
+    now?: () => Date;
+  } = {},
 ) {
   const gastronomyRepositories = createInMemoryGastronomyRepositories();
   const identity = createInMemoryIdentityStore(gastronomyRepositories);
@@ -41,6 +46,9 @@ function setup(
     roleAssignments: identity.roleAssignments,
     passwordParameters: FAST,
     setupToken: options.setupToken,
+    ...(options.requireSetupToken !== undefined && {
+      requireSetupToken: options.requireSetupToken,
+    }),
     ...(options.now && { clock: options.now }),
   });
   const tenantFor = async (userId: string, organizationId: string) =>
@@ -65,6 +73,30 @@ describe('setup wizard', () => {
     expect(account?.passwordHash).not.toContain(PASSWORD);
     expect(await accounts.setup.status()).toMatchObject({ installed: true, setupAvailable: false });
     await expect(accounts.setup.complete(setupInput)).rejects.toThrow(ConflictError);
+  });
+
+  it('stays closed when organizations already exist (upgraded data)', async () => {
+    const { accounts, gastronomy } = setup();
+    // e.g. a Phase 1 database: organizations and users, but no installation row.
+    await gastronomy.organizations.create(
+      { userId: 'legacy-owner', assignments: [] },
+      { name: 'Legacy Group' },
+    );
+    expect(await accounts.setup.status()).toMatchObject({ installed: true, setupAvailable: false });
+    await expect(accounts.setup.complete(setupInput)).rejects.toThrow(ConflictError);
+  });
+
+  it('refuses to run without a setup token when one is required (production)', async () => {
+    const { accounts } = setup({ requireSetupToken: true });
+    expect(await accounts.setup.status()).toMatchObject({
+      setupAvailable: true,
+      requiresSetupToken: true,
+    });
+    await expect(accounts.setup.complete(setupInput)).rejects.toThrow(InvalidStateError);
+    const configured = setup({ requireSetupToken: true, setupToken: 'a-long-setup-token-123' });
+    await expect(
+      configured.accounts.setup.complete(setupInput, { setupToken: 'a-long-setup-token-123' }),
+    ).resolves.toMatchObject({ organization: { slug: 'trattoria-group' } });
   });
 
   it('serializes concurrent setup attempts', async () => {
@@ -137,6 +169,26 @@ describe('sessions', () => {
     await expect(
       accounts.sessions.login({ email: 'maria@example.com', password: PASSWORD }),
     ).rejects.toThrow(AuthenticationError);
+  });
+
+  it('restarts the failure count once a lock has expired', async () => {
+    let now = new Date('2026-12-01T10:00:00Z');
+    const { accounts, identity } = setup({ now: () => now });
+    await accounts.setup.complete(setupInput);
+    const wrong = () =>
+      accounts.sessions.login({ email: 'maria@example.com', password: 'wrong password!!' });
+    for (let attempt = 0; attempt < LOCKOUT_POLICY.maxFailures; attempt += 1) {
+      await expect(wrong()).rejects.toThrow(AuthenticationError);
+    }
+    now = new Date(now.getTime() + LOCKOUT_POLICY.lockMs + 1000);
+    // One more failure after the lock expired does not lock the account again…
+    await expect(wrong()).rejects.toThrow(AuthenticationError);
+    const account = [...identity.state.accounts.values()][0];
+    expect(account).toMatchObject({ failedLoginCount: 1, lockedUntil: null });
+    // …so the owner can still sign in with the right password.
+    await expect(
+      accounts.sessions.login({ email: 'maria@example.com', password: PASSWORD }),
+    ).resolves.toBeDefined();
   });
 
   it('expires sessions after the idle and absolute timeouts', async () => {
@@ -236,7 +288,7 @@ describe('members and escalation guard', () => {
         () => Promise.resolve(),
       ),
     ).rejects.toThrow(ForbiddenError);
-    // …but can add editors to their brand.
+    // …cannot create accounts (whoever creates one knows its password)…
     await expect(
       accounts.members.add(
         managerTenant,
@@ -249,6 +301,25 @@ describe('members and escalation guard', () => {
         },
         () => Promise.resolve(),
       ),
+    ).rejects.toThrow(ForbiddenError);
+    // …but can give existing members of the organization editor rights in their brand.
+    await accounts.members.add(
+      owner,
+      {
+        email: 'z@example.com',
+        role: 'viewer',
+        brandId: result.brand?.id,
+        password: PASSWORD + '5',
+        displayName: 'Z',
+      },
+      () => Promise.resolve(),
+    );
+    await expect(
+      accounts.members.add(
+        managerTenant,
+        { email: 'z@example.com', role: 'editor', brandId: result.brand?.id },
+        () => Promise.resolve(),
+      ),
     ).resolves.toMatchObject({ role: 'editor' });
     // …and cannot revoke the owner.
     const ownerAssignment = (await accounts.members.list(owner)).find(
@@ -257,6 +328,62 @@ describe('members and escalation guard', () => {
     await expect(accounts.members.revoke(managerTenant, ownerAssignment?.id ?? '')).rejects.toThrow(
       ForbiddenError,
     );
+  });
+
+  it('does not hand a local account created in another organization to a new organization', async () => {
+    const { accounts, gastronomy, owner, result, tenantFor, identity } = await installed();
+    // A viewer of the setup organization founds an organization of their own…
+    const mallory = await accounts.members.add(
+      owner,
+      { email: 'mallory@example.com', role: 'viewer', displayName: 'M', password: PASSWORD + 'm' },
+      () => Promise.resolve(),
+    );
+    const own = await gastronomy.organizations.create(
+      {
+        userId: mallory.userId,
+        assignments: await identity.roleAssignments.listForUser(mallory.userId),
+      },
+      { name: 'Mallory Ltd' },
+    );
+    const malloryOwner = await tenantFor(mallory.userId, own.id);
+    // …and pre-creates an account for someone else's address with a password they know.
+    await accounts.members.add(
+      malloryOwner,
+      { email: 'newhire@example.com', role: 'viewer', displayName: 'N', password: PASSWORD + 'n' },
+      () => Promise.resolve(),
+    );
+    // The setup organization's owner later adds that address: refused, not silently linked.
+    await expect(
+      accounts.members.add(owner, { email: 'newhire@example.com', role: 'admin' }, () =>
+        Promise.resolve(),
+      ),
+    ).rejects.toThrow(ForbiddenError);
+    // A password for an existing account is never silently ignored.
+    await expect(
+      accounts.members.add(
+        owner,
+        { email: 'newhire@example.com', role: 'admin', password: PASSWORD + 'x' },
+        () => Promise.resolve(),
+      ),
+    ).rejects.toThrow(ConflictError);
+    expect(
+      (await accounts.members.list(owner)).some((member) => member.email === 'newhire@example.com'),
+    ).toBe(false);
+
+    // Someone who manages the account's organization may add it to another one.
+    const second = await gastronomy.organizations.create(
+      {
+        userId: result.userId,
+        assignments: await identity.roleAssignments.listForUser(result.userId),
+      },
+      { name: 'Second Group' },
+    );
+    const secondOwner = await tenantFor(result.userId, second.id);
+    await expect(
+      accounts.members.add(secondOwner, { email: 'mallory@example.com', role: 'viewer' }, () =>
+        Promise.resolve(),
+      ),
+    ).resolves.toMatchObject({ role: 'viewer' });
   });
 
   it('never removes the last owner', async () => {

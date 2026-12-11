@@ -113,6 +113,12 @@ export interface ContentEntryRepository {
     expectedRevision: number,
   ): Promise<ContentEntry>;
   delete(organizationId: string, id: string): Promise<void>;
+  /**
+   * Whether the draft or published data of any entry in the organization
+   * contains `id` (e.g. a media asset id). Used to refuse deleting media that
+   * content still uses. Stored versions are not searched.
+   */
+  referencesId(organizationId: string, id: string): Promise<boolean>;
   listVersions(organizationId: string, entryId: string): Promise<ContentEntryVersion[]>;
   findPublished(organizationId: string, lookup: PublishedLookup): Promise<ContentEntry | null>;
   listPublished(

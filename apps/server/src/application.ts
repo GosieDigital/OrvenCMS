@@ -170,6 +170,7 @@ export function createOrvenApplication(
     sessions: repositories.sessions,
     roleAssignments: repositories.roleAssignments,
     setupToken: config.setupToken,
+    requireSetupToken: config.environment === 'production',
     sessionPolicy: {
       idleTimeoutMs: config.sessions.idleTimeoutMs,
       absoluteTimeoutMs: config.sessions.absoluteTimeoutMs,

@@ -9,7 +9,12 @@ import { z } from 'zod';
  *       { "type": "heading", "level": 2, "children": [{ "text": "Welcome" }] },
  *       { "type": "paragraph", "children": [{ "text": "Fresh pasta ", "marks": ["bold"] }] } ] }
  */
-export const SAFE_URL_PATTERN = /^(?:https?:\/\/|mailto:|tel:|\/(?!\/)|#)/i;
+/**
+ * http(s), mailto, tel, site-relative paths and anchors. No whitespace,
+ * control characters or backslashes anywhere: browsers strip or rewrite them,
+ * so `/\\evil.com` or `/<tab>/evil.com` would become `//evil.com` (another host).
+ */
+export const SAFE_URL_PATTERN = /^(?:https?:\/\/|mailto:|tel:|\/(?![/\\])|#)[^\s\\\p{Cc}]*$/iu;
 
 export const safeUrlSchema = z
   .string()

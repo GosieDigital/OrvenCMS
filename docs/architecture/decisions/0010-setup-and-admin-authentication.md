@@ -122,3 +122,29 @@ In self-hosted mode `none` is valid: the installation is then browser-only, with
   built in and memory-hard. Revisit when a maintained, dependency-light Argon2 option exists.
 - **Default admin account / setup reopened by an env flag.** These are classic takeover vectors.
   Rejected.
+
+## Amendment (2026-12-11): review of PR #1
+
+The independent review of Phase 2 found two ways around the rules above. Both are fixed:
+
+- **Setup on upgraded data.** A database that already has organizations but no installation row
+  (upgraded from Phase 1, or created through the API) now counts as installed. `setup.status` and
+  `setup.complete` check this, and the repository checks it again under the setup lock.
+- **Setup token in production.** With `NODE_ENV=production`, setup refuses to run until
+  `ORVEN_SETUP_TOKEN` is configured. The token is no longer optional hardening there.
+- **Accounts are identified by unverified emails.** Whoever creates a local account knows its
+  password. Adding a member therefore follows these rules:
+  - Only organization-level member managers (owners, admins) may create local accounts.
+  - Supplying a password for an email that already has an account is refused (`409`) instead of
+    being ignored.
+  - An existing local account may join an organization only if it is already a member there, or
+    if the caller manages members at organization level in an organization the account belongs to.
+    Otherwise the request is refused (`403`), and the operator can grant access with the CLI.
+  - Identity-provider users are matched by email. The OIDC adapter keeps the `email` claim only
+    when `email_verified` is true.
+  - `admin grant-owner` shows the memberships of an existing account and needs `--existing` to
+    grant it the owner role.
+- **Open decision.** Any signed-in user can still create an organization and becomes its owner.
+  Restricting this in self-hosted mode would break the documented bearer-token developer flow, so it
+  is left as a product decision. The rules above already stop such an owner from taking over
+  accounts of other organizations.

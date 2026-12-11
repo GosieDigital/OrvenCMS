@@ -24,8 +24,10 @@ const USAGE = `Usage: admin <command> [options]
 Commands:
   status                              Installation state and organizations
   reset-password --email <email>      Set a new password and end all sessions of the account
-  grant-owner --email <email> --organization <id> [--name <display name>]
-                                      Grant the owner role; creates a local account if needed
+  grant-owner --email <email> --organization <id> [--name <display name>] [--existing]
+                                      Grant the owner role; creates a local account if needed.
+                                      If the email already belongs to an account, its
+                                      memberships are shown and --existing must confirm it
   purge-sessions                      Delete expired sessions
 `;
 
@@ -68,6 +70,7 @@ const { values } = parseArgs({
     email: { type: 'string' },
     name: { type: 'string' },
     organization: { type: 'string' },
+    existing: { type: 'boolean' },
   },
 });
 
@@ -117,6 +120,24 @@ try {
       const email = required(values.email, 'email');
       const organizationId = required(values.organization, 'organization');
       const existing = await repositories.accounts.findUserByEmail(email);
+      if (existing && values.existing !== true) {
+        // Emails of local accounts are not verified: someone else may have
+        // created this account. Show what it is before granting owner rights.
+        const memberships = await repositories.roleAssignments.listForUser(existing.id);
+        const summary =
+          memberships.length === 0
+            ? '  (no memberships)'
+            : memberships
+                .map(
+                  (assignment) =>
+                    `  ${assignment.role} in organization ${assignment.scope.organizationId}`,
+                )
+                .join('\n');
+        throw new Error(
+          `${email} already belongs to account ${existing.id} (${existing.issuer}):\n${summary}\n` +
+            'Re-run with --existing to grant the owner role to this account.',
+        );
+      }
       const user = await accounts.recovery.grantOwner({
         email,
         organizationId,

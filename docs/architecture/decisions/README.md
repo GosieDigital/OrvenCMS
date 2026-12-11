@@ -17,6 +17,7 @@ Significant architecture decisions are recorded here in a lightweight
 | [0010](0010-setup-and-admin-authentication.md)   | Deployment modes, setup wizard, sessions            | Accepted |
 | [0011](0011-dynamic-content-engine.md)           | Dynamic content engine                              | Accepted |
 | [0012](0012-container-image-and-migrations.md)   | Container image and migration strategy              | Accepted |
+| [0013](0013-package-graph-phase-2.md)            | Package graph after Phase 2 (amends 0003)           | Accepted |
 
 To propose a change, add a new ADR with the next number and status `Proposed`. When it replaces an
 earlier decision, mark the old ADR `Superseded by NNNN` instead of rewriting it.

@@ -74,13 +74,23 @@ export function createAccountRepository(db: OrvenKysely): AccountRepository {
       };
     },
 
+    hasOrganizations: async () =>
+      (await db.selectFrom('organizations').select('id').limit(1).executeTakeFirst()) !== undefined,
+
     completeSetup: (record) =>
       withAccountErrors(() =>
         db.transaction().execute(async (trx) => {
           // Serializes concurrent setup requests; released at commit/rollback.
           await sql`select pg_advisory_xact_lock(${SETUP_ADVISORY_LOCK_KEY}::bigint)`.execute(trx);
           const existing = await trx.selectFrom('installation').select('id').executeTakeFirst();
-          if (existing) throw new ConflictError('OrvenCMS is already set up');
+          // Organizations without an installation row (an upgraded Phase 1
+          // database) also count as set up: setup must never run on live data.
+          const anyOrganization = await trx
+            .selectFrom('organizations')
+            .select('id')
+            .limit(1)
+            .executeTakeFirst();
+          if (existing || anyOrganization) throw new ConflictError('OrvenCMS is already set up');
 
           const { user, organization, brand, location, installation } = record;
           const email = normalizeEmail(user.email);
@@ -142,15 +152,22 @@ export function createAccountRepository(db: OrvenKysely): AccountRepository {
       );
     },
 
-    recordLoginFailure: async (userId, lockedUntil) => {
+    recordLoginFailure: async (userId, policy) => {
+      // One statement, computed from the row's current values, so concurrent
+      // failures cannot skip the lock. After an expired lock the count restarts.
+      const expired = sql<boolean>`(${sql.ref('lockedUntil')} IS NOT NULL AND ${sql.ref('lockedUntil')} <= ${policy.now})`;
+      const failures = sql<number>`(CASE WHEN ${expired} THEN 1 ELSE ${sql.ref('failedLoginCount')} + 1 END)`;
+      const lockUntil = new Date(policy.now.getTime() + policy.lockMs);
       await db
         .updateTable('localAccounts')
-        .set((eb) => ({
-          failedLoginCount: eb('failedLoginCount', '+', 1),
-          // A failure without a new lock keeps an existing lock unchanged.
-          ...(lockedUntil === null ? {} : { lockedUntil }),
+        .set({
+          failedLoginCount: failures,
+          lockedUntil: sql<Date | null>`CASE
+            WHEN ${failures} >= ${policy.maxFailures} THEN ${lockUntil}::timestamptz
+            WHEN ${expired} THEN NULL
+            ELSE ${sql.ref('lockedUntil')} END`,
           updatedAt: new Date(),
-        }))
+        })
         .where('userId', '=', userId)
         .execute();
     },

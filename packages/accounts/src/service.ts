@@ -13,6 +13,7 @@ import {
 import {
   AuthenticationError,
   ConflictError,
+  ForbiddenError,
   InvalidStateError,
   NotFoundError,
   ValidationError,
@@ -37,6 +38,7 @@ import {
   ROLES,
   assertCanManageRole,
   assertTenantContext,
+  roleHasPermission,
   type RoleAssignment,
   type RoleAssignmentRepository,
   type TenantContext,
@@ -122,6 +124,11 @@ export interface AccountsServiceDependencies {
   roleAssignments: RoleAssignmentRepository;
   /** Optional shared secret required by the setup endpoint (hardening). */
   setupToken?: string | undefined;
+  /**
+   * When true (production), setup refuses to run unless `setupToken` is set,
+   * so a freshly deployed instance cannot be claimed by whoever reaches it first.
+   */
+  requireSetupToken?: boolean;
   sessionPolicy?: SessionPolicy;
   /** Lower hashing cost in tests only. */
   passwordParameters?: PasswordHashParameters;
@@ -170,6 +177,10 @@ export function createAccountsService(deps: AccountsServiceDependencies) {
     }
   };
 
+  /** Set up = an installation row exists, or organizations exist (upgraded data). */
+  const isInstalled = async () =>
+    (await deps.accounts.getInstallation()) !== null || (await deps.accounts.hasOrganizations());
+
   const setup = {
     async status(): Promise<{
       deploymentMode: DeploymentMode;
@@ -178,12 +189,13 @@ export function createAccountsService(deps: AccountsServiceDependencies) {
       requiresSetupToken: boolean;
       passwordLogin: boolean;
     }> {
-      const installation = await deps.accounts.getInstallation();
+      const installed = await isInstalled();
       return {
         deploymentMode: deps.deploymentMode,
-        installed: installation !== null,
-        setupAvailable: isSelfHosted && installation === null,
-        requiresSetupToken: isSelfHosted && deps.setupToken !== undefined,
+        installed,
+        setupAvailable: isSelfHosted && !installed,
+        requiresSetupToken:
+          isSelfHosted && (deps.setupToken !== undefined || deps.requireSetupToken === true),
         passwordLogin: isSelfHosted,
       };
     },
@@ -195,11 +207,16 @@ export function createAccountsService(deps: AccountsServiceDependencies) {
      */
     async complete(input: SetupInput, options: { setupToken?: string | undefined } = {}) {
       requireSelfHosted('Setup');
+      if (deps.setupToken === undefined && deps.requireSetupToken === true) {
+        throw new InvalidStateError(
+          'Setup is disabled until the operator configures ORVEN_SETUP_TOKEN',
+        );
+      }
       if (deps.setupToken !== undefined && !safeEqual(options.setupToken ?? '', deps.setupToken)) {
         throw new AuthenticationError('A valid setup token is required');
       }
       // Fast path; the repository re-checks under a lock inside the transaction.
-      if (await deps.accounts.getInstallation()) {
+      if (await isInstalled()) {
         throw new ConflictError('OrvenCMS is already set up');
       }
       const data = parse(setupInputSchema, input, 'setup data');
@@ -323,13 +340,12 @@ export function createAccountsService(deps: AccountsServiceDependencies) {
       const valid = await verifyPassword(credentials.password, account.passwordHash);
       if (locked || !valid) {
         if (!locked) {
-          const failures = account.failedLoginCount + 1;
-          await deps.accounts.recordLoginFailure(
-            account.userId,
-            failures >= LOCKOUT_POLICY.maxFailures
-              ? new Date(timestamp.getTime() + LOCKOUT_POLICY.lockMs)
-              : null,
-          );
+          // Counted and locked atomically by the repository; a lock that has
+          // expired restarts the count, so one more failure does not re-lock.
+          await deps.accounts.recordLoginFailure(account.userId, {
+            now: timestamp,
+            ...LOCKOUT_POLICY,
+          });
         }
         throw failure;
       }
@@ -448,6 +464,35 @@ export function createAccountsService(deps: AccountsServiceDependencies) {
     }));
   };
 
+  /**
+   * Local accounts are identified only by an email nobody verified, and their
+   * password is known to whoever created them. A local account may therefore
+   * join another organization only through someone who already manages it:
+   * the caller must hold organization-level `member:manage` in an organization
+   * the account belongs to. Identity-provider users are matched freely; their
+   * email is stored only when the provider verified it.
+   */
+  const assertMayLink = async (tenant: TenantContext, user: OrvenUser) => {
+    if (user.issuer !== LOCAL_ISSUER) return;
+    const theirOrganizations = new Set(
+      (await deps.roleAssignments.listForUser(user.id)).map(
+        (assignment) => assignment.scope.organizationId,
+      ),
+    );
+    if (theirOrganizations.has(tenant.organizationId)) return;
+    const vouched = (await deps.roleAssignments.listForUser(tenant.userId)).some(
+      (assignment) =>
+        assignment.scope.level === 'organization' &&
+        theirOrganizations.has(assignment.scope.organizationId) &&
+        roleHasPermission(assignment.role, 'member:manage'),
+    );
+    if (!vouched) {
+      throw new ForbiddenError(
+        'This email belongs to an account of another organization; the installation operator can grant access with the admin CLI',
+      );
+    }
+  };
+
   const members = {
     async list(tenant: TenantContext): Promise<MemberView[]> {
       assertTenantContext(tenant);
@@ -477,7 +522,16 @@ export function createAccountsService(deps: AccountsServiceDependencies) {
       assertCanManageRole(tenant, role, scope);
 
       let user = await deps.accounts.findUserByEmail(data.email);
-      if (!user) {
+      if (user) {
+        if (data.password !== undefined) {
+          // Never silently ignore a password the caller expects to be used.
+          throw new ConflictError(
+            'An account with this email already exists; add it without a password',
+            { details: { field: 'password' } },
+          );
+        }
+        await assertMayLink(tenant, user);
+      } else {
         if (!isSelfHosted || data.password === undefined) {
           throw new NotFoundError('User', data.email, {
             details: {
@@ -486,6 +540,13 @@ export function createAccountsService(deps: AccountsServiceDependencies) {
                 : 'The user must sign in through the identity provider first',
             },
           });
+        }
+        // Whoever creates a local account knows its password, so only
+        // organization-wide member managers (owners, admins) may create one.
+        if (!tenant.can('member:manage', organizationScope(tenant.organizationId))) {
+          throw new ForbiddenError(
+            'Only organization owners and admins can create accounts; ask them to add this person',
+          );
         }
         passwordIssue(data.password, [data.email, data.displayName ?? ''], ['password']);
         user = await deps.accounts.createLocalUser(

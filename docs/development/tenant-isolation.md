@@ -71,6 +71,17 @@ HTTP request
 - Preview links carry a signed, short-lived token, and the issuing user's access is checked again
   when the link is used.
 
+## Accounts across organizations
+
+Users are installation-wide; roles belong to one organization. Emails of local accounts are not
+verified, and whoever creates a local account knows its password. So `members.add` (ADR 0010,
+amendment of 2026-12-11) never links an existing local account across organizations on email alone:
+
+- Only owners and admins (organization-level `member:manage`) create local accounts.
+- An existing local account joins only if it is already a member, or if the caller manages members
+  at organization level in an organization the account belongs to. Otherwise the answer is `403`.
+- Identity-provider users are matched by email, which is stored only when the provider verified it.
+
 ## Media files
 
 Media metadata follows the same rules as entries (organization, brand or location scope;

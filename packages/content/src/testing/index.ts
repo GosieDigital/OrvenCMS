@@ -126,6 +126,14 @@ export function createInMemoryContentEntryRepository(): ContentEntryRepository &
       versions.push(structuredClone(version));
       return saved;
     },
+    async referencesId(organizationId, id) {
+      return [...rows.values()].some(
+        (row) =>
+          row.organizationId === organizationId &&
+          (JSON.stringify(row.data).includes(id) ||
+            JSON.stringify(row.publishedData ?? {}).includes(id)),
+      );
+    },
     async delete(organizationId, id) {
       if (rows.get(id)?.organizationId === organizationId) rows.delete(id);
       for (let index = versions.length - 1; index >= 0; index -= 1) {

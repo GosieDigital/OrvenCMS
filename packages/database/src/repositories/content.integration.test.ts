@@ -396,6 +396,27 @@ describe('content entries', () => {
     expect(lastPage).toEqual({ items: [german], nextCursor: null });
   });
 
+  it('finds ids referenced by draft or published data, inside one organization', async () => {
+    const a = await createTenant('refs-a');
+    const b = await createTenant('refs-b');
+    const inDraft = generateId();
+    const inPublished = generateId();
+    await repos.contentEntries.create(
+      entry(a.organization.id, { slug: 'refs-draft', data: { hero: { image: { id: inDraft } } } }),
+    );
+    const created = await repos.contentEntries.create(
+      entry(a.organization.id, { slug: 'refs-published' }),
+    );
+    const next = { ...published(created), publishedData: { gallery: [{ id: inPublished }] } };
+    await repos.contentEntries.publish(next, versionOf(next), 1);
+
+    expect(await repos.contentEntries.referencesId(a.organization.id, inDraft)).toBe(true);
+    expect(await repos.contentEntries.referencesId(a.organization.id, inPublished)).toBe(true);
+    expect(await repos.contentEntries.referencesId(a.organization.id, generateId())).toBe(false);
+    expect(await repos.contentEntries.referencesId(b.organization.id, inDraft)).toBe(false);
+    expect(await repos.contentEntries.referencesId(a.organization.id, 'not-a-uuid')).toBe(false);
+  });
+
   it('isolates organizations', async () => {
     const a = await createTenant('iso-a');
     const b = await createTenant('iso-b');
