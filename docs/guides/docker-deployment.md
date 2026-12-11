@@ -150,6 +150,16 @@ docker compose run --rm migrate node dist/cli/migrate.js status
 docker compose run --rm migrate                              # apply pending migrations
 ```
 
+Migrations run with the same lock and statement timeouts as the server (10 s and 30 s by default).
+A migration that has to wait for a lock on a busy table, or that runs longer, fails instead of
+blocking the database; nothing is applied and the server is not replaced. To give one run more
+time, pass larger limits to the job, for example:
+
+```bash
+docker compose run --rm -e ORVEN_DATABASE_LOCK_TIMEOUT_MS=60000 \
+  -e ORVEN_DATABASE_STATEMENT_TIMEOUT_MS=600000 migrate
+```
+
 Migrations are **forward-only** in production. `migrate.js down` exists for development; do not
 rely on it to roll back a release.
 
@@ -164,6 +174,11 @@ rely on it to roll back a release.
    first and recreates `orven` only after it succeeded. There is no `docker compose pull` step: the
    server image is never pulled.
 4. Check: `docker compose ps`, `curl -fsS http://127.0.0.1:3000/health/ready`.
+
+Upgrading from a version before the OPS-01 fix: if your `orven.env` still sets `ORVEN_IMAGE` to
+the old Docker Hub name, change it to `orven-server:local` (or a versioned local tag). With
+`pull_policy: build` the old value would only name your local build, never pull it, but the name
+belongs to a namespace this project does not own. `pnpm check:images` cannot see your `orven.env`.
 
 Rollback: an older image cannot be assumed to work on a database migrated by a newer one, because
 migrations are forward-only. To roll back, restore the backup taken in step 1 and start the older

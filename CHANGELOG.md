@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Security and reliability (production hardening Phase 1)
+
+- **SEC-01**: an email address no longer links an existing account to an organization. Creating
+  organizations needs the platform permission `platform:create-organization`; adding an existing
+  non-member needs `platform:provision-membership` and the `userId` (ADR 0014, migration
+  `0005_platform_grants`). Setup grants both to the setup administrator; upgrades grant both to the
+  user who completed setup. In cloud mode nobody holds them until provisioning grants them.
+  `admin grant-owner` takes `--user-id` for existing accounts (`--existing` was removed); new
+  commands `find-users`, `platform-grant`, `platform-revoke`.
+- **DB-02 / OPS-04**: a lost database connection no longer crashes the server. Requests answer
+  `503` with `Retry-After`, readiness reports the outage, and the server recovers when the database
+  returns. New settings: `ORVEN_DATABASE_CONNECT_TIMEOUT_MS`, `_IDLE_TIMEOUT_MS`,
+  `_STATEMENT_TIMEOUT_MS`, `_LOCK_TIMEOUT_MS`, `_IDLE_IN_TRANSACTION_TIMEOUT_MS`,
+  `_STARTUP_ATTEMPTS`, `ORVEN_SHUTDOWN_TIMEOUT_MS`. **Behaviour change**: migrations now run with
+  a 10 s lock timeout and fail fast on a busy table; raise it for one run with
+  `ORVEN_DATABASE_LOCK_TIMEOUT_MS`.
+- **OPS-01**: the self-hosted template builds the server image locally (`orven-server:local`,
+  `pull_policy: build`); no image is pulled for the server. Base images are pinned by digest, and
+  `pnpm check:images` guards against regressions (ADR 0016). **Upgrade note**: if your `orven.env`
+  still sets `ORVEN_IMAGE` to the old Docker Hub name, change it to `orven-server:local`.
+
 ### Added
 
 - **Tenancy**: verified `TenantContext` (`@orven/permissions`), central tenant resolution with

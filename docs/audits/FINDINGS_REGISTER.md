@@ -74,6 +74,7 @@ test shows that the original behaviour is no longer possible; each record has th
 | DB-02  | Fixed                                                          | `fef4119` |
 | OPS-04 | Fixed (with DB-02)                                             | `fef4119` |
 | OPS-01 | Fixed except one file the session could not edit (see record)  | `d3bcf45` |
+| SEC-07 | Open (impact reduced by SEC-01)                                | –         |
 
 Owner decisions D1, D2 and D6 are recorded as ADR 0014, 0015 and 0016. All other findings are
 unchanged.
@@ -184,7 +185,7 @@ Prior ID.
 - **Status (2026-12-11)**: **Partially fixed** by the SEC-01 work (`4559c34`). Unknown,
   foreign and non-member targets all get the same `404 Member`; identity-provider users are no
   longer added without consent (provisioning needs a platform grant and the `userId`); tested by
-  `answers unknown, foreign and squatted targets identically (no existence oracle)`. Residual: the
+  `answers unknown, foreign and squatted targets identically on the linking path (no existence oracle there)`. Residual: the
   new-local-account path returns 409 for a used address (organization-wide member managers only).
 
 #### SEC-04 · Medium · gastronomy / api (cloud mode)
@@ -244,6 +245,10 @@ organizations (bearer and session)`, gastronomy service test). Provisioning, quo
 - **Remediation**: set `email = excluded.email` (clear when unverified) or track
   `email_verified_at`.
 - **Blocker**: No. · **Prior**: R2.
+- **Status (2026-12-11)**: **Open**, impact reduced by SEC-01 (`4559c34`): `findUserByEmail` is
+  gone and an email only resolves among existing members of the organization. Residual case: a
+  member whose stale stored address equals someone else's could receive a role meant for that
+  person. The `coalesce` in `upsertFromIdentity` is unchanged.
 
 #### SEC-08 · Low · gastronomy
 
@@ -972,7 +977,8 @@ WHERE status = 'published'`; FK-side indexes; session expiry index. Measure with
   - _Fix_: the template builds the image from the checkout (`image: ${ORVEN_IMAGE:-orven-server:local}`,
     `build:`, `pull_policy: build`), so nothing is pulled for the server; docs describe build,
     upgrade (`git pull` + `docker compose build`) and rollback without a registry; node and postgres
-    pinned by tag and sha256 digest everywhere (Dockerfile, templates, dev compose, CI); the
+    pinned by tag and sha256 digest in the Dockerfile, templates, dev compose and the CI service
+    containers (GitHub Actions are still pinned by tag only: OPS-03 stays open); the
     unverifiable `minio/minio:latest` dev service was removed; no registry ownership is claimed
     (ADR 0016).
   - _Regression check_: `scripts/check-image-references.mjs` with `scripts/check-image-references.test.mjs`

@@ -358,7 +358,7 @@ describe('SEC-01: authority is explicit and not derived from organization roles'
     ).toBe(400);
   });
 
-  it('answers unknown, foreign and squatted targets identically (no existence oracle)', async () => {
+  it('answers unknown, foreign and squatted targets identically on the linking path (no existence oracle there)', async () => {
     const answers = new Set<string>();
     for (const body of [
       { email: 'never-seen@nowhere.test', role: 'viewer' },

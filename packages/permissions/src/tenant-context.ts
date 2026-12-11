@@ -42,6 +42,30 @@ export interface AccessFilter {
   locationIds?: readonly string[] | undefined;
 }
 
+/**
+ * A read-only set view. A frozen `Set` can still be changed with `add`, so the
+ * context exposes this wrapper instead: it has no mutating methods at all.
+ */
+function readonlySet<T>(values: Iterable<T>): ReadonlySet<T> {
+  const inner = new Set(values);
+  const view: ReadonlySet<T> = {
+    get size() {
+      return inner.size;
+    },
+    has: (value) => inner.has(value),
+    forEach: (callback, thisArg?: unknown) => {
+      inner.forEach((value) => {
+        callback.call(thisArg, value, value, view);
+      });
+    },
+    entries: () => inner.entries(),
+    keys: () => inner.keys(),
+    values: () => inner.values(),
+    [Symbol.iterator]: () => inner.values(),
+  };
+  return Object.freeze(view);
+}
+
 /** A role the caller holds, with the permissions it grants at its scope. */
 export interface TenantGrant {
   role: Role;
@@ -168,10 +192,10 @@ export function createTenantContext(
       assignments.map(({ role, scope: grantScope }) => ({ role, scope: grantScope })),
     ),
     roles: Object.freeze([...new Set(assignments.map((assignment) => assignment.role))]),
-    permissions: new Set(permissionsAt(scoped, scope)),
+    permissions: readonlySet(permissionsAt(scoped, scope)),
     auth: Object.freeze({ ...options.auth }),
     subject: Object.freeze(scoped),
-    platformPermissions: new Set(platformPermissions),
+    platformPermissions: readonlySet(platformPermissions),
     can(permission: Permission, target: ResourceScope = scope): boolean {
       return target.organizationId === organizationId && can(scoped, permission, target);
     },
