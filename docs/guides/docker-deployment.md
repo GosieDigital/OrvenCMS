@@ -40,6 +40,7 @@ What the image contains:
 | `HEALTHCHECK`    | `GET /health` with `node` (liveness, no curl in the image)                |
 | Preset variables | `NODE_ENV=production`, `ORVEN_MEDIA_DIR`, `ORVEN_ADMIN_DIR=/app/admin`    |
 | Not in the image | sources, tests, dev dependencies, `.git`, `.env*`, build secrets          |
+| Removed          | npm, npx, corepack and yarn from the base image (only `node` is needed)   |
 
 ## Run with Docker Compose
 

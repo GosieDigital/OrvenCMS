@@ -81,6 +81,7 @@ test shows that the original behaviour is no longer possible; each record has th
 | ADM-01 | Fixed (PR #5)                                                  | `7dfe315` |
 | GAS-01 | Fixed (PR #6, ADR 0017; archive instead of delete)             | `4798f17` |
 | SEC-09 | Fixed (by the SEC-01 work; status recorded in Phase 3)         | `941c376` |
+| OPS-07 | Partially fixed (P3-03a: package managers removed, 0 CVEs)     | P3-03a    |
 
 Owner decisions D1, D2 and D6 are recorded as ADR 0014, 0015 and 0016.
 
@@ -1214,6 +1215,11 @@ CONCURRENTLY` or retry strategy.
   (OPS-01, `941c376`). npm, corepack and yarn remain in the runtime stage; Trivy 0.58.1 found 51
   vulnerabilities (1 Critical, 34 High), all in the bundled npm (Phase 3 assessment). No SBOM,
   provenance or signing.
+- **Status (Phase 3, P3-03a)**: **Partially fixed**. The runtime stage deletes npm, npx, corepack
+  and yarn; a clean rebuild scans with Trivy 0.58.1 as 0 OS and 0 Node.js vulnerabilities (51
+  before), the CycloneDX SBOM lists only `/app` packages, and the non-root, read-only and
+  no-build-secret checks pass (`docs/development/docker-validation-report.md`). Still open: SBOM,
+  scan, provenance and signing in CI (P3-03b).
 
 #### OPS-08 · Low · server
 
