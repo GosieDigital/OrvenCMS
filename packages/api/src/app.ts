@@ -29,7 +29,6 @@ import type { Context, MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { getCookie } from 'hono/cookie';
 import { cors } from 'hono/cors';
-import { createMiddleware } from 'hono/factory';
 import { secureHeaders } from 'hono/secure-headers';
 import type { ApiEnv } from './env.js';
 import { toProblem, type Problem } from './problem.js';
@@ -211,14 +210,11 @@ export function createApi(deps: ApiDependencies): OpenAPIHono<ApiEnv> {
   const uploadLimit: MiddlewareHandler<ApiEnv> = bodyLimit({
     maxSize: (deps.maxUploadBytes ?? 10 * 1024 * 1024) + 64 * 1024,
   });
-  app.use(
-    '*',
-    createMiddleware<ApiEnv>((c, next) =>
-      c.req.method === 'POST' && MEDIA_UPLOAD_PATH.test(c.req.path)
-        ? uploadLimit(c, next)
-        : jsonLimit(c, next),
-    ),
-  );
+  const selectBodyLimit: MiddlewareHandler<ApiEnv> = (c, next) =>
+    c.req.method === 'POST' && MEDIA_UPLOAD_PATH.test(c.req.path)
+      ? uploadLimit(c, next)
+      : jsonLimit(c, next);
+  app.use('*', selectBodyLimit);
 
   app.onError((thrown, c) => {
     // Infrastructure outages (e.g. the database is unreachable) become a
@@ -268,7 +264,7 @@ export function createApi(deps: ApiDependencies): OpenAPIHono<ApiEnv> {
    * session cookie. Cookie-authenticated unsafe requests must carry the
    * session's CSRF token. Permissions always come from Orven's own store.
    */
-  const authenticate = createMiddleware<ApiEnv>(async (c, next) => {
+  const authenticate: MiddlewareHandler<ApiEnv> = async (c, next) => {
     const authorization = c.req.header('authorization');
     if (authorization !== undefined) {
       if (!deps.authenticator) throw new AuthenticationError('Bearer tokens are not enabled');
@@ -313,7 +309,7 @@ export function createApi(deps: ApiDependencies): OpenAPIHono<ApiEnv> {
     );
     c.set('logger', c.get('logger').child({ userId: session.user.id }));
     return next();
-  });
+  };
 
   /**
    * Tenant resolution for every organization route: membership is checked
@@ -321,7 +317,7 @@ export function createApi(deps: ApiDependencies): OpenAPIHono<ApiEnv> {
    * brand/location (headers) is verified against the database. Route handlers
    * only ever see the resulting `TenantContext`.
    */
-  const resolveTenant = createMiddleware<ApiEnv>(async (c, next) => {
+  const resolveTenant: MiddlewareHandler<ApiEnv> = async (c, next) => {
     const organizationId = c.req.param('organizationId') ?? '';
     const brandId = c.req.header(BRAND_HEADER) ?? undefined;
     const locationId = c.req.header(LOCATION_HEADER) ?? undefined;
@@ -332,7 +328,7 @@ export function createApi(deps: ApiDependencies): OpenAPIHono<ApiEnv> {
     });
     c.set('tenant', tenant);
     return next();
-  });
+  };
 
   // Public: setup status, setup, login, delivery, preview.
   const open = new OpenAPIHono<ApiEnv>({ defaultHook: app.defaultHook });
