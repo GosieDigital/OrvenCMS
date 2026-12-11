@@ -26,7 +26,7 @@ Status labels used throughout the project:
 | Admin: setup, login, content editor/page builder, members, media, dishes, locations                 | Fully implemented (core flows; see limits below)                                                    |
 | Plugin system: manifest, lifecycle, config, events, content contributions                           | Foundation created                                                                                  |
 | Plugin API routes, admin extensions, isolation                                                      | Architecture defined only                                                                           |
-| Docker image, compose template with migration job                                                   | Fully implemented (validated locally, not in CI)                                                    |
+| Docker image (built locally, base images pinned by digest), compose template with migration job     | Fully implemented (validated locally, not in CI; CI job required by ADR 0016)                       |
 | Menus, categories, availability                                                                     | Prepared (schemas only)                                                                             |
 | Framework examples (Next.js, Nuxt, Astro, SvelteKit)                                                | Prepared (placeholders)                                                                             |
 

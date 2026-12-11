@@ -59,6 +59,25 @@ a guarantee (see "Limits of this audit" in `SECURITY_AUDIT.md`).
 | GAS-01 | Brands, locations and organizations cannot be updated or deleted; opening hours, address and time zone are frozen                               | gastronomy               | Yes (for a hospitality production release)             |
 | GAS-02 | Dishes have no publication permission or workflow; editors (documented "no publishing") publish dishes and allergen changes go live immediately | gastronomy / permissions | Yes, unless the owner explicitly accepts it            |
 
+## Remediation status
+
+Production hardening Phase 0 and Phase 1 (2026-12-11, branch
+`claude/production-hardening-phase1-1797002952`). A finding is marked fixed only when a regression
+test shows that the original behaviour is no longer possible; each record has the details.
+
+| ID     | Status                                                         | Commit    |
+| ------ | -------------------------------------------------------------- | --------- |
+| SEC-01 | Fixed                                                          | `4559c34` |
+| SEC-02 | Partially fixed (by SEC-01)                                    | `4559c34` |
+| SEC-03 | Partially fixed (by SEC-01; residual 409 on new local account) | `4559c34` |
+| SEC-04 | Partially fixed (organization creation needs a platform grant) | `4559c34` |
+| DB-02  | Fixed                                                          | `fef4119` |
+| OPS-04 | Fixed (with DB-02)                                             | `fef4119` |
+| OPS-01 | Fixed except one file the session could not edit (see record)  | `d3bcf45` |
+
+Owner decisions D1, D2 and D6 are recorded as ADR 0014, 0015 and 0016. All other findings are
+unchanged.
+
 ## Register
 
 Columns: ID · Sev · Component · Location · Finding and evidence · Impact · Remediation · Blocker ·
@@ -107,6 +126,27 @@ Prior ID.
 - **Blocker**: Yes (cond.: self-hosted with bearer/OIDC enabled). · **Prior**: extends R1/H1. The
   round-2 PR review (APPROVE of `bdd93f9`) did not catch this path; the reviewer has acknowledged
   that its H1 verdict was wrong on this point.
+- **Status (2026-12-11)**: **Fixed** in commit `4559c34` (branch `claude/production-hardening-phase1-1797002952`, PR #PRNUM).
+  - _Fix_: email equality never links a non-member; `assertMayLink` vouching removed;
+    `findUserByEmail` (local-first) replaced by `findUsersByEmail` (all matches, operator use only);
+    `members.add` matches only existing members by email, provisions non-members only by `userId`
+    with the explicit platform grant `platform:provision-membership`; organization creation needs
+    `platform:create-organization`; new local accounts are created atomically with their first role;
+    uniform `404 Member` for unknown, foreign and forged targets; CLI `grant-owner` takes `--user-id`
+    and never resolves an address to an existing account (ADR 0014, migration `0005_platform_grants`).
+  - _Regression tests_: `tests/integration/src/account-takeover.test.ts` (14 tests against the real
+    server and PostgreSQL: each step of the original chain, verified external identity with the same
+    address, bearer and session organization creation, provisioning by user id, forged
+    organization/brand/location/user ids, no existence oracle, concurrent account creation and
+    grants, CLI `grant-owner` and platform grants); `packages/accounts/src/service.test.ts`
+    (`SEC-01: membership never follows an email address`); `packages/api/src/api.test.ts`
+    (platform grants); `packages/database/src/repositories/identity.integration.test.ts`
+    (grants, atomicity, concurrency); `packages/auth/src/jwt.test.ts` (unverified OIDC email
+    dropped); migration backfill test.
+  - _Remaining limitations_: no invitation flow yet (existing accounts of other organizations join
+    only through operator provisioning; contract in ADR 0014, WP-2.1); creating a new local account
+    for an address that is already used returns 409, a residual oracle limited to organization-wide
+    member managers; SEC-07 (stale email in `upsertFromIdentity`) is unchanged.
 
 #### SEC-02 · Medium · accounts
 
@@ -122,6 +162,11 @@ Prior ID.
 - **Remediation**: as SEC-01; additionally a setting to restrict organization creation in
   self-hosted mode to installation owners or the operator.
 - **Blocker**: No (closed by the SEC-01 work). · **Prior**: R1.
+- **Status (2026-12-11)**: **Partially fixed** by the SEC-01 work (`4559c34`). A squatted local
+  account can no longer shadow or be linked to anyone, and creating an organization (needed to squat
+  addresses) requires `platform:create-organization`. An owner or admin can still create a local
+  account for an address in their own organization, which then blocks that address for new local
+  accounts elsewhere (409). Email verification and invitations (WP-2.1) remain.
 
 #### SEC-03 · Medium · accounts
 
@@ -136,6 +181,11 @@ Prior ID.
 - **Remediation**: invitations with a pending state and uniform responses regardless of account
   existence.
 - **Blocker**: Yes (cond.: cloud mode); otherwise closed by SEC-01 work. · **Prior**: M5.
+- **Status (2026-12-11)**: **Partially fixed** by the SEC-01 work (`4559c34`). Unknown,
+  foreign and non-member targets all get the same `404 Member`; identity-provider users are no
+  longer added without consent (provisioning needs a platform grant and the `userId`); tested by
+  `answers unknown, foreign and squatted targets identically (no existence oracle)`. Residual: the
+  new-local-account path returns 409 for a used address (organization-wide member managers only).
 
 #### SEC-04 · Medium · gastronomy / api (cloud mode)
 
@@ -149,6 +199,11 @@ Prior ID.
 - **Remediation**: reject `POST /organizations` in cloud mode (as `requireSelfHosted` does
   elsewhere); implement provisioning, quotas and suspension.
 - **Blocker**: Yes (cond.: any cloud launch). · **Prior**: —.
+- **Status (2026-12-11)**: **Partially fixed** (`4559c34`). `POST /v1/organizations` requires
+  the platform permission `platform:create-organization`, which nobody holds in cloud mode by
+  default, so open tenant creation is closed (tests: `requires the platform grant to create
+organizations (bearer and session)`, gastronomy service test). Provisioning, quotas and suspension
+  are still _Not yet implemented_.
 
 #### SEC-05 · Medium · api / accounts
 
@@ -321,6 +376,23 @@ Prior ID.
   failover.
 - **Remediation**: `pool.on('error', …)` that logs; together with OPS-04 timeouts.
 - **Blocker**: Yes. · **Prior**: —.
+- **Status (2026-12-11)**: **Fixed** in commit `fef4119` (branch `claude/production-hardening-phase1-1797002952`, PR #PRNUM).
+  - _Fix_: `pool.on('error')` plus a permanent per-client `'error'` listener (pg-pool removes its
+    own while a client is checked out); errors are logged and counted, never rethrown; outage
+    errors (connection refused/reset, `57P01`–`57P03`, `53300`, class `08`) become
+    `503 Service Unavailable` problem responses with `Retry-After`; `/health/ready` returns 503 while
+    the database is down; bounded start-up retry with exponential backoff
+    (`ORVEN_DATABASE_STARTUP_ATTEMPTS`); shutdown with a forced-exit timeout
+    (`ORVEN_SHUTDOWN_TIMEOUT_MS`). See `docs/development/database-reliability.md`.
+  - _Regression tests_: `tests/integration/src/database-resilience.test.ts` (7 tests against
+    PostgreSQL through a TCP proxy: terminated idle connections, termination inside a transaction,
+    three outage/recovery cycles with connection refusal, 15 concurrent requests during an outage,
+    shutdown while down, start-up retry success and bounded failure). With the listeners removed,
+    the suite fails with unhandled `57P01` errors (verified). `packages/database/src/connection.test.ts`
+    (error classification, retry bounds). Compose smoke test: real PostgreSQL container stopped and
+    started, readiness 503 then 200 within about 2 s, server restart count 0.
+  - _Remaining limitations_: no circuit breaker or per-request retry (requests fail fast with 503
+    and clients retry); pool sizing across replicas is documented, not enforced.
 
 #### DB-03 · Medium · gastronomy / database
 
@@ -895,6 +967,25 @@ WHERE status = 'published'`; FK-side indexes; session expiry index. Measure with
   signed, digest-pinned image exists in a registry the project controls; register the namespace
   defensively.
 - **Blocker**: Yes. · **Prior**: M11 (severity raised).
+- **Status (2026-12-11)**: **Fixed in templates, Dockerfile, CI and docs** in commit `d3bcf45`
+  (branch `claude/production-hardening-phase1-1797002952`, PR #PRNUM); one stale reference remains (below).
+  - _Fix_: the template builds the image from the checkout (`image: ${ORVEN_IMAGE:-orven-server:local}`,
+    `build:`, `pull_policy: build`), so nothing is pulled for the server; docs describe build,
+    upgrade (`git pull` + `docker compose build`) and rollback without a registry; node and postgres
+    pinned by tag and sha256 digest everywhere (Dockerfile, templates, dev compose, CI); the
+    unverifiable `minio/minio:latest` dev service was removed; no registry ownership is claimed
+    (ADR 0016).
+  - _Regression check_: `scripts/check-image-references.mjs` with `scripts/check-image-references.test.mjs`
+    (`pnpm check:images`, part of `pnpm check` and the CI quality job) fails on the unowned namespace,
+    unpinned images, `latest` and `${VAR:-default}` fallbacks. Production build with the pinned base
+    image and compose smoke test (build, migrate, health, readiness, setup 201/409, platform grants,
+    database outage, persistence across `down`/`up`, `down -v`) passed on 2026-12-11; image runs as
+    `node` (uid 1000), `docker history` shows no secrets.
+  - _Remaining limitations_: `templates/self-hosted/.env.example` line 4 still says
+    `ORVEN_IMAGE=orvencms/server:latest`; editing that file was not permitted in this session, and
+    the guard fails until it is changed to `orven-server:local`. With `pull_policy: build` that value
+    would only name the local build, not pull it. The `orvencms` namespace is not registered (owner
+    action). The CI Docker job (WP-5.1) is not yet implemented.
 
 #### OPS-02 · Medium · CI / deployment
 
@@ -932,6 +1023,13 @@ WHERE status = 'published'`; FK-side indexes; session expiry index. Measure with
 - **Remediation**: `connectionTimeoutMillis` ≈ 5 s, `lock_timeout` ≈ 5 s,
   `idle_in_transaction_session_timeout` ≈ 60 s; make them configurable.
 - **Blocker**: Yes (small change; pairs with DB-02). · **Prior**: —.
+- **Status (2026-12-11)**: **Fixed** with DB-02 (`fef4119`). `connectionTimeoutMillis` (5 s),
+  `idle_in_transaction_session_timeout` (60 s), `lock_timeout` (10 s), statement timeout (30 s),
+  idle timeout and connection lifetime are set and configurable through `ORVEN_DATABASE_*`
+  (`apps/server/src/config.ts`, `docs/guides/self-hosted-setup.md`). Tests:
+  `packages/database/src/connection.test.ts`, `database-resilience.test.ts` (requests answer
+  promptly during an outage). The root `.env.example` was not updated: reading it was not permitted
+  in this session.
 
 #### OPS-05 · Medium · database (migrations)
 

@@ -81,6 +81,23 @@ Go to **Members** in the admin. Add people with a role at a scope:
 
 Nobody can grant a role with more permissions than they hold themselves.
 
+How someone becomes a member
+([ADR 0014](../architecture/decisions/0014-organization-creation-and-membership.md)):
+
+- **New person**: enter their email, a display name and an initial password. A new local account
+  is created together with its role. Only owners and admins can do this. If the address already
+  belongs to an account, the request is refused: it is never linked by email.
+- **Existing member** (another role or scope): enter their email or user ID.
+- **Existing account that is not a member yet** (for example someone from another organization, or
+  an identity-provider user): an email address is not enough. The installation operator provisions
+  them by user ID, with the CLI (below) or as a user holding the platform permission
+  `platform:provision-membership`. Invitations that the person accepts are planned.
+
+**Platform permissions** are separate from organization roles and are never implied by them:
+`platform:create-organization` (create more organizations) and `platform:provision-membership`
+(add an existing account to any organization by user ID). The setup administrator holds both.
+Installations upgraded from an earlier version grant both to the user who completed setup.
+
 ## 6. Lost access: recovery
 
 Recovery uses the operator CLI on the server, which has database access. It **does not reopen
@@ -91,9 +108,17 @@ setup**:
 pnpm --filter @orven/server admin:prod status
 # New password for an existing account; ends all of its sessions
 pnpm --filter @orven/server admin:prod reset-password --email admin@example.com
-# Make someone owner (creates a local account when the email is unknown)
+# Make an existing account owner (find its user ID first)
+pnpm --filter @orven/server admin:prod find-users --email someone@example.com
+pnpm --filter @orven/server admin:prod grant-owner --user-id <user-id> --organization <organization-id>
+# Make a new person owner (creates a local account; refused if the address is already used)
 pnpm --filter @orven/server admin:prod grant-owner --email new@example.com --name "New Admin" \
   --organization <organization-id>
+# Platform permissions (status lists who holds them)
+pnpm --filter @orven/server admin:prod platform-grant --user-id <user-id> \
+  --permission platform:create-organization
+pnpm --filter @orven/server admin:prod platform-revoke --user-id <user-id> \
+  --permission platform:provision-membership
 ```
 
 In a container: `docker compose run --rm orven node dist/cli/admin.js <command> …`. Passwords are
@@ -133,13 +158,13 @@ read from a hidden prompt, or from stdin when piped
 
 ## Self-hosted vs. cloud
 
-|                     | Self-hosted                            | Cloud                                         |
-| ------------------- | -------------------------------------- | --------------------------------------------- |
-| First administrator | Setup wizard                           | Provisioned by the cloud control plane        |
-| Login               | Email + password, server-side sessions | Cloud identity provider (OIDC)                |
-| `ORVEN_AUTH_MODE`   | `none`, `oidc` or `local` (dev)        | `oidc` (required)                             |
-| Password recovery   | Operator CLI                           | Through the identity provider                 |
-| Organizations       | Created by users                       | Provisioned through the provisioning contract |
+|                     | Self-hosted                                          | Cloud                                                                                                              |
+| ------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| First administrator | Setup wizard                                         | Provisioned by the cloud control plane                                                                             |
+| Login               | Email + password, server-side sessions               | Cloud identity provider (OIDC)                                                                                     |
+| `ORVEN_AUTH_MODE`   | `none`, `oidc` or `local` (dev)                      | `oidc` (required)                                                                                                  |
+| Password recovery   | Operator CLI                                         | Through the identity provider                                                                                      |
+| Organizations       | From setup; more with `platform:create-organization` | Provisioned through the provisioning contract (_Prepared_); nobody holds `platform:create-organization` by default |
 
 See also [Admin authentication](admin-authentication.md) and
 [ADR 0010](../architecture/decisions/0010-setup-and-admin-authentication.md).

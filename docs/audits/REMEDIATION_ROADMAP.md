@@ -4,6 +4,23 @@ Baseline `main` @ `e357133`. **This is a proposal for the project owner to appro
 brief requires, no implementation work begins until the findings have been reviewed and the owner
 approves this roadmap. Finding details are in `FINDINGS_REGISTER.md`.
 
+## Progress (2026-12-11)
+
+Production hardening Phase 0 and Phase 1, branch `claude/production-hardening-phase1-1797002952`,
+PR #PRNUM. Details and regression tests per finding are in `FINDINGS_REGISTER.md`.
+
+| WP     | Status                                                                                                                                                                                                                |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| WP-0.1 | Open (owner action): the GitHub default branch is still `claude/orvencms-turborepo-foundation-dkvy2j`, not `main`.                                                                                                    |
+| WP-0.2 | **Decided**: D1 recorded as ADR 0014 (platform grants, no email linking, invitation contract). Differs from the recommendation: organization creation is a per-user platform grant, not an installation-wide setting. |
+| WP-0.3 | **Decided**: D2 recorded as ADR 0015 (`dish:publish`, working copy plus published snapshots, revision compare-and-set). Implementation (WP-1.8, WP-4.3) not started.                                                  |
+| WP-0.7 | **Decided**: D6 recorded as ADR 0016 (Docker CI is a release blocker; required steps listed). WP-5.1 not started.                                                                                                     |
+| WP-1.1 | **Done** (`fef4119`): DB-02 and OPS-04.                                                                                                                                                                               |
+| WP-1.3 | **Done** (`d3bcf45`) except `templates/self-hosted/.env.example` line 4, which this session was not permitted to edit. The namespace was not registered (owner action).                                               |
+| WP-1.7 | **Superseded** by the full fix (`4559c34`): vouching removed, no email linking at all, platform grants for organization creation and provisioning.                                                                    |
+
+WP-0.4 to WP-0.6 (decisions D3 to D5) and all other work packages are unchanged.
+
 ## Prioritization method
 
 Each work package (WP) is scored on the six dimensions the brief asks for:
