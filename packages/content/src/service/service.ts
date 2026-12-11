@@ -28,6 +28,7 @@ import type {
   ReferenceResolver,
   ResolveMode,
   ScopeResolver,
+  ScopeWriteGuard,
 } from './ports.js';
 
 const uuid = z.uuid();
@@ -105,6 +106,8 @@ export interface ContentServiceDependencies {
   entries: ContentEntryRepository;
   resolvers: readonly ReferenceResolver[];
   resolveScope: ScopeResolver;
+  /** Refuses new entries and media in scopes that take none (e.g. archived ones). */
+  assertScopeWritable?: ScopeWriteGuard | undefined;
   media?: { repository: MediaRepository; store: MediaStore } | undefined;
   clock?: () => Date;
 }
@@ -585,6 +588,7 @@ export function createContentService(deps: ContentServiceDependencies) {
       if (!contentType) throw new NotFoundError('Content type', parsed.contentType);
       const scope = await verifiedScope(tenant, parsed.brandId, parsed.locationId);
       tenant.require('content:create', scope);
+      await deps.assertScopeWritable?.(scope);
       if (!contentType.scopes.includes(scope.level)) {
         throw new ValidationError(
           `${contentType.label} entries cannot be attached to a ${scope.level}`,
@@ -1003,6 +1007,7 @@ export function createContentService(deps: ContentServiceDependencies) {
       );
       const scope = await verifiedScope(tenant, ids.brandId, ids.locationId);
       tenant.require('media:write', scope);
+      await deps.assertScopeWritable?.(scope);
       if (!(MEDIA_LIMITS.contentTypes as readonly string[]).includes(file.contentType)) {
         throw new ValidationError('Unsupported file type', [
           { path: ['file'], message: `Allowed: ${MEDIA_LIMITS.contentTypes.join(', ')}` },

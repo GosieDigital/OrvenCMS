@@ -1,5 +1,17 @@
-import type { ContentModule, JsonObject, ReferenceResolver, ScopeResolver } from '@orven/content';
-import { NotFoundError, brandScope, locationScope, organizationScope } from '@orven/core';
+import type {
+  ContentModule,
+  JsonObject,
+  ReferenceResolver,
+  ScopeResolver,
+  ScopeWriteGuard,
+} from '@orven/content';
+import {
+  InvalidStateError,
+  NotFoundError,
+  brandScope,
+  locationScope,
+  organizationScope,
+} from '@orven/core';
 import type { Brand } from './brand.js';
 import { idSchema } from './common.js';
 import type { Dish, PublishedDish } from './dish.js';
@@ -426,5 +438,33 @@ export function createGastronomyScopeResolver(
       return brandScope(organizationId, brand.id);
     }
     return organizationScope(organizationId);
+  };
+}
+
+/**
+ * Refuses new content entries and media in archived brands and locations
+ * (GAS-01, ADR 0017). The content service runs it after its permission check,
+ * so callers without access never learn whether a scope is archived.
+ */
+export function createGastronomyScopeWriteGuard(
+  repositories: Pick<GastronomyRepositories, 'brands' | 'locations'>,
+): ScopeWriteGuard {
+  return async (scope) => {
+    if (scope.level === 'organization') return;
+    const brand = await repositories.brands.findById(scope.organizationId, scope.brandId);
+    if (!brand) throw new NotFoundError('Brand', scope.brandId);
+    if (brand.archivedAt !== null) {
+      throw new InvalidStateError('Brand is archived; restore it first');
+    }
+    if (scope.level === 'location') {
+      const location = await repositories.locations.findById(
+        scope.organizationId,
+        scope.locationId,
+      );
+      if (!location) throw new NotFoundError('Location', scope.locationId);
+      if (location.archivedAt !== null) {
+        throw new InvalidStateError('Location is archived; restore it first');
+      }
+    }
   };
 }

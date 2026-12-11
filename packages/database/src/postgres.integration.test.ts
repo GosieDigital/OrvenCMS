@@ -34,6 +34,7 @@ async function createOrganization(ownerSubject: string) {
       slug: `org-${ownerSubject}-${generateId().slice(-6)}`,
       defaultLocale: 'en',
       defaultCurrency: 'EUR',
+      revision: 1,
       createdAt: now(),
       updatedAt: now(),
     },
@@ -45,6 +46,8 @@ async function createOrganization(ownerSubject: string) {
     name: 'Brand',
     slug: 'brand',
     description: null,
+    revision: 1,
+    archivedAt: null,
     createdAt: now(),
     updatedAt: now(),
   });
@@ -155,6 +158,8 @@ describe('PostgreSQL repositories', () => {
         countryCode: 'AT',
       },
       openingHours: [{ day: 'friday', opens: '18:00', closes: '02:00' }],
+      revision: 1,
+      archivedAt: null,
       createdAt: now(),
       updatedAt: now(),
     };
@@ -193,6 +198,8 @@ describe('PostgreSQL repositories', () => {
       name: 'Other',
       slug: 'other',
       description: null,
+      revision: 1,
+      archivedAt: null,
       createdAt: now(),
       updatedAt: now(),
     });
@@ -256,6 +263,8 @@ describe('database-level tenant integrity', () => {
       name: 'B2',
       slug: 'b2',
       description: null,
+      revision: 1,
+      archivedAt: null,
       createdAt: now(),
       updatedAt: now(),
     });
@@ -275,6 +284,8 @@ describe('database-level tenant integrity', () => {
         countryCode: 'DE',
       },
       openingHours: [],
+      revision: 1,
+      archivedAt: null,
       createdAt: now(),
       updatedAt: now(),
     });

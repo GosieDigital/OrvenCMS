@@ -19,7 +19,10 @@ import {
   organizationDtoSchema,
   pageQuerySchema,
   pageSchema,
+  updateBrandInputSchema,
   updateDishInputSchema,
+  updateLocationInputSchema,
+  updateOrganizationInputSchema,
 } from '@orven/gastronomy';
 
 export const Organization = organizationDtoSchema.meta({ id: 'Organization' });
@@ -63,8 +66,34 @@ export const DishWriteHeaders = z.object({
     .meta({ description: 'The dish revision the change is based on (ETag)', example: '"3"' }),
 });
 
+/**
+ * Optimistic concurrency for organization, brand and location writes (GAS-01):
+ * as {@link DishWriteHeaders}.
+ */
+export const WriteHeaders = z.object({
+  'if-match': z
+    .string()
+    .regex(/^(W\/)?"?[1-9]\d{0,9}"?$/, 'Expected the revision, e.g. "3"')
+    .optional()
+    .meta({ description: 'The revision the change is based on (ETag)', example: '"3"' }),
+});
+
+export const UpdateOrganization = updateOrganizationInputSchema.meta({ id: 'UpdateOrganization' });
+export const UpdateBrand = updateBrandInputSchema.meta({ id: 'UpdateBrand' });
+export const UpdateLocation = updateLocationInputSchema.meta({ id: 'UpdateLocation' });
+
+const includeArchived = z
+  .enum(['true', 'false'])
+  .optional()
+  .transform((value) => value === 'true')
+  .meta({ description: 'Include archived records (default: active only)' });
+
 export const PageQuery = pageQuerySchema;
-export const LocationListQuery = pageQuerySchema.extend({ brandId: idSchema.optional() });
+export const BrandListQuery = pageQuerySchema.extend({ includeArchived });
+export const LocationListQuery = pageQuerySchema.extend({
+  brandId: idSchema.optional(),
+  includeArchived,
+});
 export const DishListQuery = pageQuerySchema.extend({
   brandId: idSchema.optional(),
   status: dishStatusSchema.optional(),

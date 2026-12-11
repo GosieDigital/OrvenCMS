@@ -1341,3 +1341,25 @@ code {
   display: grid;
   gap: var(--space-2);
 }
+
+/* Opening hours editor: one row per period (day, opens, closes, remove). */
+.opening-hours {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.opening-hours .form__row {
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.inline-list {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}

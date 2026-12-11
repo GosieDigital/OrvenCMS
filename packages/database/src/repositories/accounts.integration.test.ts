@@ -40,6 +40,8 @@ function setupRecord(
           name: `${name} brand`,
           slug: 'brand',
           description: null,
+          revision: 1,
+          archivedAt: null,
           createdAt: timestamp,
           updatedAt: timestamp,
         };
@@ -62,6 +64,8 @@ function setupRecord(
             countryCode: 'AT',
           },
           openingHours: [],
+          revision: 1,
+          archivedAt: null,
           createdAt: timestamp,
           updatedAt: timestamp,
         };
@@ -74,6 +78,7 @@ function setupRecord(
       slug: name,
       defaultLocale: 'en',
       defaultCurrency: 'EUR',
+      revision: 1,
       createdAt: timestamp,
       updatedAt: timestamp,
     },

@@ -8,7 +8,10 @@ import type {
   DishVersionDto,
   LocationDto,
   OrganizationDto,
+  UpdateBrandInput,
   UpdateDishInput,
+  UpdateLocationInput,
+  UpdateOrganizationInput,
 } from '@orven/gastronomy';
 import type {
   AccessDto,
@@ -146,6 +149,17 @@ export interface DishWriteOptions {
   revision?: number;
 }
 
+/**
+ * Optimistic concurrency for organization, brand and location writes: the
+ * `revision` you last read (sent as `If-Match`; a stale one is a 412).
+ */
+export type WriteOptions = DishWriteOptions;
+
+/** List filter for brands and locations: archived records are hidden unless asked for. */
+export interface ArchiveOptions {
+  includeArchived?: boolean;
+}
+
 function buildSurface(options: OrvenClientOptions, state: SharedState) {
   const fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
   const baseUrl = options.baseUrl.replace(/\/+$/, '');
@@ -268,20 +282,67 @@ function buildSurface(options: OrvenClientOptions, state: SharedState) {
       get: (organizationId: string) => request<OrganizationDto>('GET', org(organizationId)),
       create: (input: CreateOrganizationInput) =>
         request<OrganizationDto>('POST', '/v1/organizations', input),
+      update: (
+        organizationId: string,
+        input: UpdateOrganizationInput,
+        options: WriteOptions = {},
+      ) =>
+        request<OrganizationDto>('PATCH', org(organizationId), input, undefined, ifMatch(options)),
     },
     brands: {
-      list: (organizationId: string, page: PageOptions = {}) =>
-        request<Page<BrandDto>>('GET', `${org(organizationId)}/brands`, undefined, { ...page }),
+      list: (organizationId: string, filter: PageOptions & ArchiveOptions = {}) => {
+        const { includeArchived, ...page } = filter;
+        return request<Page<BrandDto>>('GET', `${org(organizationId)}/brands`, undefined, {
+          ...page,
+          includeArchived: includeArchived ? 'true' : undefined,
+        });
+      },
       get: (organizationId: string, brandId: string) =>
         request<BrandDto>('GET', `${org(organizationId)}/brands/${enc(brandId)}`),
       create: (organizationId: string, input: CreateBrandInput) =>
         request<BrandDto>('POST', `${org(organizationId)}/brands`, input),
+      update: (
+        organizationId: string,
+        brandId: string,
+        input: UpdateBrandInput,
+        options: WriteOptions = {},
+      ) =>
+        request<BrandDto>(
+          'PATCH',
+          `${org(organizationId)}/brands/${enc(brandId)}`,
+          input,
+          undefined,
+          ifMatch(options),
+        ),
+      /** Archives instead of deleting (reversible); 409 while it has active locations. */
+      archive: (organizationId: string, brandId: string, options: WriteOptions = {}) =>
+        request<BrandDto>(
+          'POST',
+          `${org(organizationId)}/brands/${enc(brandId)}/archive`,
+          undefined,
+          undefined,
+          ifMatch(options),
+        ),
+      restore: (organizationId: string, brandId: string, options: WriteOptions = {}) =>
+        request<BrandDto>(
+          'POST',
+          `${org(organizationId)}/brands/${enc(brandId)}/restore`,
+          undefined,
+          undefined,
+          ifMatch(options),
+        ),
     },
     locations: {
-      list: (organizationId: string, filter: PageOptions & { brandId?: string } = {}) =>
-        request<Page<LocationDto>>('GET', `${org(organizationId)}/locations`, undefined, {
-          ...filter,
-        }),
+      list: (
+        organizationId: string,
+        filter: PageOptions & ArchiveOptions & { brandId?: string } = {},
+      ) => {
+        const { includeArchived, ...rest } = filter;
+        return request<Page<LocationDto>>('GET', `${org(organizationId)}/locations`, undefined, {
+          ...rest,
+          includeArchived: includeArchived ? 'true' : undefined,
+        });
+      },
       get: (organizationId: string, locationId: string) =>
         request<LocationDto>('GET', `${org(organizationId)}/locations/${enc(locationId)}`),
       create: (organizationId: string, brandId: string, input: CreateLocationInput) =>
@@ -289,6 +350,36 @@ function buildSurface(options: OrvenClientOptions, state: SharedState) {
           'POST',
           `${org(organizationId)}/brands/${enc(brandId)}/locations`,
           input,
+        ),
+      /** Address, time zone and opening hours are delivered at once (not versioned). */
+      update: (
+        organizationId: string,
+        locationId: string,
+        input: UpdateLocationInput,
+        options: WriteOptions = {},
+      ) =>
+        request<LocationDto>(
+          'PATCH',
+          `${org(organizationId)}/locations/${enc(locationId)}`,
+          input,
+          undefined,
+          ifMatch(options),
+        ),
+      archive: (organizationId: string, locationId: string, options: WriteOptions = {}) =>
+        request<LocationDto>(
+          'POST',
+          `${org(organizationId)}/locations/${enc(locationId)}/archive`,
+          undefined,
+          undefined,
+          ifMatch(options),
+        ),
+      restore: (organizationId: string, locationId: string, options: WriteOptions = {}) =>
+        request<LocationDto>(
+          'POST',
+          `${org(organizationId)}/locations/${enc(locationId)}/restore`,
+          undefined,
+          undefined,
+          ifMatch(options),
         ),
     },
     dishes: {

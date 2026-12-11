@@ -33,6 +33,7 @@ async function organization(label: string) {
       slug: `${label}-${generateId().slice(-8)}`,
       defaultLocale: 'en',
       defaultCurrency: 'EUR',
+      revision: 1,
       createdAt: now(),
       updatedAt: now(),
     },
