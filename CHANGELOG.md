@@ -6,6 +6,30 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Security and reliability (production hardening Phase 3)
+
+- **OPS-03, GitHub Actions pinning**: every action in `.github/workflows` is pinned to the full
+  commit SHA its `v4` tag pointed to when pinned (no behaviour change), with the release as a
+  comment. `pnpm check:actions` (part of `pnpm check` and the CI quality job) fails on any
+  third-party `uses:` that is not a 40-character SHA. `.github/dependabot.yml` proposes weekly
+  updates for GitHub Actions and npm. It also has a Docker entry for the base image, but because the
+  Dockerfile names the image through `ARG NODE_IMAGE`, that entry is unverified until Dependabot's
+  first run. The PostgreSQL image in the self-hosted compose template is not covered. Dependabot
+  alerts and security updates remain repository settings (owner decision).
+- **OPS-07, runtime image hardening**: the runtime stage of `infrastructure/docker/Dockerfile`
+  deletes npm, npx, corepack and yarn; the server and the migrate CLI only need `node`. A clean
+  rebuild scans with Trivy 0.58.1 (default image-filesystem scan) as 0 vulnerabilities (51 before,
+  all in the bundled npm). The files still exist in the base image layer, so the image size is
+  unchanged and all-layer scanners may still report them. Results:
+  `docs/development/docker-validation-report.md`.
+- **OPS-09, log redaction**: secrets inside `error.cause` are now redacted like every other field
+  (they were printed in clear). A custom `redactKeys` list extends the built-in keys instead of
+  replacing them. Keys are also matched by pattern (`csrfToken`, `sessionToken`, `sessionId`,
+  `passwordHash`, `set-cookie`, `connectionString`, `databaseUrl`, `x-api-key`, …), and credentials
+  in URLs (`postgres://user:pass@host`) are masked to `postgres://***@host` in messages, values and
+  error text. Behaviour change: fields with these names, which were printed before, now show
+  `[REDACTED]`.
+
 ### Security and reliability (production hardening Phase 2)
 
 - **GAS-02 / DB-03, dish publication (ADR 0015)**: editing a dish no longer changes what guests
