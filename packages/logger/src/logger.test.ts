@@ -166,6 +166,29 @@ describe('createLogger', () => {
       expect(records[0]?.plain).toBe('https://example.com/a@b');
     });
 
+    it('masks the whole password when it contains an unencoded @', () => {
+      const { logger, records } = capture();
+      logger.info('db', { url: 'postgres://u:p@ss@db.internal/orven' });
+      expect(records[0]?.url).toBe('postgres://***@db.internal/orven');
+    });
+
+    it('masks in linear time on hostile input (no ReDoS through the request path)', () => {
+      const { logger } = capture();
+      const hostile = [
+        `/v1/${'a.'.repeat(50_000)}`,
+        `${'a'.repeat(50_000)}://`,
+        `x://${'a'.repeat(100_000)}`,
+        `x://a:${'b'.repeat(100_000)}`,
+        'x://a:b'.repeat(15_000),
+      ];
+      for (const value of hostile) {
+        const started = performance.now();
+        logger.info('request', { path: value, msgText: value });
+        // The quadratic pattern took seconds for these inputs; linear takes a few ms.
+        expect(performance.now() - started, value.slice(0, 20)).toBeLessThan(250);
+      }
+    });
+
     it('handles circular structures and self-referencing causes', () => {
       const { logger, records } = capture();
       const loop: Record<string, unknown> = { name: 'loop' };

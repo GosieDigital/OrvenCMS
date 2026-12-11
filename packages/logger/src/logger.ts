@@ -68,12 +68,20 @@ const DEFAULT_REDACT_KEYS = [
 const SENSITIVE_KEY =
   /passw(?:or)?d|passphrase|secret|token|cookie|session|authori[sz]ation|api[-_]?key|private[-_]?key|credential|csrf|connection[-_]?string|database[-_]?url|^dsn$/i;
 
-/** `scheme://user:password@host` in any string value becomes `scheme://***@host`. */
-const URL_CREDENTIALS = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/:@]*:[^\s/@]+@/gi;
+/**
+ * `scheme://user:password@host` in any string value becomes `scheme://***@host`.
+ * Only the URL userinfo is masked (a `/` in the password or `key=value` text is
+ * not). The password runs to the last `@` before the host, so an unencoded `@`
+ * in it does not leak the rest. Every repetition is bounded (scheme length, and
+ * `/` or whitespace for the userinfo) so the scan stays linear: values such as
+ * the request path come from unauthenticated clients.
+ */
+const URL_CREDENTIALS = /\b([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/:@]*:[^\s/]*@/gi;
 
 const REDACTED = '[REDACTED]';
 
 function maskUrlCredentials(value: string): string {
+  if (!value.includes('://')) return value;
   return value.replace(URL_CREDENTIALS, '$1***@');
 }
 

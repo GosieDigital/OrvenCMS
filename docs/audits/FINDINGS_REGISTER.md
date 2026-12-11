@@ -1256,7 +1256,8 @@ CONCURRENTLY` or retry strategy.
   also matched case-insensitively by pattern (password/passwd/passphrase, secret, token, cookie,
   session, authorization, api key, private key, credential, csrf, connection string, database url,
   dsn); `scheme://user:password@host` in messages, string values, error messages and stacks becomes
-  `scheme://***@host`. Regression tests in `logger.test.ts` (`redaction (OPS-09)`) cover every key
+  `scheme://***@host` (URL userinfo only: a `/` in the password or `password=…` text in a message is
+  not masked; the pattern is bounded so it runs in linear time on request paths). Regression tests in `logger.test.ts` (`redaction (OPS-09)`) cover every key
   from assessment 5.2, two-level causes, circular causes, URL masking and fields that must stay
   readable (`requestId`, `status`, `path`, …). Call sites are unchanged.
 
