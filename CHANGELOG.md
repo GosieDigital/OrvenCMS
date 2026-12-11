@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Security and reliability (production hardening Phase 3)
 
+- **ARC-07, OpenAPI contract snapshot (P3-14)**: the generated OpenAPI document is committed as
+  `packages/api/openapi.json`, and a unit test fails when routes or schemas change it, so every API
+  contract change is visible in the pull request diff. Update with
+  `pnpm --filter @orven/api test -u`. No API behaviour change.
 - **OPS-03, GitHub Actions pinning**: every action in `.github/workflows` is pinned to the full
   commit SHA its `v4` tag pointed to when pinned (no behaviour change), with the release as a
   comment. `pnpm check:actions` (part of `pnpm check` and the CI quality job) fails on any
