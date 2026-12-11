@@ -544,6 +544,50 @@ describe('cross-organization isolation', () => {
     expect(narrowed).toMatchObject({ brandId: A.brand1, locationId: A.loc1 });
   });
 
+  it('SEC-06: request-controlled scope headers never widen a scoped role', async () => {
+    const access = `${orgPath(A.org)}/access`;
+    const permissionsOf = async (session: Session, headers: Record<string, string>) =>
+      (
+        await json<{ permissions: string[] }>(
+          request(server, 'GET', access, { session, headers }),
+          200,
+        )
+      ).permissions;
+    // A brand-1 manager cannot select brand 2 of the same organization.
+    expect(
+      await statusOf(users.manager, 'GET', access, undefined, { 'x-orven-brand': A.brand2 }),
+    ).toBe(403);
+    // At its own brand, an editor holds editing permissions but never publishing or members.
+    const editorAtBrand = await permissionsOf(users.editor, { 'x-orven-brand': A.brand1 });
+    expect(editorAtBrand).toContain('content:update');
+    expect(editorAtBrand).not.toContain('content:publish');
+    expect(editorAtBrand).not.toContain('member:manage');
+    // A location editor selecting the parent brand gains nothing at brand level.
+    const locationEditorAtBrand = await permissionsOf(users.locationEditor, {
+      'x-orven-brand': A.brand1,
+    });
+    expect(locationEditorAtBrand).not.toContain('content:update');
+    // Body fields that look like authorization data are ignored.
+    expect(
+      await statusOf(users.editor, 'POST', `${orgPath(A.org)}/members`, {
+        email: 'sneaky@example.test',
+        role: 'viewer',
+        brandId: A.brand1,
+        password: MEMBER_PASSWORD,
+        assignments: [{ role: 'owner', scope: { level: 'organization', organizationId: A.org } }],
+        platformPermissions: ['platform:provision-membership'],
+      }),
+    ).toBe(400);
+    expect(
+      await statusOf(users.editor, 'POST', `${orgPath(A.org)}/members`, {
+        email: 'sneaky@example.test',
+        role: 'viewer',
+        brandId: A.brand1,
+        password: MEMBER_PASSWORD,
+      }),
+    ).toBe(403);
+  });
+
   it('never delivers one organization’s content for another organization', async () => {
     const delivered = async (organizationId: string, path = '/page/home?locale=en') => {
       const response = await fetch(`${server.baseUrl}/delivery/v1/${organizationId}${path}`);

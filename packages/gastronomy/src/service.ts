@@ -14,6 +14,7 @@ import {
 } from '@orven/core';
 import {
   assertTenantContext,
+  createAuthorizationSubject,
   createTenantContext,
   organizationIdsOf,
   requirePlatformPermission,
@@ -133,13 +134,16 @@ export function createGastronomyService(options: GastronomyServiceOptions) {
    */
   const tenancy = {
     async resolve(
-      actor: Actor,
+      untrustedActor: Actor,
       organizationId: string,
       resolveOptions: ResolveTenantOptions,
     ): Promise<TenantContext> {
       if (!idSchema.safeParse(organizationId).success) {
         throw new NotFoundError('Organization', organizationId);
       }
+      // One snapshot for the whole resolution (SEC-06): the base and the scoped
+      // context are derived from the same frozen subject, across the awaits below.
+      const actor = createAuthorizationSubject(untrustedActor);
       // Membership first: non-members learn nothing about brands or locations.
       const base = createTenantContext(actor, organizationId, { auth: resolveOptions.auth });
       const { brandId, locationId } = resolveOptions;
