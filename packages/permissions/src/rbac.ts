@@ -20,6 +20,7 @@ export const PERMISSIONS = [
   'dish:create',
   'dish:update',
   'dish:delete',
+  'dish:publish',
   'menu:read',
   'menu:write',
   'media:read',
@@ -48,6 +49,10 @@ const READ_PERMISSIONS: readonly Permission[] = PERMISSIONS.filter((permission) 
  * | `admin`   | Organization admin, everything but deletion   |
  * | `manager` | Brand or location manager                     |
  * | `editor`  | Content editor (no publishing, no members)    |
+ *
+ * Publishing dishes (`dish:publish`, ADR 0015) is separate from publishing
+ * content (`content:publish`): allergen data and pages are published
+ * independently. `editor` and `viewer` publish neither.
  * | `viewer`  | Read-only user                                |
  *
  * Custom roles are planned (see ADR 0007).
@@ -64,6 +69,7 @@ export const ROLE_PERMISSIONS = {
     'dish:create',
     'dish:update',
     'dish:delete',
+    'dish:publish',
     'menu:write',
     'media:write',
     'content:create',

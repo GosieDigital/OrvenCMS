@@ -5,6 +5,7 @@ import type {
   CreateLocationInput,
   CreateOrganizationInput,
   DishDto,
+  DishVersionDto,
   LocationDto,
   OrganizationDto,
   UpdateDishInput,
@@ -140,6 +141,11 @@ function makeClient(options: OrvenClientOptions, state: SharedState): OrvenClien
   };
 }
 
+/** Optimistic concurrency for dish writes: the `revision` you last read. */
+export interface DishWriteOptions {
+  revision?: number;
+}
+
 function buildSurface(options: OrvenClientOptions, state: SharedState) {
   const fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
   const baseUrl = options.baseUrl.replace(/\/+$/, '');
@@ -155,12 +161,17 @@ function buildSurface(options: OrvenClientOptions, state: SharedState) {
     path: string,
     body?: unknown,
     query?: Query,
+    extraHeaders?: Record<string, string>,
   ): Promise<T> {
     const target = url(path);
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined) target.searchParams.set(key, String(value));
     }
-    const headers: Record<string, string> = { accept: 'application/json', ...options.headers };
+    const headers: Record<string, string> = {
+      accept: 'application/json',
+      ...options.headers,
+      ...extraHeaders,
+    };
     const token = await resolveToken();
     if (token) headers.authorization = `Bearer ${token}`;
     if (UNSAFE_METHODS.has(method) && state.csrfToken) headers[CSRF_HEADER] = state.csrfToken;
@@ -206,6 +217,8 @@ function buildSurface(options: OrvenClientOptions, state: SharedState) {
   };
 
   const enc = encodeURIComponent;
+  const ifMatch = (options: DishWriteOptions): Record<string, string> | undefined =>
+    options.revision === undefined ? undefined : { 'if-match': `"${String(options.revision)}"` };
   const org = (organizationId: string) => `/v1/organizations/${enc(organizationId)}`;
   const entry = (organizationId: string, entryId: string) =>
     `${org(organizationId)}/content/entries/${enc(entryId)}`;
@@ -287,10 +300,68 @@ function buildSurface(options: OrvenClientOptions, state: SharedState) {
         request<DishDto>('GET', `${org(organizationId)}/dishes/${enc(dishId)}`),
       create: (organizationId: string, input: CreateDishInput) =>
         request<DishDto>('POST', `${org(organizationId)}/dishes`, input),
-      update: (organizationId: string, dishId: string, input: UpdateDishInput) =>
-        request<DishDto>('PATCH', `${org(organizationId)}/dishes/${enc(dishId)}`, input),
-      delete: (organizationId: string, dishId: string) =>
-        request<undefined>('DELETE', `${org(organizationId)}/dishes/${enc(dishId)}`),
+      /**
+       * Edits the working copy (never what guests see). Pass the `revision` you
+       * edited to get a 409 instead of overwriting someone else's change.
+       */
+      update: (
+        organizationId: string,
+        dishId: string,
+        input: UpdateDishInput,
+        options: DishWriteOptions = {},
+      ) =>
+        request<DishDto>(
+          'PATCH',
+          `${org(organizationId)}/dishes/${enc(dishId)}`,
+          input,
+          undefined,
+          ifMatch(options),
+        ),
+      delete: (organizationId: string, dishId: string, options: DishWriteOptions = {}) =>
+        request<undefined>(
+          'DELETE',
+          `${org(organizationId)}/dishes/${enc(dishId)}`,
+          undefined,
+          undefined,
+          ifMatch(options),
+        ),
+      /** Publishes the working copy as a new snapshot (requires `dish:publish`). */
+      publish: (organizationId: string, dishId: string, options: DishWriteOptions = {}) =>
+        request<DishDto>(
+          'POST',
+          `${org(organizationId)}/dishes/${enc(dishId)}/publish`,
+          undefined,
+          undefined,
+          ifMatch(options),
+        ),
+      /** Stops delivery; snapshots are kept (requires `dish:publish`). */
+      unpublish: (organizationId: string, dishId: string, options: DishWriteOptions = {}) =>
+        request<DishDto>(
+          'POST',
+          `${org(organizationId)}/dishes/${enc(dishId)}/unpublish`,
+          undefined,
+          undefined,
+          ifMatch(options),
+        ),
+      versions: (organizationId: string, dishId: string) =>
+        request<{ data: DishVersionDto[] }>(
+          'GET',
+          `${org(organizationId)}/dishes/${enc(dishId)}/versions`,
+        ),
+      /** Copies a snapshot into the working copy; publish afterwards to deliver it. */
+      restoreVersion: (
+        organizationId: string,
+        dishId: string,
+        version: number,
+        options: DishWriteOptions = {},
+      ) =>
+        request<DishDto>(
+          'POST',
+          `${org(organizationId)}/dishes/${enc(dishId)}/versions/${String(version)}/restore`,
+          undefined,
+          undefined,
+          ifMatch(options),
+        ),
     },
     content: {
       /** Content types, blocks, components, templates and field types. */

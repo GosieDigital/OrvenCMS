@@ -64,6 +64,9 @@ function dish(organizationId: string, brandId: string | null, slug: string): Dis
     basePrice: { amountMinor: 990, currency: 'EUR' },
     status: 'draft',
     publishedAt: null,
+    revision: 1,
+    publishedVersion: null,
+    publishedRevision: null,
     createdAt: now(),
     updatedAt: now(),
   };
@@ -85,9 +88,12 @@ describe('migrations', () => {
       '0003_published_slug',
       '0004_media_scope',
       '0005_platform_grants',
+      '0006_dish_publication',
     ]);
     expect(status.every((migration) => migration.executedAt instanceof Date)).toBe(true);
 
+    expect(await migrateDown(database.db)).toEqual(['Down 0006_dish_publication']);
+    expect(await tableCount('dish_versions')).toBe('0');
     expect(await migrateDown(database.db)).toEqual(['Down 0005_platform_grants']);
     expect(await migrateDown(database.db)).toEqual(['Down 0004_media_scope']);
     expect(await migrateDown(database.db)).toEqual(['Down 0003_published_slug']);
@@ -103,6 +109,7 @@ describe('migrations', () => {
       'Up 0003_published_slug',
       'Up 0004_media_scope',
       'Up 0005_platform_grants',
+      'Up 0006_dish_publication',
     ]);
     expect(await migrateToLatest(database.db)).toEqual([]);
   });
@@ -161,13 +168,12 @@ describe('PostgreSQL repositories', () => {
     const { organization, brand } = await createOrganization('dish');
     const created = await repos.gastronomy.dishes.create(dish(organization.id, brand.id, 'pasta'));
     expect(await repos.gastronomy.dishes.findById(organization.id, created.id)).toEqual(created);
-    const updated = await repos.gastronomy.dishes.update({
-      ...created,
-      basePrice: null,
-      status: 'published',
-    });
+    const updated = await repos.gastronomy.dishes.update(
+      { ...created, basePrice: null, revision: 2 },
+      created.revision,
+    );
     expect(updated.basePrice).toBeNull();
-    await repos.gastronomy.dishes.delete(organization.id, created.id);
+    await repos.gastronomy.dishes.delete(organization.id, created.id, updated.revision);
     expect(await repos.gastronomy.dishes.findById(organization.id, created.id)).toBeNull();
   });
 

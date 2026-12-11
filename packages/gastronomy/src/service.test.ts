@@ -161,16 +161,22 @@ describe('gastronomy service – vertical slice', () => {
     );
   });
 
-  it('applies the publication workflow on update', async () => {
+  it('maps the deprecated status field to the publication workflow (ADR 0015)', async () => {
     const { service, actor, tenant } = ctx;
     const organization = await service.organizations.create(actor('alice'), { name: 'Org' });
     const alice = await tenant('alice', organization.id);
     const dish = await service.dishes.create(alice, { name: 'Soup' });
     const published = await service.dishes.update(alice, dish.id, { status: 'published' });
     expect(published.publishedAt).toBeInstanceOf(Date);
+    expect(published.publishedVersion).toBe(1);
+    // `archived` is the deprecated name of `unpublished`.
     const archived = await service.dishes.update(alice, dish.id, { status: 'archived' });
+    expect(archived.status).toBe('unpublished');
+    const republished = await service.dishes.update(alice, archived.id, { status: 'published' });
+    expect(republished).toMatchObject({ status: 'published', publishedVersion: 2 });
+    const draft = await service.dishes.create(alice, { name: 'Salad' });
     await expect(
-      service.dishes.update(alice, archived.id, { status: 'published' }),
+      service.dishes.update(alice, draft.id, { status: 'unpublished' }),
     ).rejects.toBeInstanceOf(InvalidStateError);
   });
 

@@ -10,6 +10,7 @@ export type ErrorCode =
   | 'validation_failed'
   | 'not_found'
   | 'conflict'
+  | 'precondition_failed'
   | 'unauthenticated'
   | 'forbidden'
   | 'invalid_state'
@@ -70,6 +71,17 @@ export class NotFoundError extends OrvenError {
 export class ConflictError extends OrvenError {
   constructor(message: string, options: OrvenErrorOptions = {}) {
     super('conflict', message, options);
+  }
+}
+
+/**
+ * A precondition the caller stated did not hold, e.g. an `If-Match` revision
+ * that is no longer current (HTTP 412). An implicit lost-update conflict that
+ * the caller could not have stated is a {@link ConflictError} instead.
+ */
+export class PreconditionFailedError extends OrvenError {
+  constructor(message: string, options: OrvenErrorOptions = {}) {
+    super('precondition_failed', message, options);
   }
 }
 

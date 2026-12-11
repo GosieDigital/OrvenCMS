@@ -1,5 +1,5 @@
 import type { Brand } from './brand.js';
-import type { Dish } from './dish.js';
+import type { Dish, DishVersion } from './dish.js';
 import type { Location } from './location.js';
 import type { Organization } from './organization.js';
 
@@ -11,5 +11,7 @@ export interface GastronomyEvents {
   'location.created': { location: Location; actorUserId: string };
   'dish.created': { dish: Dish; actorUserId: string };
   'dish.updated': { dish: Dish; previous: Dish; actorUserId: string };
+  'dish.published': { dish: Dish; version: DishVersion; actorUserId: string };
+  'dish.unpublished': { dish: Dish; previous: Dish; actorUserId: string };
   'dish.deleted': { dish: Dish; actorUserId: string };
 }

@@ -71,13 +71,13 @@ You can also complete setup over the API (`POST /v1/setup`; see the OpenAPI docu
 
 Go to **Members** in the admin. Add people with a role at a scope:
 
-| Role      | Typical scope               | Can                                                             |
-| --------- | --------------------------- | --------------------------------------------------------------- |
-| `owner`   | organization                | everything, including deleting the organization                 |
-| `admin`   | organization                | everything except deleting the organization                     |
-| `manager` | brand or location           | manage content, dishes, locations and members below their scope |
-| `editor`  | organization/brand/location | create and edit content and dishes, but not publish             |
-| `viewer`  | any                         | read only                                                       |
+| Role      | Typical scope               | Can                                                                               |
+| --------- | --------------------------- | --------------------------------------------------------------------------------- |
+| `owner`   | organization                | everything, including deleting the organization                                   |
+| `admin`   | organization                | everything except deleting the organization                                       |
+| `manager` | brand or location           | manage and publish content and dishes, locations and members below their scope    |
+| `editor`  | organization/brand/location | create and edit content and dishes, but not publish (dish edits stay unpublished) |
+| `viewer`  | any                         | read only                                                                         |
 
 Nobody can grant a role with more permissions than they hold themselves.
 

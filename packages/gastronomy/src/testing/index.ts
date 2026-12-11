@@ -3,9 +3,12 @@
  * the same contract as the PostgreSQL adapter (tenant scoping, access filters,
  * cursor pagination, slug uniqueness) and are intended for fast unit tests.
  */
-import { ConflictError, NotFoundError } from '@orven/core';
+import { ConflictError } from '@orven/core';
 import type { Page } from '../common.js';
+import type { Dish, DishVersion, PublishedDish } from '../dish.js';
 import type { AccessFilter, GastronomyRepositories, PageRequest } from '../ports.js';
+
+const STALE_DISH = 'The dish was changed by someone else; reload and retry';
 
 interface Identified {
   id: string;
@@ -59,8 +62,25 @@ export function createInMemoryGastronomyRepositories(): InMemoryGastronomyStore 
   >();
   const brands = new Map<string, Parameters<GastronomyRepositories['brands']['create']>[0]>();
   const locations = new Map<string, Parameters<GastronomyRepositories['locations']['create']>[0]>();
-  const dishes = new Map<string, Parameters<GastronomyRepositories['dishes']['create']>[0]>();
+  const dishes = new Map<string, Dish>();
+  const dishVersions = new Map<string, DishVersion[]>();
   const ownerGrants: { organizationId: string; userId: string }[] = [];
+
+  /** Compare-and-set and slug check shared by `update` and `publish`. */
+  const saveDish = (dish: Dish, expectedRevision: number): ConflictError | null => {
+    const existing = dishes.get(dish.id);
+    if (
+      existing?.organizationId !== dish.organizationId ||
+      existing.revision !== expectedRevision
+    ) {
+      return new ConflictError(STALE_DISH);
+    }
+    return slugConflict(
+      dishes.values(),
+      dish,
+      (record) => record.organizationId === dish.organizationId,
+    );
+  };
 
   const brandVisible = (brandId: string | null, access: AccessFilter): boolean =>
     access.brandIds === undefined || (brandId !== null && access.brandIds.includes(brandId));
@@ -160,7 +180,7 @@ export function createInMemoryGastronomyRepositories(): InMemoryGastronomyStore 
       findByIds: (organizationId, ids) => byIds(locations, organizationId, ids),
     },
     dishes: {
-      create(dish) {
+      create(dish, version) {
         const conflict = slugConflict(
           dishes.values(),
           dish,
@@ -168,6 +188,7 @@ export function createInMemoryGastronomyRepositories(): InMemoryGastronomyStore 
         );
         if (conflict) return Promise.reject(conflict);
         dishes.set(dish.id, structuredClone(dish));
+        if (version) dishVersions.set(dish.id, [structuredClone(version)]);
         return Promise.resolve(structuredClone(dish));
       },
       findById(organizationId, dishId) {
@@ -192,27 +213,69 @@ export function createInMemoryGastronomyRepositories(): InMemoryGastronomyStore 
         );
       },
       findByIds: (organizationId, ids) => byIds(dishes, organizationId, ids),
-      update(dish) {
-        const existing = dishes.get(dish.id);
-        if (existing?.organizationId !== dish.organizationId) {
-          return Promise.reject(new NotFoundError('Dish', dish.id));
-        }
-        const conflict = slugConflict(
-          dishes.values(),
-          dish,
-          (record) => record.organizationId === dish.organizationId,
-        );
+      update(dish, expectedRevision) {
+        const conflict = saveDish(dish, expectedRevision);
         if (conflict) return Promise.reject(conflict);
         dishes.set(dish.id, structuredClone(dish));
         return Promise.resolve(structuredClone(dish));
       },
-      delete(organizationId, dishId) {
+      publish(dish, version, expectedRevision) {
+        const conflict = saveDish(dish, expectedRevision);
+        if (conflict) return Promise.reject(conflict);
+        const history = dishVersions.get(dish.id) ?? [];
+        if (history.some((existing) => existing.version === version.version)) {
+          return Promise.reject(new ConflictError(STALE_DISH));
+        }
+        dishes.set(dish.id, structuredClone(dish));
+        dishVersions.set(dish.id, [...history, structuredClone(version)]);
+        return Promise.resolve(structuredClone(dish));
+      },
+      delete(organizationId, dishId, expectedRevision) {
         const existing = dishes.get(dishId);
-        if (existing?.organizationId !== organizationId) {
-          return Promise.reject(new NotFoundError('Dish', dishId));
+        if (existing?.organizationId !== organizationId || existing.revision !== expectedRevision) {
+          return Promise.reject(new ConflictError(STALE_DISH));
         }
         dishes.delete(dishId);
+        dishVersions.delete(dishId);
         return Promise.resolve();
+      },
+      listVersions(organizationId, dishId) {
+        const dish = dishes.get(dishId);
+        if (dish?.organizationId !== organizationId) return Promise.resolve([]);
+        return Promise.resolve(
+          (dishVersions.get(dishId) ?? [])
+            .map((version) => structuredClone(version))
+            .sort((left, right) => right.version - left.version),
+        );
+      },
+      findVersion(organizationId, dishId, versionNumber) {
+        const dish = dishes.get(dishId);
+        const version =
+          dish?.organizationId === organizationId
+            ? (dishVersions.get(dishId) ?? []).find(
+                (candidate) => candidate.version === versionNumber,
+              )
+            : undefined;
+        return Promise.resolve(version ? structuredClone(version) : null);
+      },
+      findPublishedByIds(organizationId, ids) {
+        const published: PublishedDish[] = [];
+        for (const id of ids) {
+          const dish = dishes.get(id);
+          if (dish?.organizationId !== organizationId || dish.status !== 'published') continue;
+          const version = (dishVersions.get(id) ?? []).find(
+            (candidate) => candidate.version === dish.publishedVersion,
+          );
+          if (!version) continue;
+          published.push({
+            id,
+            organizationId,
+            version: version.version,
+            snapshot: structuredClone(version.snapshot),
+            publishedAt: version.publishedAt,
+          });
+        }
+        return Promise.resolve(published);
       },
     },
   };

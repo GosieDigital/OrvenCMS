@@ -252,6 +252,108 @@ describe('vertical slice over HTTP', () => {
   });
 });
 
+describe('dish publication over HTTP (ADR 0015, GAS-02, DB-03)', () => {
+  async function withEditor() {
+    const harness = setup({ platformOperators: ['alice'] });
+    const { request, identity } = harness;
+    const organization = (await (
+      await request('POST', '/v1/organizations', 'alice', { name: 'Group' })
+    ).json()) as OrganizationDto;
+    const base = `/v1/organizations/${organization.id}`;
+    const member = async (subject: string, role: string) => {
+      await request('GET', '/v1/organizations', subject);
+      const user = [...identity.state.users.values()].find((u) => u.subject === subject);
+      const added = await request('POST', `${base}/members`, 'alice', { userId: user?.id, role });
+      expect(added.status).toBe(201);
+    };
+    await member('erin', 'editor');
+    await member('mia', 'manager');
+    return { ...harness, base };
+  }
+
+  it('an editor cannot publish or change what guests see; a manager can', async () => {
+    const { request, base } = await withEditor();
+    // Reproduction: an editor creates a published dish or publishes via PATCH.
+    expect(
+      (await request('POST', `${base}/dishes`, 'erin', { name: 'Soup', status: 'published' }))
+        .status,
+    ).toBe(403);
+    const created = await request('POST', `${base}/dishes`, 'erin', {
+      name: 'Soup',
+      allergens: ['celery'],
+    });
+    expect(created.status).toBe(201);
+    expect(created.headers.get('etag')).toBe('"1"');
+    const dish = (await created.json()) as DishDto;
+    expect(dish).toMatchObject({ status: 'draft', revision: 1, hasUnpublishedChanges: false });
+    expect(
+      (await request('PATCH', `${base}/dishes/${dish.id}`, 'erin', { status: 'published' })).status,
+    ).toBe(403);
+    expect((await request('POST', `${base}/dishes/${dish.id}/publish`, 'erin')).status).toBe(403);
+
+    const published = await request('POST', `${base}/dishes/${dish.id}/publish`, 'mia');
+    expect(published.status).toBe(200);
+    expect(await published.json()).toMatchObject({ status: 'published', publishedVersion: 1 });
+
+    // The editor's change stays in the working copy.
+    const edited = (await (
+      await request('PATCH', `${base}/dishes/${dish.id}`, 'erin', { allergens: ['celery', 'milk'] })
+    ).json()) as DishDto;
+    expect(edited).toMatchObject({ status: 'published', hasUnpublishedChanges: true });
+    for (const path of ['unpublish', 'versions/1/restore']) {
+      expect((await request('POST', `${base}/dishes/${dish.id}/${path}`, 'erin')).status).toBe(403);
+    }
+    expect((await request('DELETE', `${base}/dishes/${dish.id}`, 'erin')).status).toBe(403);
+
+    const versions = (await (
+      await request('GET', `${base}/dishes/${dish.id}/versions`, 'erin')
+    ).json()) as { data: { version: number; snapshot: { allergens: string[] } }[] };
+    expect(versions.data).toHaveLength(1);
+    expect(versions.data[0]).toMatchObject({ version: 1, snapshot: { allergens: ['celery'] } });
+  });
+
+  it('rejects stale or weak If-Match revisions with 412 and malformed ones with 400', async () => {
+    const { request, base } = await withEditor();
+    const dish = (await (
+      await request('POST', `${base}/dishes`, 'erin', { name: 'Stew' })
+    ).json()) as DishDto;
+    const path = `${base}/dishes/${dish.id}`;
+    const first = await request('PATCH', path, 'erin', { name: 'A' }, { 'if-match': '"1"' });
+    expect(first.status).toBe(200);
+    expect(first.headers.get('etag')).toBe('"2"');
+    const stale = await request('PATCH', path, 'erin', { name: 'B' }, { 'if-match': '"1"' });
+    expect(stale.status).toBe(412);
+    const problem = (await stale.json()) as Problem;
+    expect(problem.code).toBe('precondition_failed');
+    expect(problem.detail).toMatch(/changed by someone else/);
+    // A weak validator never matches under If-Match, even with the current revision.
+    expect(
+      (await request('POST', `${path}/publish`, 'mia', undefined, { 'if-match': 'W/"2"' })).status,
+    ).toBe(412);
+    expect((await request('DELETE', path, 'erin', undefined, { 'if-match': '1' })).status).toBe(
+      412,
+    );
+    expect((await request('PATCH', path, 'erin', { name: 'C' }, { 'if-match': '*' })).status).toBe(
+      400,
+    );
+    expect((await request('DELETE', path, 'erin', undefined, { 'if-match': '"2"' })).status).toBe(
+      204,
+    );
+  });
+
+  it('documents the new operations in OpenAPI', async () => {
+    const { app } = setup();
+    const document = (await (await app.request('/openapi.json')).json()) as {
+      paths: Record<string, Record<string, unknown>>;
+    };
+    for (const path of ['publish', 'unpublish', 'versions', 'versions/{version}/restore']) {
+      expect(document.paths).toHaveProperty([
+        `/v1/organizations/{organizationId}/dishes/{dishId}/${path}`,
+      ]);
+    }
+  });
+});
+
 describe('platform grants (ADR 0014, SEC-01)', () => {
   it('lets only explicitly granted users create organizations', async () => {
     const { request } = setup({ platformOperators: ['alice'] });
