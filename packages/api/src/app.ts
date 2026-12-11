@@ -19,6 +19,7 @@ import {
 } from '@orven/core';
 import type { GastronomyService } from '@orven/gastronomy';
 import type { Logger } from '@orven/logger';
+import { createAuthorizationSubject } from '@orven/permissions';
 import type {
   AuthContext,
   PlatformGrantRepository,
@@ -278,11 +279,15 @@ export function createApi(deps: ApiDependencies): OpenAPIHono<ApiEnv> {
         issuer: identity.issuer,
       };
       c.set('auth', auth);
-      c.set('actor', {
-        userId: user.id,
-        assignments: await deps.roleAssignments.listForUser(user.id),
-        platformPermissions: await deps.platformGrants.listForUser(user.id),
-      });
+      c.set(
+        'actor',
+        // Deep-frozen copy of server-side data only (SEC-06).
+        createAuthorizationSubject({
+          userId: user.id,
+          assignments: await deps.roleAssignments.listForUser(user.id),
+          platformPermissions: await deps.platformGrants.listForUser(user.id),
+        }),
+      );
       c.set('logger', c.get('logger').child({ userId: user.id }));
       return next();
     }
@@ -297,11 +302,15 @@ export function createApi(deps: ApiDependencies): OpenAPIHono<ApiEnv> {
     }
     c.set('session', session);
     c.set('auth', { method: 'session', sessionId: session.session.id });
-    c.set('actor', {
-      userId: session.user.id,
-      assignments: await deps.roleAssignments.listForUser(session.user.id),
-      platformPermissions: await deps.platformGrants.listForUser(session.user.id),
-    });
+    c.set(
+      'actor',
+      // Deep-frozen copy of server-side data only (SEC-06).
+      createAuthorizationSubject({
+        userId: session.user.id,
+        assignments: await deps.roleAssignments.listForUser(session.user.id),
+        platformPermissions: await deps.platformGrants.listForUser(session.user.id),
+      }),
+    );
     c.set('logger', c.get('logger').child({ userId: session.user.id }));
     return next();
   });

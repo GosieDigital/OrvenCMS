@@ -28,6 +28,12 @@ We do not add RLS policies or RLS migrations. Instead, isolation rests on these 
 1. **One trusted tenant context.** `createTenantContext` (in `@orven/permissions`) is the only way
    to obtain a `TenantContext`. It is created from the caller's server-side role assignments,
    never from client input. Each context is frozen and registered in a module-private `WeakSet`.
+   Since SEC-06 the authorization data inside it is frozen too: the API builds the request's actor
+   with `createAuthorizationSubject` (a deep, frozen copy of the role assignments and platform
+   grants loaded from the database), and `createTenantContext` makes its own deep, frozen copy of
+   the subject and the active scope. Later changes to the source objects do not reach a context,
+   and changing the context throws. Unknown roles, platform permissions and malformed scopes are
+   rejected. This guards against bugs; it is not a sandbox for trusted in-process code (ADR 0008).
    `assertTenantContext` rejects look-alike objects, so a hand-built `{ organizationId }` cannot
    pass as one.
    - Non-members get `NotFoundError` (404). The existence of other tenants is not disclosed.
