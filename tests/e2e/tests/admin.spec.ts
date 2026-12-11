@@ -323,6 +323,35 @@ test('Scenario D: a brand manager works in the admin within the brand only (ADM-
   await expect(page.getByRole('row', { name: new RegExp(ADMIN.email) })).toHaveCount(0);
   await expect(page.getByRole('alert')).toHaveCount(0);
 
+  // Hospitality pages offer only what the role may do there (ADM-04); the server checks again.
+  for (const area of ['Organizations', 'Locations', 'Dishes']) {
+    await expect(navigation.getByRole('link', { name: area, exact: true })).toBeVisible();
+  }
+  await navigation.getByRole('link', { name: 'Locations', exact: true }).click();
+  // Its own brand can be edited (brand:update at the brand); the other brand is not listed
+  // at all (no brand:read there). Creating and archiving brands needs an organization-wide grant.
+  await expect(page.getByRole('button', { name: 'Edit brand Trattoria' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /brand Sushi Bar/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add brand' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Edit brand Trattoria' }).click();
+  await expect(page.getByRole('button', { name: 'Save brand' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Archive brand' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  // New locations only under the manager's brand.
+  await expect(page.getByLabel('Brand', { exact: true }).locator('option')).toHaveText([
+    'Trattoria',
+  ]);
+  // Organization settings need organization:update.
+  await navigation.getByRole('link', { name: 'Organizations', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Organizations', level: 1 })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save organization' })).toHaveCount(0);
+  // New dishes only in the manager's brand, never organization-wide.
+  await navigation.getByRole('link', { name: 'Dishes', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Dishes', level: 1 })).toBeVisible();
+  await expect(page.getByLabel('Brand', { exact: true }).locator('option')).toHaveText([
+    'Trattoria',
+  ]);
+
   // The server describes access per scope, naming only the manager's own brand.
   const access = await json<{
     permissions: string[];
@@ -422,4 +451,74 @@ test('Scenario E: edit opening hours, archive and restore (GAS-01)', async ({ pa
   expect(consoleErrors).toEqual([
     'Failed to load resource: the server responded with a status of 409 (Conflict)',
   ]);
+});
+
+const EDITOR = {
+  email: 'giulia@trattoria.example',
+  password: 'organization editor passphrase 7',
+};
+
+test('Scenario F: an editor is offered no publishing or settings actions (ADM-04, ADM-05)', async ({
+  page,
+}) => {
+  await signIn(page);
+  const navigation = page.getByRole('navigation', { name: 'Main navigation' });
+
+  // The administrator publishes a dish and adds an organization-wide editor.
+  await navigation.getByRole('link', { name: 'Dishes', exact: true }).click();
+  await page.getByLabel('Name', { exact: true }).fill('Tiramisu');
+  await page.getByRole('button', { name: 'Create dish' }).click();
+  const dishRow = page.getByRole('row', { name: /Tiramisu/ });
+  await dishRow.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(dishRow.getByRole('button', { name: 'Unpublish' })).toBeVisible();
+  await navigation.getByRole('link', { name: 'Members', exact: true }).click();
+  await page.getByLabel('Email').fill(EDITOR.email);
+  await page.getByLabel('Role', { exact: true }).selectOption('editor');
+  await page.getByLabel('Scope', { exact: true }).selectOption('organization');
+  await page.getByText('New user without an account?').click();
+  await page.getByLabel('Display name').fill('Giulia');
+  await page.getByLabel('Initial password').fill(EDITOR.password);
+  await page.getByRole('button', { name: 'Add member' }).click();
+  await expect(page.getByRole('row', { name: new RegExp(EDITOR.email) })).toBeVisible();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('status')).toContainText('You have been signed out');
+
+  await page.getByLabel('Email').fill(EDITOR.email);
+  await page.getByLabel('Password').fill(EDITOR.password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(navigation.getByRole('link', { name: 'Dishes', exact: true })).toBeVisible();
+
+  // Editors may create and edit dishes but not publish: a published dish offers no Unpublish,
+  // no Publish and no Delete (deleting it would take it offline).
+  await navigation.getByRole('link', { name: 'Dishes', exact: true }).click();
+  const row = page.getByRole('row', { name: /Tiramisu/ });
+  await expect(row).toBeVisible();
+  await expect(row.getByRole('button')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Create dish' })).toBeVisible();
+  // No organization settings form without organization:update.
+  await navigation.getByRole('link', { name: 'Organizations', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Organizations', level: 1 })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save organization' })).toHaveCount(0);
+
+  // If the access request fails, the page says so and offers a retry instead of waiting forever.
+  await page.route('**/v1/organizations/*/access', (route) =>
+    route.fulfill({
+      status: 503,
+      contentType: 'application/problem+json',
+      body: JSON.stringify({ title: 'Service Unavailable', status: 503 }),
+    }),
+  );
+  await page.reload();
+  await page
+    .getByRole('navigation', { name: 'Main navigation' })
+    .getByRole('link', {
+      name: 'Content',
+      exact: true,
+    })
+    .click();
+  await expect(page.getByRole('alert')).toContainText('Could not check your access');
+  await page.unroute('**/v1/organizations/*/access');
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Content', level: 1 })).toBeVisible();
 });

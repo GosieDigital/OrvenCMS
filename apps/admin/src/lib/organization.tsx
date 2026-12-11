@@ -14,6 +14,9 @@ interface OrganizationContextValue {
   reload: () => void;
   /** Effective access in the current organization, as computed by the server. */
   access: AccessDto | undefined;
+  /** Why loading `access` failed, if it did (ADM-05); `reloadAccess` retries. */
+  accessError: unknown;
+  reloadAccess: () => void;
   /**
    * Whether the caller holds `permission` somewhere in the current
    * organization (at the organization, a brand or a location). Decides which
@@ -47,7 +50,7 @@ export function OrganizationProvider(props: { children: ReactNode }) {
     () => (currentId ? api.access(currentId) : Promise.resolve(undefined)),
     [api, currentId],
   );
-  const { data: access } = useAsync(loadAccess);
+  const { data: access, error: accessError, reload: reloadAccess } = useAsync(loadAccess);
 
   const value = useMemo<OrganizationContextValue>(() => {
     // Ignore access that belongs to the previously selected organization.
@@ -63,10 +66,22 @@ export function OrganizationProvider(props: { children: ReactNode }) {
       },
       reload,
       access: currentAccess,
+      accessError,
+      reloadAccess,
       can: (permission) => anywhere.has(permission),
       canAt: (permission, resource) => permissionsFor(currentAccess, resource).has(permission),
     };
-  }, [organizations, current, currentId, loading, error, reload, access]);
+  }, [
+    organizations,
+    current,
+    currentId,
+    loading,
+    error,
+    reload,
+    access,
+    accessError,
+    reloadAccess,
+  ]);
 
   return <OrganizationContext value={value}>{props.children}</OrganizationContext>;
 }

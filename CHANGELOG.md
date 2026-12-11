@@ -38,6 +38,13 @@ All notable changes to this project are documented here. The format follows
   use that value (not the one it sent) for its next save or publish, as the admin already does; a
   client that reuses the old value gets 409 and can reload. A version is now numbered with the
   revision the publish created, so version numbers are no longer equal to a draft revision.
+- **ADM-04, ADM-05, ADM-06, admin permissions**: the Dishes, Locations and Organizations pages
+  only offer actions the signed-in user may perform at that record's brand or location: publish,
+  unpublish and delete for dishes, edit and archive for brands and locations, the organization
+  settings form, and the create forms and navigation items. Users without a permission see a
+  read-only view instead of a button that the server answers with 403. The server's checks are
+  unchanged. A failed access request now shows an error with Retry instead of loading forever, and
+  the media upload hint no longer lists SVG, which the server refuses.
 
 ### Security and reliability (production hardening Phase 2)
 

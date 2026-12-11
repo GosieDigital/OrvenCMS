@@ -14,7 +14,17 @@ import {
 } from '../components/ui';
 import { describeError, useApi } from '../lib/api';
 import { formatAddress } from '../lib/format';
+import {
+  brandActions,
+  canCreateBrand,
+  locationActions,
+  locationCreateBrands,
+  type RecordActions,
+} from '../lib/hospitality-permissions';
+import { useOrganizations } from '../lib/organization';
 import { useAsync } from '../lib/use-async';
+
+const READ_ONLY_NOTE = 'You can view this record but your role cannot change it.';
 
 function CreateBrandForm(props: { organizationId: string; onCreated: () => void }) {
   const api = useApi();
@@ -148,6 +158,8 @@ function CreateLocationForm(props: {
 function BrandDialog(props: {
   organizationId: string;
   brand: BrandDto;
+  /** What the caller may do with this brand (ADM-04); the server checks again. */
+  allowed: RecordActions;
   onClose: () => void;
   onChanged: () => void;
 }) {
@@ -189,9 +201,11 @@ function BrandDialog(props: {
       onClose={props.onClose}
       title={`Brand: ${brand.name}`}
       description={
-        archived
-          ? 'Archived brands are read-only and take no new locations, dishes, pages or media.'
-          : 'Archiving keeps everything and can be undone. Archive its locations first.'
+        !props.allowed.update && !props.allowed.archive
+          ? READ_ONLY_NOTE
+          : archived
+            ? 'Archived brands are read-only and take no new locations, dishes, pages or media.'
+            : 'Archiving keeps everything and can be undone. Archive its locations first.'
       }
     >
       {error !== null && <Alert tone="error">{describeError(error)}</Alert>}
@@ -200,7 +214,7 @@ function BrandDialog(props: {
           <input
             className="input"
             required
-            disabled={archived || busy}
+            disabled={archived || busy || !props.allowed.update}
             value={name}
             onChange={(event) => setName(event.target.value)}
           />
@@ -208,18 +222,18 @@ function BrandDialog(props: {
         <Field label="Description">
           <textarea
             className="input"
-            disabled={archived || busy}
+            disabled={archived || busy || !props.allowed.update}
             value={description}
             onChange={(event) => setDescription(event.target.value)}
           />
         </Field>
         <div className="form__actions">
-          {!archived && (
+          {!archived && props.allowed.update && (
             <Button type="submit" disabled={busy || name.trim() === ''}>
               Save brand
             </Button>
           )}
-          {archived ? (
+          {!props.allowed.archive ? null : archived ? (
             <Button
               variant="secondary"
               disabled={busy}
@@ -250,6 +264,8 @@ function BrandDialog(props: {
 function LocationDialog(props: {
   organizationId: string;
   location: LocationDto;
+  /** What the caller may do with this location (ADM-04); the server checks again. */
+  allowed: RecordActions;
   onClose: () => void;
   onChanged: () => void;
 }) {
@@ -306,16 +322,18 @@ function LocationDialog(props: {
       ),
     );
   };
-  const disabled = archived || busy;
+  const disabled = archived || busy || !props.allowed.update;
   return (
     <Dialog
       open
       onClose={props.onClose}
       title={`Location: ${location.name}`}
       description={
-        archived
-          ? 'Archived locations are read-only and take no new pages or media.'
-          : 'Changes are shown to guests as soon as you save.'
+        !props.allowed.update && !props.allowed.archive
+          ? READ_ONLY_NOTE
+          : archived
+            ? 'Archived locations are read-only and take no new pages or media.'
+            : 'Changes are shown to guests as soon as you save.'
       }
     >
       {error !== null && <Alert tone="error">{describeError(error)}</Alert>}
@@ -381,12 +399,12 @@ function LocationDialog(props: {
         </div>
         <OpeningHoursEditor value={openingHours} onChange={setOpeningHours} disabled={disabled} />
         <div className="form__actions">
-          {!archived && (
+          {!archived && props.allowed.update && (
             <Button type="submit" disabled={busy}>
               Save location
             </Button>
           )}
-          {archived ? (
+          {!props.allowed.archive ? null : archived ? (
             <Button
               variant="secondary"
               disabled={busy}
@@ -415,6 +433,7 @@ function LocationDialog(props: {
 
 function LocationsView(props: { organization: OrganizationDto }) {
   const api = useApi();
+  const { canAt } = useOrganizations();
   const id = props.organization.id;
   const [showArchived, setShowArchived] = useState(false);
   const [editing, setEditing] = useState<
@@ -440,6 +459,10 @@ function LocationsView(props: { organization: OrganizationDto }) {
     (data?.locations ?? []).filter((location) => location.archivedAt !== null).length;
   const brandName = (brandId: string) =>
     allBrands.find((brand) => brand.id === brandId)?.name ?? '—';
+  const mayCreateBrand = canCreateBrand(canAt);
+  const locationBrands = locationCreateBrands(canAt, activeBrands);
+  const editLabel = (allowed: RecordActions) =>
+    allowed.update || allowed.archive ? 'Edit' : 'View';
 
   return (
     <div className="grid grid--two">
@@ -470,28 +493,31 @@ function LocationsView(props: { organization: OrganizationDto }) {
                 </tr>
               </thead>
               <tbody>
-                {locations.map((location) => (
-                  <tr key={location.id}>
-                    <td>
-                      <strong>{location.name}</strong>{' '}
-                      {location.archivedAt !== null && <Badge>Archived</Badge>}
-                      <div className="mono muted">{location.slug}</div>
-                    </td>
-                    <td>{brandName(location.brandId)}</td>
-                    <td className="muted">{formatAddress(location.address)}</td>
-                    <td className="muted">{location.timeZone}</td>
-                    <td>
-                      <Button
-                        variant="secondary"
-                        size="small"
-                        aria-label={`Edit location ${location.name}`}
-                        onClick={() => setEditing({ kind: 'location', location })}
-                      >
-                        Edit
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
+                {locations.map((location) => {
+                  const label = editLabel(locationActions(canAt, location));
+                  return (
+                    <tr key={location.id}>
+                      <td>
+                        <strong>{location.name}</strong>{' '}
+                        {location.archivedAt !== null && <Badge>Archived</Badge>}
+                        <div className="mono muted">{location.slug}</div>
+                      </td>
+                      <td>{brandName(location.brandId)}</td>
+                      <td className="muted">{formatAddress(location.address)}</td>
+                      <td className="muted">{location.timeZone}</td>
+                      <td>
+                        <Button
+                          variant="secondary"
+                          size="small"
+                          aria-label={`${label} location ${location.name}`}
+                          onClick={() => setEditing({ kind: 'location', location })}
+                        >
+                          {label}
+                        </Button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           )}
@@ -503,7 +529,7 @@ function LocationsView(props: { organization: OrganizationDto }) {
                 <Button
                   variant="ghost"
                   size="small"
-                  aria-label={`Edit brand ${brand.name}`}
+                  aria-label={`${editLabel(brandActions(canAt, brand))} brand ${brand.name}`}
                   onClick={() => setEditing({ kind: 'brand', brand })}
                 >
                   {brand.name}
@@ -512,16 +538,19 @@ function LocationsView(props: { organization: OrganizationDto }) {
               </li>
             ))}
           </ul>
-          <CreateBrandForm organizationId={id} onCreated={reload} />
+          {mayCreateBrand && <CreateBrandForm organizationId={id} onCreated={reload} />}
         </Card>
       </div>
-      <Card title="New location">
-        <CreateLocationForm organizationId={id} brands={activeBrands} onCreated={reload} />
-      </Card>
+      {(locationBrands.length > 0 || (activeBrands.length === 0 && mayCreateBrand)) && (
+        <Card title="New location">
+          <CreateLocationForm organizationId={id} brands={locationBrands} onCreated={reload} />
+        </Card>
+      )}
       {editing?.kind === 'brand' && (
         <BrandDialog
           organizationId={id}
           brand={editing.brand}
+          allowed={brandActions(canAt, editing.brand)}
           onClose={() => setEditing(null)}
           onChanged={reload}
         />
@@ -530,6 +559,7 @@ function LocationsView(props: { organization: OrganizationDto }) {
         <LocationDialog
           organizationId={id}
           location={editing.location}
+          allowed={locationActions(canAt, editing.location)}
           onClose={() => setEditing(null)}
           onChanged={reload}
         />

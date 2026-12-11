@@ -3,6 +3,7 @@ import { useState, type SubmitEvent } from 'react';
 import { Alert, Button, Card, EmptyState, Field, PageHeader } from '../components/ui';
 import { describeError, useApi } from '../lib/api';
 import { formatDate } from '../lib/format';
+import { canUpdateOrganization } from '../lib/hospitality-permissions';
 import { useOrganizations } from '../lib/organization';
 
 function CreateOrganizationForm(props: { onCreated: (id: string) => void }) {
@@ -132,7 +133,8 @@ function EditOrganizationForm(props: { organization: OrganizationDto; onSaved: (
 }
 
 export function OrganizationsPage() {
-  const { organizations, current, select, reload, error } = useOrganizations();
+  const { organizations, current, select, reload, error, canAt } = useOrganizations();
+  const mayUpdate = canUpdateOrganization(canAt);
 
   return (
     <>
@@ -181,12 +183,15 @@ export function OrganizationsPage() {
             </table>
           )}
         </Card>
-        {current && (
+        {current && mayUpdate && (
           <Card title="Current organization">
             <EditOrganizationForm key={current.id} organization={current} onSaved={reload} />
           </Card>
         )}
         <Card title="New organization">
+          {/* Needs the platform grant platform:create-organization (ADR 0014), which the
+              organization access does not report; the server answers 403 without it. */}
+          <p className="muted">Creating organizations needs a platform grant from your operator.</p>
           <CreateOrganizationForm
             onCreated={(id) => {
               select(id);
