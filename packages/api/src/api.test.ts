@@ -312,7 +312,7 @@ describe('dish publication over HTTP (ADR 0015, GAS-02, DB-03)', () => {
     expect(versions.data[0]).toMatchObject({ version: 1, snapshot: { allergens: ['celery'] } });
   });
 
-  it('rejects stale If-Match revisions with 409 and malformed ones with 400', async () => {
+  it('rejects stale or weak If-Match revisions with 412 and malformed ones with 400', async () => {
     const { request, base } = await withEditor();
     const dish = (await (
       await request('POST', `${base}/dishes`, 'erin', { name: 'Stew' })
@@ -322,13 +322,16 @@ describe('dish publication over HTTP (ADR 0015, GAS-02, DB-03)', () => {
     expect(first.status).toBe(200);
     expect(first.headers.get('etag')).toBe('"2"');
     const stale = await request('PATCH', path, 'erin', { name: 'B' }, { 'if-match': '"1"' });
-    expect(stale.status).toBe(409);
-    expect(((await stale.json()) as Problem).detail).toMatch(/changed by someone else/);
+    expect(stale.status).toBe(412);
+    const problem = (await stale.json()) as Problem;
+    expect(problem.code).toBe('precondition_failed');
+    expect(problem.detail).toMatch(/changed by someone else/);
+    // A weak validator never matches under If-Match, even with the current revision.
     expect(
-      (await request('POST', `${path}/publish`, 'mia', undefined, { 'if-match': 'W/"1"' })).status,
-    ).toBe(409);
+      (await request('POST', `${path}/publish`, 'mia', undefined, { 'if-match': 'W/"2"' })).status,
+    ).toBe(412);
     expect((await request('DELETE', path, 'erin', undefined, { 'if-match': '1' })).status).toBe(
-      409,
+      412,
     );
     expect((await request('PATCH', path, 'erin', { name: 'C' }, { 'if-match': '*' })).status).toBe(
       400,

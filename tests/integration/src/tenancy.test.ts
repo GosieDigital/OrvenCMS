@@ -1003,12 +1003,12 @@ describe('scoped roles inside one organization', () => {
     expect(await statusOf(editor, 'POST', `${dishPath}/unpublish`)).toBe(403);
     expect(await statusOf(editor, 'DELETE', dishPath)).toBe(403);
 
-    // A stale revision is rejected; the current one publishes the change.
+    // A stale revision fails the precondition (412); the current one publishes the change.
     expect(
       await statusOf(manager, 'POST', `${dishPath}/publish`, undefined, {
         'if-match': `"${String(dish.revision)}"`,
       }),
-    ).toBe(409);
+    ).toBe(412);
     await json(
       request(server, 'POST', `${dishPath}/publish`, {
         session: manager,

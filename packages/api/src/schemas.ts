@@ -52,7 +52,8 @@ export const DishVersionParams = DishParams.extend({
 
 /**
  * Optimistic concurrency for dish writes (ADR 0015, DB-03): send the dish's
- * `revision` (also returned as the `ETag`) in `If-Match`; a stale value is 409.
+ * `revision` (also returned as the `ETag`) in `If-Match`. A stale or weak value
+ * is 412 Precondition Failed; a write that loses a race after the check is 409.
  */
 export const DishWriteHeaders = z.object({
   'if-match': z

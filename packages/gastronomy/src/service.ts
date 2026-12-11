@@ -1,5 +1,5 @@
 import {
-  ConflictError,
+  PreconditionFailedError,
   InvalidStateError,
   NotFoundError,
   ValidationError,
@@ -101,7 +101,9 @@ const STALE_DISH = 'The dish was changed by someone else; reload and retry';
 
 function checkRevision(dish: Dish, expectedRevision: number | undefined): void {
   if (expectedRevision !== undefined && expectedRevision !== dish.revision) {
-    throw new ConflictError(STALE_DISH, { details: { currentRevision: dish.revision } });
+    throw new PreconditionFailedError(STALE_DISH, {
+      details: { currentRevision: dish.revision },
+    });
   }
 }
 

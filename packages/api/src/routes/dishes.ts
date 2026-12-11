@@ -5,9 +5,10 @@ import {
   type Dish as DishRecord,
   type GastronomyService,
 } from '@orven/gastronomy';
+import { PreconditionFailedError } from '@orven/core';
 import type { Context } from 'hono';
 import type { ApiEnv } from '../env.js';
-import { conflictResponse, errorResponses } from '../problem.js';
+import { conflictResponse, errorResponses, preconditionFailedResponse } from '../problem.js';
 import {
   CreateDish,
   Dish,
@@ -24,10 +25,18 @@ import { jsonBody, jsonResponse, security, tenantOf } from './helpers.js';
 
 const tags = ['Dishes'];
 
-/** `If-Match: "3"` (or `W/"3"`, or `3`) → 3. The schema has validated the format. */
+/**
+ * `If-Match: "3"` (or `3`) → 3. The schema has validated the format. A weak
+ * validator (`W/"3"`) never matches under `If-Match` (RFC 9110 §13.1.1, strong
+ * comparison), so it fails the precondition: 412.
+ */
 function expectedRevision(headers: { 'if-match'?: string | undefined }): number | undefined {
   const value = headers['if-match'];
-  return value === undefined ? undefined : Number(value.replace(/^W\//, '').replaceAll('"', ''));
+  if (value === undefined) return undefined;
+  if (value.startsWith('W/')) {
+    throw new PreconditionFailedError('If-Match needs the strong ETag of the dish, e.g. "3"');
+  }
+  return Number(value.replaceAll('"', ''));
 }
 
 /** Sets the dish revision as a strong ETag (for `If-Match`) and returns the DTO. */
@@ -92,6 +101,7 @@ const updateDish = createRoute({
     200: { ...jsonResponse(Dish, 'The updated dish'), headers: etag },
     ...errorResponses,
     ...conflictResponse,
+    ...preconditionFailedResponse,
   },
 });
 
@@ -105,7 +115,12 @@ const deleteDish = createRoute({
     'Deletes the dish and its published snapshots. A dish that has been published also ' +
     'requires `dish:publish`.',
   request: { params: DishParams, headers: DishWriteHeaders },
-  responses: { 204: { description: 'Deleted' }, ...errorResponses, ...conflictResponse },
+  responses: {
+    204: { description: 'Deleted' },
+    ...errorResponses,
+    ...conflictResponse,
+    ...preconditionFailedResponse,
+  },
 });
 
 const publishDish = createRoute({
@@ -122,6 +137,7 @@ const publishDish = createRoute({
     200: { ...jsonResponse(Dish, 'The published dish'), headers: etag },
     ...errorResponses,
     ...conflictResponse,
+    ...preconditionFailedResponse,
   },
 });
 
@@ -137,6 +153,7 @@ const unpublishDish = createRoute({
     200: { ...jsonResponse(Dish, 'The unpublished dish'), headers: etag },
     ...errorResponses,
     ...conflictResponse,
+    ...preconditionFailedResponse,
   },
 });
 
@@ -167,6 +184,7 @@ const restoreDishVersion = createRoute({
     200: { ...jsonResponse(Dish, 'The dish with the restored working copy'), headers: etag },
     ...errorResponses,
     ...conflictResponse,
+    ...preconditionFailedResponse,
   },
 });
 

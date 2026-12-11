@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   ConflictError,
+  PreconditionFailedError,
   ForbiddenError,
   InvalidStateError,
   NotFoundError,
@@ -357,7 +358,7 @@ describe('DB-03: dish writes are compare-and-set on revision', () => {
     ctx = await setup();
   });
 
-  it('rejects a stale expected revision with a conflict', async () => {
+  it('rejects a stale expected revision as a failed precondition', async () => {
     const { service, editor, manager } = ctx;
     const dish = await service.dishes.create(manager, { name: 'Soup' });
     expect(dish.revision).toBe(1);
@@ -370,13 +371,13 @@ describe('DB-03: dish writes are compare-and-set on revision', () => {
     expect(first.revision).toBe(2);
     await expect(
       service.dishes.update(editor, dish.id, { name: 'B' }, { expectedRevision: 1 }),
-    ).rejects.toBeInstanceOf(ConflictError);
+    ).rejects.toBeInstanceOf(PreconditionFailedError);
     await expect(
       service.dishes.publish(manager, dish.id, { expectedRevision: 1 }),
-    ).rejects.toBeInstanceOf(ConflictError);
+    ).rejects.toBeInstanceOf(PreconditionFailedError);
     await expect(
       service.dishes.delete(manager, dish.id, { expectedRevision: 1 }),
-    ).rejects.toBeInstanceOf(ConflictError);
+    ).rejects.toBeInstanceOf(PreconditionFailedError);
     expect((await service.dishes.get(manager, dish.id)).name).toBe('A');
   });
 
