@@ -253,8 +253,17 @@ describe('dynamic pages', () => {
     await forged.body?.cancel();
 
     // Publish and deliver.
+    // Publishing advances the revision (DB-01): the reordered draft was revision 2.
     const published = await action(created.id, 'publish');
-    expect(published).toMatchObject({ status: 'published', publishedRevision: 2 });
+    expect(published).toMatchObject({ status: 'published', revision: 3, publishedRevision: 3 });
+    // A save still based on the pre-publish revision is a conflict and does not
+    // overwrite the publication.
+    const stalePublish = await request(server, 'PATCH', `${base}/content/entries/${created.id}`, {
+      session: admin,
+      body: { revision: 2, title: 'Stale after publish' },
+    });
+    expect(stalePublish.status).toBe(409);
+    await stalePublish.body?.cancel();
     const delivered = await deliver('berlin');
     expect(delivered.status).toBe(200);
     expect(delivered.headers.get('cache-control')).toContain('public');
@@ -279,13 +288,16 @@ describe('dynamic pages', () => {
       request(server, 'GET', `${base}/content/entries/${created.id}/versions`, { session: admin }),
       200,
     );
-    expect(versions.data.map((version) => version.revision)).toEqual([2]);
+    expect(versions.data.map((version) => version.revision)).toEqual([published.revision]);
   });
 
   it('keeps delivering the published snapshot until the next publish, restores and unpublishes', async () => {
     const entry = await createPage('history', [hero('Version one'), hours()]);
     const v1 = await action(entry.id, 'publish');
-    expect(v1.publishedRevision).toBe(1);
+    expect(v1).toMatchObject({
+      revision: entry.revision + 1,
+      publishedRevision: entry.revision + 1,
+    });
 
     // Edit after publishing: the draft changes, delivery does not.
     const edited = await save(v1, {
@@ -299,7 +311,11 @@ describe('dynamic pages', () => {
     expect(JSON.stringify(stillOld)).not.toContain('Version two');
 
     const v2 = await action(entry.id, 'publish');
-    expect(v2).toMatchObject({ publishedRevision: 2, hasUnpublishedChanges: false });
+    expect(v2).toMatchObject({
+      revision: edited.revision + 1,
+      publishedRevision: edited.revision + 1,
+      hasUnpublishedChanges: false,
+    });
     const fresh = (await (await deliver('history')).json()) as Resolved;
     expect(fresh.entry.title).toBe('History (edited)');
     expect(fresh.data.layout.map((block) => block.id)).toEqual(['hero-1', 'intro-1', 'hours-1']);
@@ -309,15 +325,15 @@ describe('dynamic pages', () => {
       200,
     );
     expect(versions.data.map((version) => [version.revision, version.title])).toEqual([
-      [2, 'History (edited)'],
-      [1, 'Page history'],
+      [v2.publishedRevision, 'History (edited)'],
+      [v1.publishedRevision, 'Page history'],
     ]);
 
-    // Restore version 1 into the draft; delivery keeps version 2 until published.
-    const restored = await action(entry.id, 'versions/1/restore');
+    // Restore the first version into the draft; delivery keeps the second until published.
+    const restored = await action(entry.id, `versions/${String(v1.publishedRevision)}/restore`);
     expect(restored).toMatchObject({
       title: 'Page history',
-      revision: 3,
+      revision: v2.revision + 1,
       hasUnpublishedChanges: true,
     });
     expect(restored.data.layout.map((block) => block.id)).toEqual(['hero-1', 'hours-1']);
@@ -334,7 +350,7 @@ describe('dynamic pages', () => {
     await missingVersion.body?.cancel();
 
     const v3 = await action(entry.id, 'publish');
-    expect(v3.publishedRevision).toBe(3);
+    expect(v3.publishedRevision).toBe(restored.revision + 1);
     const restoredDelivery = (await (await deliver('history')).json()) as Resolved;
     expect(restoredDelivery.entry.title).toBe('Page history');
     expect(JSON.stringify(restoredDelivery)).toContain('Version one');
