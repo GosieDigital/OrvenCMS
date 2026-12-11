@@ -79,6 +79,7 @@ test shows that the original behaviour is no longer possible; each record has th
 | GAS-02 | Fixed (PR #4, ADR 0015 implemented)                            | PR #4     |
 | DB-03  | Fixed for dishes (with GAS-02)                                 | PR #4     |
 | ADM-01 | Fixed (PR #5)                                                  | PR #5     |
+| GAS-01 | Fixed (PR #6, ADR 0017; archive instead of delete)             | PR #6     |
 
 Owner decisions D1, D2 and D6 are recorded as ADR 0014, 0015 and 0016. All other findings are
 unchanged.
@@ -726,6 +727,29 @@ WHERE status = 'published'`; FK-side indexes; session expiry index. Measure with
   overclaim, not a coding defect. It is linked to DOC-01, so the roadmap status gets corrected even if
   the feature work slips.
 - **Blocker**: Yes (for a hospitality production release). · **Prior**: —.
+- **Status (2026-12-11)**: **Fixed** in PR #6 (branch `claude/gas-01-hospitality-lifecycle`, ADR
+  0017), pending independent review and CI at the time of writing; the PR merge records the outcome.
+  - _Fix_: update use cases, routes, SDK methods and admin forms for organizations (name, locale,
+    currency; `organization:update`), brands (`brand:update` at the brand) and locations (name,
+    slug, time zone, address, opening hours; `location:update` at the location), all
+    compare-and-set on a new `revision` (`If-Match`, `ETag`, `412`/`409`). Admin opening-hours
+    editor. Brands and locations are **archived and restored instead of deleted** (migration
+    `0007_hospitality_lifecycle`): archived records are read-only and take no new locations,
+    dishes, content entries or media; a brand with active locations cannot be archived, enforced
+    with row locks so concurrent writes cannot break it. Nothing is deleted, so DB-06 stays latent.
+  - _Product decisions to confirm_ (ADR 0017): archive keeps published content delivered; location
+    edits are public immediately and editors hold `location:update`; organizations are not
+    archived or deleted.
+  - _Roadmap_: the "Fully implemented" row is split and states the scope; the reference to
+    deleting brands and locations is corrected (DOC-01, GAS-01 part).
+  - _Tests_: `gastronomy/src/hospitality-lifecycle.test.ts` (authorization matrices, 404 across
+    organizations, 412/409, archive rules, scope write guard),
+    `database/src/repositories/hospitality-lifecycle.integration.test.ts` (compare-and-set, tenant
+    boundaries, archive filters, both lock orders and a concurrent archive/create race),
+    `database/src/migrations.integration.test.ts` (0007 up and down with data),
+    `api/src/api.test.ts` (PATCH/archive/restore over HTTP, ETags, OpenAPI),
+    `tests/integration/src/tenancy.test.ts` (GAS-01 over HTTP + PostgreSQL), and E2E Scenario E
+    (opening hours, refused and successful brand archive, restore, organization rename).
 
 #### GAS-02 · High · gastronomy / permissions
 

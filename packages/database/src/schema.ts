@@ -30,6 +30,7 @@ export interface OrganizationsTable {
   slug: string;
   defaultLocale: string;
   defaultCurrency: string;
+  revision: WithDefault<number>;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -40,6 +41,8 @@ export interface BrandsTable {
   name: string;
   slug: string;
   description: string | null;
+  revision: WithDefault<number>;
+  archivedAt: WithDefault<Date | null>;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -68,6 +71,8 @@ export interface LocationsTable {
   timeZone: string;
   address: Jsonb<AddressColumn>;
   openingHours: Jsonb<OpeningPeriodColumn[]>;
+  revision: WithDefault<number>;
+  archivedAt: WithDefault<Date | null>;
   createdAt: Date;
   updatedAt: Date;
 }

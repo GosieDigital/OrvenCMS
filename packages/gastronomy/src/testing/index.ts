@@ -3,7 +3,7 @@
  * the same contract as the PostgreSQL adapter (tenant scoping, access filters,
  * cursor pagination, slug uniqueness) and are intended for fast unit tests.
  */
-import { ConflictError } from '@orven/core';
+import { ConflictError, InvalidStateError, NotFoundError } from '@orven/core';
 import type { Page } from '../common.js';
 import type { Dish, DishVersion, PublishedDish } from '../dish.js';
 import type { AccessFilter, GastronomyRepositories, PageRequest } from '../ports.js';
@@ -82,6 +82,28 @@ export function createInMemoryGastronomyRepositories(): InMemoryGastronomyStore 
     );
   };
 
+  /** Compare-and-set lookup shared by organization, brand and location writes. */
+  const current = <T extends Identified & { revision: number }>(
+    records: Map<string, T>,
+    candidate: T,
+    expectedRevision: number,
+  ): ConflictError | null => {
+    const existing = records.get(candidate.id);
+    return existing?.organizationId === candidate.organizationId &&
+      existing.revision === expectedRevision
+      ? null
+      : new ConflictError('The record was changed by someone else; reload and retry');
+  };
+
+  /** An active location needs an active brand (ADR 0017). */
+  const activeBrandProblem = (organizationId: string, brandId: string): Error | null => {
+    const brand = brands.get(brandId);
+    if (brand?.organizationId !== organizationId) return new NotFoundError('Brand', brandId);
+    return brand.archivedAt === null
+      ? null
+      : new InvalidStateError('Brand is archived; restore it first');
+  };
+
   const brandVisible = (brandId: string | null, access: AccessFilter): boolean =>
     access.brandIds === undefined || (brandId !== null && access.brandIds.includes(brandId));
 
@@ -112,6 +134,16 @@ export function createInMemoryGastronomyRepositories(): InMemoryGastronomyStore 
             .map((organization) => structuredClone(organization)),
         );
       },
+      update(organization, expectedRevision) {
+        const existing = organizations.get(organization.id);
+        if (existing?.revision !== expectedRevision) {
+          return Promise.reject(
+            new ConflictError('The record was changed by someone else; reload and retry'),
+          );
+        }
+        organizations.set(organization.id, structuredClone(organization));
+        return Promise.resolve(structuredClone(organization));
+      },
     },
     brands: {
       create(brand) {
@@ -130,9 +162,12 @@ export function createInMemoryGastronomyRepositories(): InMemoryGastronomyStore 
           found?.organizationId === organizationId ? structuredClone(found) : null,
         );
       },
-      list(organizationId, access, page) {
+      list(organizationId, access, page, filter = {}) {
         const items = [...brands.values()].filter(
-          (brand) => brand.organizationId === organizationId && brandVisible(brand.id, access),
+          (brand) =>
+            brand.organizationId === organizationId &&
+            brandVisible(brand.id, access) &&
+            (filter.includeArchived === true || brand.archivedAt === null),
         );
         return Promise.resolve(
           paginate(
@@ -142,9 +177,37 @@ export function createInMemoryGastronomyRepositories(): InMemoryGastronomyStore 
         );
       },
       findByIds: (organizationId, ids) => byIds(brands, organizationId, ids),
+      update(brand, expectedRevision) {
+        const problem =
+          current(brands, brand, expectedRevision) ??
+          slugConflict(
+            brands.values(),
+            brand,
+            (record) => record.organizationId === brand.organizationId,
+          );
+        if (problem) return Promise.reject(problem);
+        brands.set(brand.id, structuredClone(brand));
+        return Promise.resolve(structuredClone(brand));
+      },
+      archive(brand, expectedRevision) {
+        const problem = current(brands, brand, expectedRevision);
+        if (problem) return Promise.reject(problem);
+        const active = [...locations.values()].some(
+          (location) => location.brandId === brand.id && location.archivedAt === null,
+        );
+        if (active) {
+          return Promise.reject(
+            new InvalidStateError('The brand has active locations; archive them first'),
+          );
+        }
+        brands.set(brand.id, structuredClone(brand));
+        return Promise.resolve(structuredClone(brand));
+      },
     },
     locations: {
       create(location) {
+        const brandProblem = activeBrandProblem(location.organizationId, location.brandId);
+        if (brandProblem) return Promise.reject(brandProblem);
         const conflict = slugConflict(
           locations.values(),
           location,
@@ -166,6 +229,7 @@ export function createInMemoryGastronomyRepositories(): InMemoryGastronomyStore 
           (location) =>
             location.organizationId === organizationId &&
             (filter.brandId === undefined || location.brandId === filter.brandId) &&
+            (filter.includeArchived === true || location.archivedAt === null) &&
             (!restricted ||
               (access.brandIds ?? []).includes(location.brandId) ||
               (access.locationIds ?? []).includes(location.id)),
@@ -178,6 +242,21 @@ export function createInMemoryGastronomyRepositories(): InMemoryGastronomyStore 
         );
       },
       findByIds: (organizationId, ids) => byIds(locations, organizationId, ids),
+      update(location, expectedRevision) {
+        const problem =
+          current(locations, location, expectedRevision) ??
+          (location.archivedAt === null
+            ? activeBrandProblem(location.organizationId, location.brandId)
+            : null) ??
+          slugConflict(
+            locations.values(),
+            location,
+            (record) => record.brandId === location.brandId,
+          );
+        if (problem) return Promise.reject(problem);
+        locations.set(location.id, structuredClone(location));
+        return Promise.resolve(structuredClone(location));
+      },
     },
     dishes: {
       create(dish, version) {

@@ -25,7 +25,13 @@ import {
 } from '@orven/permissions';
 import type { z } from 'zod';
 import { normalizeTags } from './allergens.js';
-import { createBrandInputSchema, type Brand, type CreateBrandInput } from './brand.js';
+import {
+  createBrandInputSchema,
+  updateBrandInputSchema,
+  type Brand,
+  type CreateBrandInput,
+  type UpdateBrandInput,
+} from './brand.js';
 import { idSchema, pageQuerySchema, slugify, type Page, type PageQuery } from './common.js';
 import {
   createDishInputSchema,
@@ -42,11 +48,19 @@ import {
   type UpdateDishInput,
 } from './dish.js';
 import type { GastronomyEvents } from './events.js';
-import { createLocationInputSchema, type CreateLocationInput, type Location } from './location.js';
+import {
+  createLocationInputSchema,
+  updateLocationInputSchema,
+  type CreateLocationInput,
+  type Location,
+  type UpdateLocationInput,
+} from './location.js';
 import {
   createOrganizationInputSchema,
+  updateOrganizationInputSchema,
   type CreateOrganizationInput,
   type Organization,
+  type UpdateOrganizationInput,
 } from './organization.js';
 import type { GastronomyRepositories } from './ports.js';
 
@@ -98,6 +112,32 @@ export interface DishWriteOptions {
 }
 
 const STALE_DISH = 'The dish was changed by someone else; reload and retry';
+
+/** Options of organization, brand and location writes (GAS-01): as {@link DishWriteOptions}. */
+export interface WriteOptions {
+  /** The revision the caller last read (`If-Match`); a mismatch is a 412. */
+  expectedRevision?: number | undefined;
+}
+
+/** 412 when the caller stated a revision that is no longer current. */
+function checkExpectedRevision(
+  current: { revision: number },
+  expectedRevision: number | undefined,
+  what: string,
+): void {
+  if (expectedRevision !== undefined && expectedRevision !== current.revision) {
+    throw new PreconditionFailedError(`The ${what} was changed by someone else; reload and retry`, {
+      details: { currentRevision: current.revision },
+    });
+  }
+}
+
+/** Archived brands and locations are read-only and take nothing new (ADR 0017). */
+function assertActive(record: { archivedAt: Date | null }, what: 'Brand' | 'Location'): void {
+  if (record.archivedAt !== null) {
+    throw new InvalidStateError(`${what} is archived; restore it first`);
+  }
+}
 
 function checkRevision(dish: Dish, expectedRevision: number | undefined): void {
   if (expectedRevision !== undefined && expectedRevision !== dish.revision) {
@@ -234,6 +274,7 @@ export function createGastronomyService(options: GastronomyServiceOptions) {
           slug: data.slug ?? slugify(data.name),
           defaultLocale: data.defaultLocale,
           defaultCurrency: data.defaultCurrency,
+          revision: 1,
           createdAt: now,
           updatedAt: now,
         },
@@ -255,6 +296,37 @@ export function createGastronomyService(options: GastronomyServiceOptions) {
       if (!organization) throw new NotFoundError('Organization', tenant.organizationId);
       return organization;
     },
+
+    /** Name, default locale and currency (GAS-01); needs `organization:update`. */
+    async update(
+      tenant: TenantContext,
+      input: UpdateOrganizationInput,
+      options: WriteOptions = {},
+    ): Promise<Organization> {
+      assertTenantContext(tenant);
+      tenant.require('organization:update', organizationScope(tenant.organizationId));
+      const data = parseInput(updateOrganizationInputSchema, input, 'organization');
+      const previous = await repositories.organizations.findById(tenant.organizationId);
+      if (!previous) throw new NotFoundError('Organization', tenant.organizationId);
+      checkExpectedRevision(previous, options.expectedRevision, 'organization');
+      const organization = await repositories.organizations.update(
+        {
+          ...previous,
+          name: data.name ?? previous.name,
+          defaultLocale: data.defaultLocale ?? previous.defaultLocale,
+          defaultCurrency: data.defaultCurrency ?? previous.defaultCurrency,
+          revision: previous.revision + 1,
+          updatedAt: clock.now(),
+        },
+        previous.revision,
+      );
+      await events?.emit('organization.updated', {
+        organization,
+        previous,
+        actorUserId: tenant.userId,
+      });
+      return organization;
+    },
   };
 
   const brands = {
@@ -269,6 +341,8 @@ export function createGastronomyService(options: GastronomyServiceOptions) {
         name: data.name,
         slug: data.slug ?? slugify(data.name),
         description: data.description ?? null,
+        revision: 1,
+        archivedAt: null,
         createdAt: now,
         updatedAt: now,
       });
@@ -276,7 +350,12 @@ export function createGastronomyService(options: GastronomyServiceOptions) {
       return brand;
     },
 
-    async list(tenant: TenantContext, query?: Partial<PageQuery>): Promise<Page<Brand>> {
+    /** Active brands; `includeArchived` adds archived ones. */
+    async list(
+      tenant: TenantContext,
+      query?: Partial<PageQuery>,
+      filter: { includeArchived?: boolean | undefined } = {},
+    ): Promise<Page<Brand>> {
       assertTenantContext(tenant);
       const access = tenant.accessFilter('brand:read');
       // Location-scoped roles do not grant access to the brand record itself.
@@ -284,6 +363,7 @@ export function createGastronomyService(options: GastronomyServiceOptions) {
         tenant.organizationId,
         access.brandIds === undefined ? {} : { brandIds: access.brandIds },
         page(query),
+        { includeArchived: filter.includeArchived === true },
       );
     },
 
@@ -293,7 +373,74 @@ export function createGastronomyService(options: GastronomyServiceOptions) {
       tenant.require('brand:read', brandScope(tenant.organizationId, brand.id));
       return brand;
     },
+
+    /** Name, slug and description (GAS-01); needs `brand:update` at the brand. */
+    async update(
+      tenant: TenantContext,
+      brandId: string,
+      input: UpdateBrandInput,
+      options: WriteOptions = {},
+    ): Promise<Brand> {
+      assertTenantContext(tenant);
+      const previous = await requireBrand(tenant, brandId);
+      tenant.require('brand:update', brandScope(tenant.organizationId, previous.id));
+      const data = parseInput(updateBrandInputSchema, input, 'brand');
+      checkExpectedRevision(previous, options.expectedRevision, 'brand');
+      assertActive(previous, 'Brand');
+      const brand = await repositories.brands.update(
+        {
+          ...previous,
+          name: data.name ?? previous.name,
+          slug: data.slug ?? previous.slug,
+          description: data.description === undefined ? previous.description : data.description,
+          revision: previous.revision + 1,
+          updatedAt: clock.now(),
+        },
+        previous.revision,
+      );
+      await events?.emit('brand.updated', { brand, previous, actorUserId: tenant.userId });
+      return brand;
+    },
+
+    /**
+     * Archives a brand instead of deleting it (GAS-01, ADR 0017): nothing is
+     * removed, the brand becomes read-only and takes no new locations, dishes,
+     * content or media. Refused while it has active locations (archive those
+     * first). Needs `brand:create`, the right to manage the set of brands.
+     */
+    async archive(tenant: TenantContext, brandId: string, options: WriteOptions = {}) {
+      assertTenantContext(tenant);
+      const previous = await requireBrand(tenant, brandId);
+      tenant.require('brand:create', organizationScope(tenant.organizationId));
+      checkExpectedRevision(previous, options.expectedRevision, 'brand');
+      assertActive(previous, 'Brand');
+      const now = clock.now();
+      const brand = await repositories.brands.archive(
+        { ...previous, archivedAt: now, revision: previous.revision + 1, updatedAt: now },
+        previous.revision,
+      );
+      await events?.emit('brand.archived', { brand, actorUserId: tenant.userId });
+      return brand;
+    },
+
+    /** Makes an archived brand active again; needs `brand:create`. */
+    async restore(tenant: TenantContext, brandId: string, options: WriteOptions = {}) {
+      assertTenantContext(tenant);
+      const previous = await requireBrand(tenant, brandId);
+      tenant.require('brand:create', organizationScope(tenant.organizationId));
+      checkExpectedRevision(previous, options.expectedRevision, 'brand');
+      if (previous.archivedAt === null) throw new InvalidStateError('Brand is not archived');
+      const brand = await repositories.brands.update(
+        { ...previous, archivedAt: null, revision: previous.revision + 1, updatedAt: clock.now() },
+        previous.revision,
+      );
+      await events?.emit('brand.restored', { brand, actorUserId: tenant.userId });
+      return brand;
+    },
   };
+
+  const locationScopeOf = (location: Location): ResourceScope =>
+    locationScope(location.organizationId, location.brandId, location.id);
 
   const locations = {
     async create(
@@ -305,7 +452,9 @@ export function createGastronomyService(options: GastronomyServiceOptions) {
       const brand = await requireBrand(tenant, brandId);
       tenant.require('location:create', brandScope(tenant.organizationId, brand.id));
       const data = parseInput(createLocationInputSchema, input, 'location');
+      assertActive(brand, 'Brand');
       const now = clock.now();
+      // The repository re-checks the brand atomically (it may be archived meanwhile).
       const location = await repositories.locations.create({
         id: newId(),
         organizationId: tenant.organizationId,
@@ -315,6 +464,8 @@ export function createGastronomyService(options: GastronomyServiceOptions) {
         timeZone: data.timeZone,
         address: data.address,
         openingHours: data.openingHours,
+        revision: 1,
+        archivedAt: null,
         createdAt: now,
         updatedAt: now,
       });
@@ -322,23 +473,99 @@ export function createGastronomyService(options: GastronomyServiceOptions) {
       return location;
     },
 
+    /** Active locations; `includeArchived` adds archived ones. */
     async list(
       tenant: TenantContext,
-      filter: { brandId?: string | undefined } = {},
+      filter: { brandId?: string | undefined; includeArchived?: boolean | undefined } = {},
       query?: Partial<PageQuery>,
     ): Promise<Page<Location>> {
       assertTenantContext(tenant);
       const access = tenant.accessFilter('location:read');
-      return repositories.locations.list(tenant.organizationId, filter, access, page(query));
+      return repositories.locations.list(
+        tenant.organizationId,
+        { brandId: filter.brandId, includeArchived: filter.includeArchived === true },
+        access,
+        page(query),
+      );
     },
 
     async get(tenant: TenantContext, locationId: string): Promise<Location> {
       assertTenantContext(tenant);
       const location = await requireLocation(tenant, locationId);
-      tenant.require(
-        'location:read',
-        locationScope(tenant.organizationId, location.brandId, location.id),
+      tenant.require('location:read', locationScopeOf(location));
+      return location;
+    },
+
+    /**
+     * Name, slug, time zone, address and opening hours (GAS-01); needs
+     * `location:update` at the location. The brand is fixed. Location data is
+     * not versioned: delivery shows the change immediately.
+     */
+    async update(
+      tenant: TenantContext,
+      locationId: string,
+      input: UpdateLocationInput,
+      options: WriteOptions = {},
+    ): Promise<Location> {
+      assertTenantContext(tenant);
+      const previous = await requireLocation(tenant, locationId);
+      tenant.require('location:update', locationScopeOf(previous));
+      const data = parseInput(updateLocationInputSchema, input, 'location');
+      checkExpectedRevision(previous, options.expectedRevision, 'location');
+      assertActive(previous, 'Location');
+      const location = await repositories.locations.update(
+        {
+          ...previous,
+          name: data.name ?? previous.name,
+          slug: data.slug ?? previous.slug,
+          timeZone: data.timeZone ?? previous.timeZone,
+          address: data.address ?? previous.address,
+          openingHours: data.openingHours ?? previous.openingHours,
+          revision: previous.revision + 1,
+          updatedAt: clock.now(),
+        },
+        previous.revision,
       );
+      await events?.emit('location.updated', { location, previous, actorUserId: tenant.userId });
+      return location;
+    },
+
+    /**
+     * Archives a location instead of deleting it (ADR 0017): read-only, no new
+     * content or media. Needs `location:create` at the brand, the right to
+     * manage the brand's set of locations.
+     */
+    async archive(tenant: TenantContext, locationId: string, options: WriteOptions = {}) {
+      assertTenantContext(tenant);
+      const previous = await requireLocation(tenant, locationId);
+      tenant.require('location:read', locationScopeOf(previous));
+      tenant.require('location:create', brandScope(tenant.organizationId, previous.brandId));
+      checkExpectedRevision(previous, options.expectedRevision, 'location');
+      assertActive(previous, 'Location');
+      const now = clock.now();
+      const location = await repositories.locations.update(
+        { ...previous, archivedAt: now, revision: previous.revision + 1, updatedAt: now },
+        previous.revision,
+      );
+      await events?.emit('location.archived', { location, actorUserId: tenant.userId });
+      return location;
+    },
+
+    /** Makes an archived location active again; its brand must be active. */
+    async restore(tenant: TenantContext, locationId: string, options: WriteOptions = {}) {
+      assertTenantContext(tenant);
+      const previous = await requireLocation(tenant, locationId);
+      tenant.require('location:read', locationScopeOf(previous));
+      tenant.require('location:create', brandScope(tenant.organizationId, previous.brandId));
+      checkExpectedRevision(previous, options.expectedRevision, 'location');
+      if (previous.archivedAt === null) throw new InvalidStateError('Location is not archived');
+      const brand = await requireBrand(tenant, previous.brandId);
+      assertActive(brand, 'Brand');
+      const location = await repositories.locations.update(
+        { ...previous, archivedAt: null, revision: previous.revision + 1, updatedAt: clock.now() },
+        previous.revision,
+      );
+      await events?.emit('location.restored', { location, actorUserId: tenant.userId });
       return location;
     },
   };
@@ -418,9 +645,10 @@ export function createGastronomyService(options: GastronomyServiceOptions) {
     async create(tenant: TenantContext, input: CreateDishInput): Promise<Dish> {
       assertTenantContext(tenant);
       const data = parseInput(createDishInputSchema, input, 'dish');
-      if (data.brandId !== null) await requireBrand(tenant, data.brandId);
+      const brand = data.brandId === null ? null : await requireBrand(tenant, data.brandId);
       const scope = dishScope({ organizationId: tenant.organizationId, brandId: data.brandId });
       tenant.require('dish:create', scope);
+      if (brand) assertActive(brand, 'Brand');
       if (data.status === 'unpublished') {
         throw new InvalidStateError('A new dish cannot be unpublished');
       }
@@ -514,11 +742,12 @@ export function createGastronomyService(options: GastronomyServiceOptions) {
 
       const brandId = patch.brandId === undefined ? previous.brandId : patch.brandId;
       if (brandId !== previous.brandId) {
-        if (brandId !== null) await requireBrand(tenant, brandId);
+        const target = brandId === null ? null : await requireBrand(tenant, brandId);
         tenant.require(
           'dish:update',
           dishScope({ organizationId: tenant.organizationId, brandId }),
         );
+        if (target) assertActive(target, 'Brand');
       }
 
       const transition = requestedTransition(previous.status, patch.status);
@@ -642,13 +871,15 @@ export function createGastronomyService(options: GastronomyServiceOptions) {
       if (!version) throw new NotFoundError('Dish version', String(versionNumber));
       const { snapshot } = version;
       if (snapshot.brandId !== previous.brandId) {
-        if (snapshot.brandId !== null) await requireBrand(tenant, snapshot.brandId);
+        const brand =
+          snapshot.brandId === null ? null : await requireBrand(tenant, snapshot.brandId);
         const target = dishScope({
           organizationId: tenant.organizationId,
           brandId: snapshot.brandId,
         });
         tenant.require('dish:update', target);
         tenant.require('dish:publish', target);
+        if (brand) assertActive(brand, 'Brand');
       }
       const working: Dish = {
         ...previous,

@@ -5,7 +5,6 @@ import {
   type Dish as DishRecord,
   type GastronomyService,
 } from '@orven/gastronomy';
-import { PreconditionFailedError } from '@orven/core';
 import type { Context } from 'hono';
 import type { ApiEnv } from '../env.js';
 import { conflictResponse, errorResponses, preconditionFailedResponse } from '../problem.js';
@@ -21,28 +20,20 @@ import {
   OrganizationParams,
   UpdateDish,
 } from '../schemas.js';
-import { jsonBody, jsonResponse, security, tenantOf } from './helpers.js';
+import {
+  expectedRevision,
+  jsonBody,
+  jsonResponse,
+  security,
+  tenantOf,
+  withRevisionEtag,
+} from './helpers.js';
 
 const tags = ['Dishes'];
 
-/**
- * `If-Match: "3"` (or `3`) → 3. The schema has validated the format. A weak
- * validator (`W/"3"`) never matches under `If-Match` (RFC 9110 §13.1.1, strong
- * comparison), so it fails the precondition: 412.
- */
-function expectedRevision(headers: { 'if-match'?: string | undefined }): number | undefined {
-  const value = headers['if-match'];
-  if (value === undefined) return undefined;
-  if (value.startsWith('W/')) {
-    throw new PreconditionFailedError('If-Match needs the strong ETag of the dish, e.g. "3"');
-  }
-  return Number(value.replaceAll('"', ''));
-}
-
 /** Sets the dish revision as a strong ETag (for `If-Match`) and returns the DTO. */
 function withEtag(c: Context, dish: DishRecord) {
-  c.header('ETag', `"${String(dish.revision)}"`);
-  return toDishDto(dish);
+  return withRevisionEtag(c, dish.revision, toDishDto(dish));
 }
 
 const etag = { ETag: { description: 'The dish revision', schema: { type: 'string' as const } } };

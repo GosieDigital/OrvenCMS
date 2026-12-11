@@ -1243,3 +1243,126 @@ describe('scoped roles inside one organization', () => {
     ).toBe(409);
   });
 });
+
+describe('GAS-01: organization, brand and location lifecycle', () => {
+  it('edits and archives only within scope, and archives without deleting', async () => {
+    const a = orgPath(A.org);
+    // A brand and location of its own, so the other tests keep their fixtures.
+    const popUp = await json<Ref>(
+      request(server, 'POST', `${a}/brands`, { session: alice, body: { name: 'Pop-up' } }),
+      201,
+    );
+    const stand = await json<Ref>(
+      request(server, 'POST', `${a}/brands/${popUp.id}/locations`, {
+        session: alice,
+        body: locationBody('Pop-up Mitte'),
+      }),
+      201,
+    );
+
+    // Outside its brand a brand manager changes nothing; it never updates the organization.
+    await expectStatuses(
+      users.manager,
+      [
+        ['PATCH', a, { name: 'Taken over' }],
+        ['PATCH', `${a}/brands/${popUp.id}`, { name: 'Taken over' }],
+        ['POST', `${a}/brands/${popUp.id}/archive`],
+        ['PATCH', `${a}/locations/${stand.id}`, { name: 'Taken over' }],
+        ['POST', `${a}/locations/${stand.id}/archive`],
+        ['POST', `${a}/brands/${A.brand1}/archive`],
+      ],
+      403,
+    );
+    await expectStatuses(
+      users.locationEditor,
+      [
+        ['PATCH', `${a}/locations/${A.loc2}`, { name: 'Taken over' }],
+        ['POST', `${a}/locations/${A.loc1}/archive`],
+      ],
+      403,
+    );
+    expect(await statusOf(users.viewer, 'PATCH', `${a}/locations/${A.loc1}`, { name: 'x' })).toBe(
+      403,
+    );
+
+    // A brand editor edits opening hours of its location, with optimistic concurrency.
+    const current = await request(server, 'GET', `${a}/locations/${A.loc1}`, {
+      session: users.editor,
+    });
+    const etag = current.headers.get('etag') ?? '';
+    await current.body?.cancel();
+    const openingHours = [{ day: 'sunday', opens: '10:00', closes: '15:00' }];
+    const updated = await json<{ openingHours: unknown }>(
+      request(server, 'PATCH', `${a}/locations/${A.loc1}`, {
+        session: users.editor,
+        body: { openingHours },
+        headers: { 'if-match': etag },
+      }),
+      200,
+    );
+    expect(updated.openingHours).toEqual(openingHours);
+    expect(
+      await statusOf(
+        users.editor,
+        'PATCH',
+        `${a}/locations/${A.loc1}`,
+        { name: 'x' },
+        {
+          'if-match': etag,
+        },
+      ),
+    ).toBe(412);
+
+    // Archiving: a brand with an active location is refused, then archived after it.
+    expect(await statusOf(alice, 'POST', `${a}/brands/${popUp.id}/archive`)).toBe(409);
+    expect(await statusOf(alice, 'POST', `${a}/locations/${stand.id}/archive`)).toBe(200);
+    expect(await statusOf(alice, 'POST', `${a}/brands/${popUp.id}/archive`)).toBe(200);
+    const ids = async (path: string) =>
+      (await json<{ data: Ref[] }>(request(server, 'GET', path, { session: alice }), 200)).data.map(
+        (item) => item.id,
+      );
+    expect(await ids(`${a}/brands`)).not.toContain(popUp.id);
+    expect(await ids(`${a}/brands?includeArchived=true`)).toContain(popUp.id);
+    expect(await ids(`${a}/locations?includeArchived=true`)).toContain(stand.id);
+
+    // Nothing new lands under the archived brand or location.
+    await expectStatuses(
+      alice,
+      [
+        ['POST', `${a}/brands/${popUp.id}/locations`, locationBody('Later')],
+        ['POST', `${a}/dishes`, { name: 'Street food', brandId: popUp.id }],
+        [
+          'POST',
+          `${a}/content/entries`,
+          {
+            contentType: 'page',
+            locale: 'en',
+            title: 'Pop-up',
+            slug: 'pop-up',
+            template: 'standard',
+            brandId: popUp.id,
+            locationId: stand.id,
+          },
+        ],
+        ['PATCH', `${a}/brands/${popUp.id}`, { name: 'Renamed' }],
+        ['POST', `${a}/locations/${stand.id}/restore`],
+      ],
+      409,
+    );
+
+    // Another organization's owner cannot reach any of it.
+    await expectStatuses(
+      bob,
+      [
+        ['POST', `${a}/brands/${popUp.id}/restore`],
+        ['PATCH', `${orgPath(B.org)}/brands/${popUp.id}`, { name: 'x' }],
+        ['POST', `${orgPath(B.org)}/locations/${stand.id}/restore`],
+      ],
+      404,
+    );
+
+    expect(await statusOf(alice, 'POST', `${a}/brands/${popUp.id}/restore`)).toBe(200);
+    expect(await statusOf(alice, 'POST', `${a}/locations/${stand.id}/restore`)).toBe(200);
+    expect(await ids(`${a}/locations`)).toContain(stand.id);
+  });
+});

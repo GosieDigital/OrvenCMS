@@ -361,3 +361,65 @@ test('Scenario D: a brand manager works in the admin within the brand only (ADM-
 
   expect(consoleErrors).toEqual([]);
 });
+
+test('Scenario E: edit opening hours, archive and restore (GAS-01)', async ({ page }) => {
+  const consoleErrors = collectConsoleErrors(page);
+  await signIn(page);
+  const organizations = await json<{ data: { id: string }[] }>(
+    await page.request.get('/v1/organizations'),
+  );
+  const organizationId = organizations.data[0]?.id ?? '';
+
+  // Opening hours of the setup location, including a period past midnight.
+  await page.getByRole('link', { name: 'Locations', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit location Berlin Mitte' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('heading', { name: 'Location: Berlin Mitte' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Add period' }).click();
+  await dialog.getByLabel('Day of period 1').selectOption('friday');
+  await dialog.getByLabel('Opens, period 1').fill('18:00');
+  await dialog.getByLabel('Closes, period 1').fill('02:00');
+  await dialog.getByRole('button', { name: 'Save location' }).click();
+  await expect(dialog).toBeHidden();
+  const locations = await json<{ data: { openingHours: unknown; revision: number }[] }>(
+    await page.request.get(`/v1/organizations/${organizationId}/locations`),
+  );
+  expect(locations.data[0]).toMatchObject({
+    openingHours: [{ day: 'friday', opens: '18:00', closes: '02:00' }],
+    revision: 2,
+  });
+
+  // A brand with an active location cannot be archived; the reason is shown.
+  await page.getByRole('button', { name: 'Edit brand Trattoria' }).click();
+  await dialog.getByRole('button', { name: 'Archive brand' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('active locations');
+  await dialog.getByRole('button', { name: /close/i }).click();
+  await expect(dialog).toBeHidden();
+
+  // "Sushi Bar" (Scenario D) has none: archive it, find it under archived, restore it.
+  await page.getByRole('button', { name: 'Edit brand Sushi Bar' }).click();
+  await dialog.getByRole('button', { name: 'Archive brand' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Edit brand Sushi Bar' })).toHaveCount(0);
+  await page.getByLabel('Show archived (1)').check();
+  await page.getByRole('button', { name: 'Edit brand Sushi Bar' }).click();
+  await expect(dialog.getByLabel('Brand name')).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Restore brand' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByLabel('Show archived (0)')).toBeVisible();
+  const brands = await json<{ data: { name: string; archivedAt: string | null }[] }>(
+    await page.request.get(`/v1/organizations/${organizationId}/brands`),
+  );
+  expect(brands.data.map((brand) => brand.name).sort()).toEqual(['Sushi Bar', 'Trattoria']);
+
+  // The organization name is editable in place.
+  await page.getByRole('link', { name: 'Organizations', exact: true }).click();
+  await page.getByLabel('Organization name').fill('Trattoria Group GmbH');
+  await page.getByRole('button', { name: 'Save organization' }).click();
+  await expect(page.getByText('Organization saved.')).toBeVisible();
+
+  // The only error is the browser's log of the refused archive above.
+  expect(consoleErrors).toEqual([
+    'Failed to load resource: the server responded with a status of 409 (Conflict)',
+  ]);
+});

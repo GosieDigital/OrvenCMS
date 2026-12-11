@@ -272,6 +272,7 @@ export function createAccountsService(deps: AccountsServiceDependencies) {
         slug: organizationInput.slug ?? slugify(organizationInput.name),
         defaultLocale: organizationInput.defaultLocale,
         defaultCurrency: organizationInput.defaultCurrency,
+        revision: 1,
         createdAt: timestamp,
         updatedAt: timestamp,
       };
@@ -288,6 +289,8 @@ export function createAccountsService(deps: AccountsServiceDependencies) {
           name: brandInput.name,
           slug: brandInput.slug ?? slugify(brandInput.name),
           description: brandInput.description ?? null,
+          revision: 1,
+          archivedAt: null,
           createdAt: timestamp,
           updatedAt: timestamp,
         };
@@ -308,6 +311,8 @@ export function createAccountsService(deps: AccountsServiceDependencies) {
           timeZone: locationInput.timeZone,
           address: locationInput.address,
           openingHours: locationInput.openingHours,
+          revision: 1,
+          archivedAt: null,
           createdAt: timestamp,
           updatedAt: timestamp,
         };
