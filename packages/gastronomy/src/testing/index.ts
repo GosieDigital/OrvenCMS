@@ -34,6 +34,19 @@ function slugConflict<T extends Identified & { slug: string }>(
   return null;
 }
 
+function byIds<T extends Identified>(
+  records: Map<string, T>,
+  organizationId: string,
+  ids: readonly string[],
+): Promise<T[]> {
+  return Promise.resolve(
+    ids
+      .map((id) => records.get(id))
+      .filter((record): record is T => record?.organizationId === organizationId)
+      .map((record) => structuredClone(record)),
+  );
+}
+
 export interface InMemoryGastronomyStore extends GastronomyRepositories {
   /** Owner grants recorded by `organizations.create`. */
   readonly ownerGrants: { organizationId: string; userId: string }[];
@@ -108,6 +121,7 @@ export function createInMemoryGastronomyRepositories(): InMemoryGastronomyStore 
           ),
         );
       },
+      findByIds: (organizationId, ids) => byIds(brands, organizationId, ids),
     },
     locations: {
       create(location) {
@@ -143,6 +157,7 @@ export function createInMemoryGastronomyRepositories(): InMemoryGastronomyStore 
           ),
         );
       },
+      findByIds: (organizationId, ids) => byIds(locations, organizationId, ids),
     },
     dishes: {
       create(dish) {
@@ -176,6 +191,7 @@ export function createInMemoryGastronomyRepositories(): InMemoryGastronomyStore 
           ),
         );
       },
+      findByIds: (organizationId, ids) => byIds(dishes, organizationId, ids),
       update(dish) {
         const existing = dishes.get(dish.id);
         if (existing?.organizationId !== dish.organizationId) {

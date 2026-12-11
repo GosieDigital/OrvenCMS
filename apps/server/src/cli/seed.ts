@@ -1,7 +1,11 @@
 /**
- * Seeds a demo tenant for local development: organization, brand, location and
- * dishes owned by the local development user "dev".
+ * Seeds a demo tenant for local development: organization, brand, location,
+ * dishes and a published demo page, owned by the local development user "dev"
+ * (bearer-token user of ORVEN_AUTH_MODE=local). Refuses to run in production.
  * Idempotent: does nothing if the demo organization already exists.
+ *
+ * Seeding does not complete the installation: in self-hosted mode the setup
+ * wizard still creates the first administrator account.
  */
 import { signLocalToken } from '@orven/auth';
 import { createDatabase, createPostgresRepositories } from '@orven/database';
@@ -11,12 +15,21 @@ import { loadConfig } from '../config.js';
 
 const logger = createLogger({ bindings: { service: 'orvencms-seed' } });
 const config = loadConfig(process.env);
+if (config.environment === 'production') {
+  logger.fatal('The demo seed is for development only and refuses to run in production');
+  process.exit(1);
+}
+if (config.auth.mode !== 'local') {
+  logger.fatal('The demo seed needs ORVEN_AUTH_MODE=local (it owns data by the "dev" token user)');
+  process.exit(1);
+}
 const database = createDatabase({ connectionString: config.database.url, poolMax: 2 });
 
 try {
   const repositories = createPostgresRepositories(database.db);
   const service = createGastronomyService({ repositories: repositories.gastronomy });
-  const issuer = config.auth.issuer;
+  const auth = config.auth;
+  const issuer = auth.issuer;
   const user = await repositories.users.upsertFromIdentity({
     issuer,
     subject: 'dev',
@@ -40,17 +53,13 @@ try {
         defaultCurrency: 'EUR',
       },
     );
-    const actor = {
-      userId: user.id,
-      assignments: await repositories.roleAssignments.listForUser(user.id),
-    };
-    if (
-      !actor.assignments.some((assignment) => assignment.scope.organizationId === organization.id)
-    ) {
-      throw new Error(`Owner assignment missing for organization ${organization.id}`);
-    }
-    const brand = await service.brands.create(actor, organization.id, { name: 'Trattoria Orven' });
-    const location = await service.locations.create(actor, organization.id, brand.id, {
+    const tenant = await service.tenancy.resolve(
+      { userId: user.id, assignments: await repositories.roleAssignments.listForUser(user.id) },
+      organization.id,
+      { auth: { method: 'system' } },
+    );
+    const brand = await service.brands.create(tenant, { name: 'Trattoria Orven' });
+    const location = await service.locations.create(tenant, brand.id, {
       name: 'Trattoria Orven Berlin',
       timeZone: 'Europe/Berlin',
       address: {
@@ -80,7 +89,7 @@ try {
         vegetarian: true,
       },
     ]) {
-      await service.dishes.create(actor, organization.id, {
+      await service.dishes.create(tenant, {
         brandId: brand.id,
         name: dish.name,
         allergens: [...dish.allergens],
@@ -96,15 +105,14 @@ try {
     });
   }
 
-  if (config.auth.mode === 'local') {
-    const token = await signLocalToken({
-      ...config.auth,
-      subject: 'dev',
-      name: 'Developer',
-      expiresIn: '30d',
-    });
-    logger.info('Development token for user "dev" (valid 30 days)', { devToken: token });
-  }
+  const token = await signLocalToken({
+    ...auth,
+    subject: 'dev',
+    name: 'Developer',
+    expiresIn: '30d',
+  });
+  // Printed to stdout, not to the (possibly collected) log stream.
+  process.stdout.write(`Development bearer token for user "dev" (valid 30 days):\n${token}\n`);
 } catch (error) {
   logger.fatal('Seeding failed', { err: error });
   process.exitCode = 1;

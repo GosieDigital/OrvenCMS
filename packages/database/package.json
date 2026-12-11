@@ -30,7 +30,9 @@
     "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
+    "@orven/accounts": "workspace:*",
     "@orven/auth": "workspace:*",
+    "@orven/content": "workspace:*",
     "@orven/core": "workspace:*",
     "@orven/gastronomy": "workspace:*",
     "@orven/permissions": "workspace:*",

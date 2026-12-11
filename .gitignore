@@ -14,6 +14,8 @@ coverage/
 .env
 .env.*
 !.env.example
+# Self-hosted template: the real configuration copied from orven.env.example
+templates/self-hosted/orven.env
 
 # Runtime data
 /storage/

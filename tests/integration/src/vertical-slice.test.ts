@@ -6,6 +6,9 @@
  *
  * Requires ORVEN_TEST_DATABASE_URL (see .env.example).
  */
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { brandScope } from '@orven/core';
 import { createPostgresRepositories } from '@orven/database';
@@ -18,10 +21,14 @@ import { TEST_AUTH, fixtures, signTestToken } from '@orven/testing';
 let database: TestDatabase;
 let application: OrvenApplication;
 let baseUrl: string;
+let mediaDir: string;
 
 function startApplication(connectionString: string): OrvenApplication {
   const config = loadConfig({
     NODE_ENV: 'test',
+    ORVEN_DEPLOYMENT_MODE: 'self-hosted',
+    ORVEN_PREVIEW_SECRET: 'integration-preview-secret-32-characters',
+    ORVEN_MEDIA_DIR: mediaDir,
     DATABASE_URL: connectionString,
     ORVEN_PORT: '0',
     ORVEN_AUTO_MIGRATE: 'true',
@@ -49,6 +56,7 @@ async function expectStatus(promise: Promise<unknown>, status: number): Promise<
 beforeAll(async () => {
   // Start from an empty database: the server itself must apply the migrations.
   database = await createTestDatabase({ migrate: false });
+  mediaDir = await mkdtemp(join(tmpdir(), 'orven-media-'));
   application = startApplication(database.connectionString);
   await application.runtime.start();
   const address = application.address();
@@ -59,6 +67,7 @@ beforeAll(async () => {
 afterAll(async () => {
   if (application.runtime.state === 'running') await application.runtime.stop();
   await database.dispose();
+  await rm(mediaDir, { recursive: true, force: true });
 });
 
 describe('vertical slice', () => {

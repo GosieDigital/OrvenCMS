@@ -1,14 +1,18 @@
 # @orven/content
 
-Generic content modelling. Owner: **content-engineer**.
+Generic content engine. Owner: **content-engineer**. Architecture:
+[docs/architecture/content-engine](../../docs/architecture/content-engine/CONTENT_ARCHITECTURE.md).
 
-Implemented in 0.0.1:
+- **Schema registry** (`createSchemaRegistry().use(module)…seal()`): field types, components,
+  blocks (versioned, with data migrations), page templates and content types. Defined in code on
+  the server and sealed at startup; clients cannot define schemas.
+- **Validation** of entry data in draft and publish mode, reference extraction, delivery migration.
+- **Content service** (`createContentService`): entries with revisions, draft/publish snapshots,
+  version history and restore, signed preview, public delivery with resolved references, media.
+  Every use case takes a verified `TenantContext`.
+- `coreContentModule`: page, blog post, event and site settings types; hero, text, gallery and other
+  blocks.
+- Publication statuses and locale helpers (`resolveLocalized`).
+- In-memory repositories for tests: `@orven/content/testing`.
 
-- Field types: `text`, `longText`, `number`, `boolean`, `date`, `select`, `reference`, `media`.
-- `defineContentType` validates content type definitions (stored as data, not code).
-- `compileEntrySchema` / `validateEntry` build Zod validators for entries, including localized fields.
-- Publication workflow (`draft` → `published` → `archived`) with `transitionPublication`.
-- Locale codes and `resolveLocalized` fallback resolution.
-
-Not yet implemented: persistence and REST endpoints for generic entries, versioning, relations
-resolution, full localization configuration (see `docs/roadmap.md`).
+The 0.0.1 `defineContentType` / `compileEntrySchema` API was replaced by the registry.

@@ -33,3 +33,10 @@ export const DIETARY_TAGS: readonly DietaryTag[] = [
 ];
 
 export const PUBLICATION_STATUSES = ['draft', 'published', 'archived'] as const;
+
+/**
+ * Built-in roles, for role pickers. The server validates every role and
+ * computes permissions itself; clients read effective permissions from
+ * `client.access(organizationId)`.
+ */
+export const ROLES = ['owner', 'admin', 'manager', 'editor', 'viewer'] as const;

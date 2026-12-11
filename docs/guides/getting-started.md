@@ -11,29 +11,39 @@
 ```bash
 corepack enable
 pnpm install
-cp .env.example .env          # local development defaults
+cp .env.example .env          # local development defaults; set ORVEN_PREVIEW_SECRET
 pnpm infra:up                 # PostgreSQL on 127.0.0.1:5432 (orven/orven)
 pnpm db:migrate               # apply migrations
-pnpm db:seed                  # demo tenant; prints a 30-day dev token for user "dev"
 pnpm dev                      # server on :3000, admin on :5173
 ```
 
-Open http://localhost:5173, go to **Settings**, and paste the token printed by `pnpm db:seed`. The
-admin calls the API through the Vite proxy at `/api`.
+Open http://localhost:5173. On a fresh database the admin shows the **setup wizard**: create the
+first administrator, organization and, optionally, a brand and a location. You are then signed in
+with a session cookie. The admin calls the API through the Vite proxy at `/api`, so cookies stay
+same-origin. Local HTTP development needs `ORVEN_COOKIE_SECURE=false`, which is the default outside
+production.
 
-You can mint more tokens for other local users:
+Required settings: `ORVEN_DEPLOYMENT_MODE` (`self-hosted` locally) and `ORVEN_PREVIEW_SECRET`
+(≥ 32 characters). Startup lists every missing or invalid value. See
+[self-hosted setup](self-hosted-setup.md) for the full reference.
+
+### Optional: bearer tokens and demo data
+
+With `ORVEN_AUTH_MODE=local` and `ORVEN_LOCAL_AUTH_SECRET` set, API clients can use local
+development tokens. `pnpm db:seed` then creates a demo tenant owned by the token user `dev` and
+prints a 30-day token:
 
 ```bash
+pnpm db:seed
 pnpm --filter @orven/server token -- --sub alice --name "Alice"
-```
-
-Try the API directly:
-
-```bash
-TOKEN=...   # from db:seed
+TOKEN=...
 curl -s localhost:3000/v1/organizations -H "authorization: Bearer $TOKEN"
 curl -s localhost:3000/openapi.json | head
 ```
+
+The seeded `dev` user is a bearer-token identity without a password, so it cannot sign in to the
+admin. To give a browser account access to the demo organization, use
+`pnpm --filter @orven/server admin grant-owner --email you@example.com --organization <id>`.
 
 Or run the SDK playground, which creates an organization, brand, location and dish and reads the
 dish back:
@@ -61,12 +71,15 @@ Integration tests create a throwaway database (`orven_test_*`) per suite on the 
 `ORVEN_TEST_DATABASE_URL` and drop it afterwards. The user needs the `CREATEDB` privilege.
 
 For E2E tests on a machine without the bundled Playwright browser, install it once with
-`pnpm --filter @orven/test-e2e exec playwright install chromium`.
+`pnpm --filter @orven/test-e2e exec playwright install chromium`. If an older Chromium is already
+installed, point `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` at its executable instead.
 
 ## Troubleshooting
 
 - **`DATABASE_URL: Expected a postgres:// connection string`**: copy `.env.example` to `.env`.
-- **401 in the admin**: the token expired or was minted with a different `ORVEN_LOCAL_AUTH_SECRET`.
-  Run `pnpm db:seed` again to get a new one.
+- **`ORVEN_DEPLOYMENT_MODE: must be set explicitly`**: add `ORVEN_DEPLOYMENT_MODE=self-hosted` to
+  `.env`.
+- **Signed out right after login (local HTTP)**: `ORVEN_COOKIE_SECURE` must be `false` without HTTPS.
+- **Locked out locally**: `pnpm --filter @orven/server admin reset-password --email …`.
 - **A new environment variable is ignored in tests**: Turborepo runs in strict env mode. Add the
   variable to the task's `env` in `turbo.json`.

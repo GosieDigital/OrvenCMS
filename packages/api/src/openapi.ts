@@ -15,10 +15,14 @@ export type OpenApiDocument = ReturnType<OpenAPIHono['getOpenAPI31Document']>;
 export function generateOpenApiDocument(): OpenApiDocument {
   const app = createApi({
     gastronomy: new Proxy({} as never, { get: unavailable }),
+    content: new Proxy({} as never, { get: unavailable }),
+    accounts: new Proxy({} as never, { get: unavailable }),
     authenticator: { kind: 'none', authenticate: unavailable },
-    users: { upsertFromIdentity: unavailable },
-    roleAssignments: { listForUser: unavailable, assign: unavailable },
+    users: new Proxy({} as never, { get: unavailable }),
+    roleAssignments: new Proxy({} as never, { get: unavailable }),
     logger: createNoopLogger(),
+    previewSecret: 'openapi-generation-only-not-a-secret',
+    mediaFiles: new Proxy({} as never, { get: unavailable }),
   });
   return app.getOpenAPI31Document({
     openapi: '3.1.0',

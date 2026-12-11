@@ -5,19 +5,19 @@ How AI agents (and humans) divide work in OrvenCMS. General project guidance is 
 
 ## Agents and ownership
 
-| Agent                                                              | Owns                                                                                   |
-| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
-| [chief-architect](.claude/agents/chief-architect.md)               | Architecture, ADRs, package graph rules, `docs/architecture`, `CLAUDE.md`, `AGENTS.md` |
-| [core-engineer](.claude/agents/core-engineer.md)                   | `packages/core`, `packages/logger`                                                     |
-| [content-engineer](.claude/agents/content-engineer.md)             | `packages/content`                                                                     |
-| [gastronomy-engineer](.claude/agents/gastronomy-engineer.md)       | `packages/gastronomy`                                                                  |
-| [database-engineer](.claude/agents/database-engineer.md)           | `packages/database`                                                                    |
-| [api-engineer](.claude/agents/api-engineer.md)                     | `packages/api`, `packages/sdk`, `apps/docs`                                            |
-| [auth-security-engineer](.claude/agents/auth-security-engineer.md) | `packages/auth`, `packages/permissions`, `SECURITY.md`, security review                |
-| [admin-ui-engineer](.claude/agents/admin-ui-engineer.md)           | `apps/admin`                                                                           |
-| [plugin-engineer](.claude/agents/plugin-engineer.md)               | `packages/plugins`                                                                     |
-| [devops-engineer](.claude/agents/devops-engineer.md)               | Tooling, `packages/config`, CI, `infrastructure`, `templates`, `scripts`               |
-| [qa-engineer](.claude/agents/qa-engineer.md)                       | `tests/*`, `packages/testing`                                                          |
+| Agent                                                              | Owns                                                                                         |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| [chief-architect](.claude/agents/chief-architect.md)               | Architecture, ADRs, package graph rules, `docs/architecture`, `CLAUDE.md`, `AGENTS.md`       |
+| [core-engineer](.claude/agents/core-engineer.md)                   | `packages/core`, `packages/logger`                                                           |
+| [content-engineer](.claude/agents/content-engineer.md)             | `packages/content`                                                                           |
+| [gastronomy-engineer](.claude/agents/gastronomy-engineer.md)       | `packages/gastronomy`                                                                        |
+| [database-engineer](.claude/agents/database-engineer.md)           | `packages/database`                                                                          |
+| [api-engineer](.claude/agents/api-engineer.md)                     | `packages/api`, `packages/sdk`, `apps/docs`                                                  |
+| [auth-security-engineer](.claude/agents/auth-security-engineer.md) | `packages/auth`, `packages/permissions`, `packages/accounts`, `SECURITY.md`, security review |
+| [admin-ui-engineer](.claude/agents/admin-ui-engineer.md)           | `apps/admin`                                                                                 |
+| [plugin-engineer](.claude/agents/plugin-engineer.md)               | `packages/plugins`                                                                           |
+| [devops-engineer](.claude/agents/devops-engineer.md)               | Tooling, `packages/config`, CI, `infrastructure`, `templates`, `scripts`                     |
+| [qa-engineer](.claude/agents/qa-engineer.md)                       | `tests/*`, `packages/testing`                                                                |
 
 `apps/server` and `apps/playground` are shared. Composition (`application.ts`) changes are
 coordinated by the chief-architect, and runtime config and CLIs by the devops-engineer.

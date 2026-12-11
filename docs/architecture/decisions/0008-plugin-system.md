@@ -42,3 +42,11 @@ logs a warning to that effect when it starts a plugin that declares permissions.
   is recorded in `docs/roadmap.md` and will get its own ADR.
 - Manifest, capabilities and permissions are designed so that the same plugin contract can later
   run in an isolated host.
+
+## Update (Phase 2)
+
+The manifest gained `id`, `author`, `license` and `homepage`. Plugins can declare a configuration
+schema, which is validated before `setup`, and contribute content-schema modules (capability
+`content:schema`). `api:routes` and `admin:extensions` are reserved capabilities that the host
+rejects for now. The trust model above is unchanged. Details are in
+[docs/architecture/plugins](../plugins/PLUGIN_ARCHITECTURE.md).

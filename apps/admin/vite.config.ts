@@ -5,7 +5,9 @@ import { defineConfig } from 'vite';
 const SOURCE_CONDITION = '@orven/source';
 const apiTarget = process.env.ORVEN_API_PROXY_TARGET ?? 'http://localhost:3000';
 
-export default defineConfig({
+// Production builds are served by the OrvenCMS server under /admin/ (same origin as the API).
+export default defineConfig(({ command }) => ({
+  base: command === 'build' ? '/admin/' : '/',
   plugins: [react()],
   resolve: {
     conditions: [SOURCE_CONDITION, 'module', 'browser', 'development|production'],
@@ -34,4 +36,4 @@ export default defineConfig({
     },
   },
   build: { sourcemap: true },
-});
+}));

@@ -13,6 +13,7 @@ export type ErrorCode =
   | 'unauthenticated'
   | 'forbidden'
   | 'invalid_state'
+  | 'too_many_requests'
   | 'configuration_invalid'
   | 'internal';
 
@@ -89,6 +90,16 @@ export class ForbiddenError extends OrvenError {
 export class InvalidStateError extends OrvenError {
   constructor(message: string, options: OrvenErrorOptions = {}) {
     super('invalid_state', message, options);
+  }
+}
+
+/** The caller exceeded a rate limit; `retryAfterSeconds` tells when to retry. */
+export class RateLimitError extends OrvenError {
+  readonly retryAfterSeconds: number;
+
+  constructor(retryAfterSeconds: number, message = 'Too many requests, please try again later') {
+    super('too_many_requests', message, { details: { retryAfterSeconds } });
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 

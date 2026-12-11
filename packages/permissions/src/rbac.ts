@@ -24,6 +24,11 @@ export const PERMISSIONS = [
   'menu:write',
   'media:read',
   'media:write',
+  'content:read',
+  'content:create',
+  'content:update',
+  'content:delete',
+  'content:publish',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -32,10 +37,40 @@ const READ_PERMISSIONS: readonly Permission[] = PERMISSIONS.filter((permission) 
   permission.endsWith(':read'),
 );
 
-/** Built-in roles. Custom roles are planned (see ADR 0007). */
+/**
+ * Built-in roles. A role means nothing on its own: it is always granted at a
+ * scope (organization, brand or location), so "Brand Manager" is the `manager`
+ * role at a brand scope and "Location Manager" the same role at a location.
+ *
+ * | Role      | Typical use                                   |
+ * | --------- | --------------------------------------------- |
+ * | `owner`   | Organization owner, everything                |
+ * | `admin`   | Organization admin, everything but deletion   |
+ * | `manager` | Brand or location manager                     |
+ * | `editor`  | Content editor (no publishing, no members)    |
+ * | `viewer`  | Read-only user                                |
+ *
+ * Custom roles are planned (see ADR 0007).
+ */
 export const ROLE_PERMISSIONS = {
   owner: PERMISSIONS,
   admin: PERMISSIONS.filter((permission) => permission !== 'organization:delete'),
+  manager: [
+    ...READ_PERMISSIONS,
+    'member:manage',
+    'brand:update',
+    'location:create',
+    'location:update',
+    'dish:create',
+    'dish:update',
+    'dish:delete',
+    'menu:write',
+    'media:write',
+    'content:create',
+    'content:update',
+    'content:delete',
+    'content:publish',
+  ],
   editor: [
     ...READ_PERMISSIONS,
     'location:update',
@@ -44,6 +79,9 @@ export const ROLE_PERMISSIONS = {
     'dish:delete',
     'menu:write',
     'media:write',
+    'content:create',
+    'content:update',
+    'content:delete',
   ],
   viewer: READ_PERMISSIONS,
 } as const satisfies Record<string, readonly Permission[]>;
@@ -58,6 +96,10 @@ export function isRole(value: unknown): value is Role {
 
 export function roleHasPermission(role: Role, permission: Permission): boolean {
   return (ROLE_PERMISSIONS[role] as readonly Permission[]).includes(permission);
+}
+
+export function isPermission(value: unknown): value is Permission {
+  return typeof value === 'string' && (PERMISSIONS as readonly string[]).includes(value);
 }
 
 /** A role granted to a user at a position in the tenant hierarchy. */

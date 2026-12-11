@@ -25,14 +25,15 @@
   },
   "dependencies": {
     "@hono/zod-openapi": "^1.6.4",
+    "@orven/accounts": "workspace:*",
     "@orven/auth": "workspace:*",
+    "@orven/content": "workspace:*",
     "@orven/core": "workspace:*",
     "@orven/gastronomy": "workspace:*",
     "@orven/logger": "workspace:*",
     "@orven/permissions": "workspace:*",
     "hono": "^4.13.24",
-    "zod": "^4.6.7",
-    "@orven/content": "workspace:*"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@orven/config": "workspace:*"

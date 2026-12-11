@@ -1,0 +1,98 @@
+# Docker for development
+
+Two different things use Docker in this repository:
+
+| Purpose                  | File                                            | Used by                        |
+| ------------------------ | ----------------------------------------------- | ------------------------------ |
+| Local services for `dev` | `infrastructure/development/docker-compose.yml` | `pnpm infra:up` / `infra:down` |
+| Production image         | `infrastructure/docker/Dockerfile`              | self-hosting, release builds   |
+| Production-like stack    | `templates/self-hosted/docker-compose.yml`      | operators, validation          |
+
+## Local development services
+
+```bash
+pnpm infra:up                         # PostgreSQL 16 on 127.0.0.1:5432 (orven/orven, dev only)
+pnpm db:migrate && pnpm db:seed && pnpm dev
+pnpm infra:down                       # stop (data stays in the orvencms-dev_postgres-data volume)
+docker compose -f infrastructure/development/docker-compose.yml --profile s3 up -d   # + MinIO
+```
+
+The credentials in that file are for local development only and are bound to `127.0.0.1`. The
+server itself runs on the host (`pnpm dev`, with `tsx watch`), not in a container.
+
+## Building the production image locally
+
+```bash
+docker build -f infrastructure/docker/Dockerfile -t orvencms/server:dev .
+```
+
+Stages:
+
+1. **base**: `node:22-alpine`, pnpm via corepack (version from `packageManager`).
+2. **deps**: `pnpm fetch` with only the lockfile in the context, into a BuildKit cache mount
+   (`id=orven-pnpm-store`). Source changes do not invalidate this stage.
+3. **build**: `pnpm install --offline --frozen-lockfile` for the server and admin dependency
+   graphs, `turbo run build` (cache mount `id=orven-turbo`), then
+   `pnpm deploy --prod --offline` into `/out`. TypeScript sources, declaration files and tests are
+   removed from the bundle; the admin `dist/` is copied to `/out/admin`.
+4. **runtime**: `node:22-alpine` with `/out` at `/app`, user `node`.
+
+`pnpm deploy` uses the workspace lockfile, so the image gets exactly the locked versions. pnpm 10
+requires `inject-workspace-packages=true` for that mode; the Dockerfile sets it **only for the
+deploy command** (`--config.inject-workspace-packages=true`). The repository setting stays
+unchanged, so workspace packages remain symlinked during development. Do not switch to
+`deploy --legacy`: it re-resolves version ranges against the registry instead of the lockfile.
+
+The `.dockerignore` keeps `node_modules`, `dist`, `.git`, `.env*`, keys and certificates, test
+output, docs, examples, infrastructure and templates out of the build context.
+
+### Behind a TLS-intercepting proxy (corporate networks, sandboxes)
+
+If `pnpm fetch` or `corepack` fails with `SELF_SIGNED_CERT_IN_CHAIN` or
+`unable to get local issuer certificate`, pass your proxy's CA bundle as a **build secret**:
+
+```bash
+docker build \
+  --secret id=ca,src=/path/to/ca-bundle.crt \
+  -f infrastructure/docker/Dockerfile -t orvencms/server:dev .
+```
+
+The secret is mounted at `/run/secrets/ca` only in the two steps that download (`corepack
+install`, `pnpm fetch`). A small wrapper (`with-build-ca`) sets `NODE_EXTRA_CA_CERTS` for that one
+command when the secret is present. The secret is optional (`required=false`); without it, the
+build uses the normal public CAs. The certificate is never written to a layer and never appears
+in `docker history`. Do not `COPY` a CA file into the image or add it via `ARG`/`ENV`: both persist.
+
+If the proxy is only reachable from the host network, add `--network host`. If the registry has
+to be reached through an HTTP proxy, pass it as a build argument for that build
+(`--build-arg HTTPS_PROXY=http://proxy:3128`). Docker treats the `*_PROXY` build arguments as
+predefined: they are not recorded in the image history unless a Dockerfile `ARG` declares them,
+and this Dockerfile does not.
+
+### Inspecting the image
+
+```bash
+docker image inspect -f '{{.Size}}' orvencms/server:dev
+docker history orvencms/server:dev
+docker run --rm orvencms/server:dev id                          # uid=1000(node)
+docker run --rm orvencms/server:dev ls /app /app/node_modules/.pnpm
+```
+
+### Running the production-like stack
+
+Copy the template into a scratch directory so your real `orven.env` never lands in the repository:
+
+```bash
+mkdir -p /tmp/orven-stack && cp templates/self-hosted/docker-compose.yml /tmp/orven-stack/
+cp templates/self-hosted/orven.env.example /tmp/orven-stack/orven.env   # then edit the values
+cd /tmp/orven-stack
+echo "ORVEN_IMAGE=orvencms/server:dev" >> orven.env
+COMPOSE_ENV_FILES=orven.env docker compose -p orven-local up -d --wait
+COMPOSE_ENV_FILES=orven.env docker compose -p orven-local down -v       # removes all data
+```
+
+Over plain HTTP the server still issues `Secure` cookies in production mode. Browsers and curl
+accept them on `http://localhost`. For any other host name, use HTTPS through a reverse proxy.
+
+The measured results of the last full validation are in
+[docker-validation-report.md](docker-validation-report.md).

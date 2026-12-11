@@ -3,7 +3,6 @@ import { Alert, Button, Card, EmptyState, Field, PageHeader } from '../component
 import { describeError, useApi } from '../lib/api';
 import { formatDate } from '../lib/format';
 import { useOrganizations } from '../lib/organization';
-import { useSettings } from '../lib/settings';
 
 function CreateOrganizationForm(props: { onCreated: (id: string) => void }) {
   const api = useApi();
@@ -64,7 +63,6 @@ function CreateOrganizationForm(props: { onCreated: (id: string) => void }) {
 }
 
 export function OrganizationsPage() {
-  const { token } = useSettings();
   const { organizations, current, select, reload, error } = useOrganizations();
 
   return (
@@ -77,9 +75,7 @@ export function OrganizationsPage() {
       <div className="grid grid--two">
         <Card title="Your organizations" flush>
           {organizations.length === 0 ? (
-            <EmptyState title="No organizations">
-              {token ? 'Create one to get started.' : 'Connect in Settings first.'}
-            </EmptyState>
+            <EmptyState title="No organizations">Create one to get started.</EmptyState>
           ) : (
             <table className="table">
               <thead>
@@ -117,16 +113,12 @@ export function OrganizationsPage() {
           )}
         </Card>
         <Card title="New organization">
-          {token ? (
-            <CreateOrganizationForm
-              onCreated={(id) => {
-                select(id);
-                reload();
-              }}
-            />
-          ) : (
-            <p className="muted">Connect in Settings first.</p>
-          )}
+          <CreateOrganizationForm
+            onCreated={(id) => {
+              select(id);
+              reload();
+            }}
+          />
         </Card>
       </div>
     </>

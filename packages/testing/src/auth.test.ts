@@ -27,12 +27,15 @@ describe('test helpers', () => {
         },
       ],
     };
-    const brand = await service.brands.create(actor, organization.id, { name: 'Alpenblick' });
+    const tenant = await service.tenancy.resolve(actor, organization.id, {
+      auth: { method: 'system' },
+    });
+    const brand = await service.brands.create(tenant, { name: 'Alpenblick' });
     await expect(
-      service.locations.create(actor, organization.id, brand.id, fixtures.location()),
+      service.locations.create(tenant, brand.id, fixtures.location()),
     ).resolves.toBeDefined();
     await expect(
-      service.dishes.create(actor, organization.id, fixtures.dish({ brandId: brand.id })),
+      service.dishes.create(tenant, fixtures.dish({ brandId: brand.id })),
     ).resolves.toBeDefined();
   });
 });

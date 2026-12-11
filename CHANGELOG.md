@@ -8,6 +8,60 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Tenancy**: verified `TenantContext` (`@orven/permissions`), central tenant resolution with
+  active brand/location (`X-Orven-Brand` / `X-Orven-Location`), manager role, escalation guard,
+  members API. Application-level enforcement without PostgreSQL RLS (ADR 0009).
+- **Setup and authentication** (`@orven/accounts`): required `ORVEN_DEPLOYMENT_MODE`, atomic
+  first-run setup wizard (advisory lock), scrypt password hashing and policy, server-side sessions
+  in `HttpOnly`/`SameSite=Strict` cookies, CSRF header, login/setup rate limits and lockout,
+  operator recovery CLI (`admin reset-password | grant-owner | status | purge-sessions`), cloud
+  provisioning contract (ADR 0010).
+- **Dynamic content engine** (`@orven/content`): central sealed schema registry with field types,
+  components, dynamic zones (versioned blocks with migrations) and page templates; entries as
+  JSONB with draft/publish, revisions, version history and restore; signed preview links; public
+  delivery with resolved references; media uploads with signature checks; gastronomy blocks
+  (ADR 0011).
+- **Plugins**: manifest `id`, `author`, `license`, `homepage`; configuration schemas; content
+  schema contributions (`content:schema`); reserved `api:routes` / `admin:extensions`.
+- Server serves the admin SPA under `/admin`; readiness fails while migrations are pending.
+- **Admin**: cookie-session sign-in, setup wizard, session-expiry handling, page builder (dynamic
+  zones with drag and drop, move buttons, block picker, SEO, versions, preview, publish), media
+  library and members pages. The token-paste login was removed.
+- **SDK**: cookie-session mode with automatic CSRF header, `withScope` (brand/location headers),
+  and clients for setup, auth, access, members, content, media and delivery.
+- Docs: tenancy, setup/auth, content engine and plugin architecture, guides for self-hosting,
+  authentication, content, page builder, plugins and Docker.
+
+### Changed
+
+- `ORVEN_DEPLOYMENT_MODE` and `ORVEN_PREVIEW_SECRET` are now required server settings.
+  `ORVEN_AUTH_MODE` accepts `none` and defaults to it in self-hosted mode without a local secret.
+- Gastronomy use cases take a `TenantContext` instead of `(actor, organizationId)`.
+- The legacy `defineContentType` API was replaced by the schema registry.
+- **Delivery keeps the published slug**: entries have `publishedSlug` (migration
+  `0003_published_slug`). Renaming a published entry's slug only changes its public URL when the
+  change is published. Published slugs are unique per type, locale and scope. The upgrade backfills
+  `published_slug` from the current slug, which is what delivery used before, so public URLs do not
+  change during the upgrade.
+- **Field flags are enforced by the content service**: `readOnly` values cannot be set or changed
+  by clients (422 `Read-only field`), omitted `hidden` values are kept (top-level fields, groups,
+  single components and block fields), and top-level `localized: false` fields are shared by all
+  translations of a document. The admin marks shared fields and resets read-only values when
+  duplicating a block.
+- **Media is scoped**: assets belong to the organization, a brand or a location (migration
+  `0004_media_scope`, composite foreign keys). `media:read` / `media:write` are checked at the
+  asset's scope, lists apply the access filter in SQL, and assets outside the caller's scope answer
+  404. Uploads accept `brandId` / `locationId`; the admin uploads to the edited entry's scope and
+  offers a scope choice in the library. Brand and location roles can now use media.
+- The page builder inserts blocks at any position ("+ Above" on each block), not only at the end.
+- Docker image rebuilt as a multi-stage `node:22-alpine` build with the admin SPA, a
+  lockfile-exact `pnpm deploy`, a non-root read-only runtime, a media volume and an optional CA
+  build secret (256.3 MB, previously 351.6 MB). The self-hosted compose template runs migrations
+  as a one-shot `migrate` job that gates server startup (ADR 0012). The real configuration file
+  is now `templates/self-hosted/orven.env`.
+
+### Added (0.0.1 foundation)
+
 - Monorepo foundation: pnpm workspaces, Turborepo tasks, shared TypeScript, ESLint and Vitest config,
   package-graph check, GitHub Actions CI (quality, integration, e2e).
 - `@orven/core`: errors, UUIDv7 ids, tenancy scopes, typed event bus, module runtime.
