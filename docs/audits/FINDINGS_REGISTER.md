@@ -73,13 +73,13 @@ test shows that the original behaviour is no longer possible; each record has th
 | SEC-04 | Partially fixed (organization creation needs a platform grant) | `4559c34` |
 | DB-02  | Fixed                                                          | `fef4119` |
 | OPS-04 | Fixed (with DB-02)                                             | `fef4119` |
-| OPS-01 | Fixed except one file the session could not edit (see record)  | `d3bcf45` |
+| OPS-01 | Fixed (CI Docker job still open, see record)                   | `941c376` |
 | SEC-07 | Open (impact reduced by SEC-01)                                | –         |
-| SEC-06 | Fixed (PR #3)                                                  | PR #3     |
-| GAS-02 | Fixed (PR #4, ADR 0015 implemented)                            | PR #4     |
-| DB-03  | Fixed for dishes (with GAS-02)                                 | PR #4     |
-| ADM-01 | Fixed (PR #5)                                                  | PR #5     |
-| GAS-01 | Fixed (PR #6, ADR 0017; archive instead of delete)             | PR #6     |
+| SEC-06 | Fixed (PR #3)                                                  | `658b195` |
+| GAS-02 | Fixed (PR #4, ADR 0015 implemented)                            | `f0da583` |
+| DB-03  | Fixed for dishes (with GAS-02)                                 | `f0da583` |
+| ADM-01 | Fixed (PR #5)                                                  | `7dfe315` |
+| GAS-01 | Fixed (PR #6, ADR 0017; archive instead of delete)             | `4798f17` |
 
 Owner decisions D1, D2 and D6 are recorded as ADR 0014, 0015 and 0016. All other findings are
 unchanged.
@@ -238,7 +238,7 @@ organizations (bearer and session)`, gastronomy service test). Provisioning, quo
   a frozen array or read-only view.
 - **Blocker**: No. · **Prior**: L1.
 - **Status (2026-12-11)**: **Fixed** in PR #3 (branch `claude/sec-06-immutable-authorization`),
-  pending independent review and CI at the time of writing; the PR merge records the outcome.
+  approved by the independent reviewer, CI green, squash-merged as `658b195`.
   - _Fix_: `createAuthorizationSubject` (`@orven/permissions`) builds a deep, frozen copy of a
     subject: the assignment list, every assignment and scope, and the platform permissions. Unknown
     roles, unknown platform permissions and malformed scopes are rejected (`TypeError`). The API
@@ -728,7 +728,7 @@ WHERE status = 'published'`; FK-side indexes; session expiry index. Measure with
   the feature work slips.
 - **Blocker**: Yes (for a hospitality production release). · **Prior**: —.
 - **Status (2026-12-11)**: **Fixed** in PR #6 (branch `claude/gas-01-hospitality-lifecycle`, ADR
-  0017), pending independent review and CI at the time of writing; the PR merge records the outcome.
+  0017), approved by the independent reviewer, CI green, squash-merged as `4798f17`.
   - _Fix_: update use cases, routes, SDK methods and admin forms for organizations (name, locale,
     currency; `organization:update`), brands (`brand:update` at the brand) and locations (name,
     slug, time zone, address, opening hours; `location:update` at the location), all
@@ -769,8 +769,8 @@ WHERE status = 'published'`; FK-side indexes; session expiry index. Measure with
   changed. An editor then cannot change live allergen or price data.
 - **Blocker**: Yes, unless the owner explicitly accepts the risk. · **Prior**: —.
 - **Status (2026-12-11)**: **Fixed** in PR #4 (branch `claude/gas-02-dish-publication`), the full
-  model of ADR 0015 rather than the interim guard; pending independent review and CI at the time
-  of writing, and the PR merge records the outcome.
+  model of ADR 0015 rather than the interim guard; approved by the independent reviewer, CI green,
+  squash-merged as `f0da583`.
   - _Fix_: new permission `dish:publish` (owner, admin, manager; not editor or viewer). The dish
     row is the working copy; publishing writes an immutable snapshot (`dish_versions`, migration
     `0006_dish_publication`) in the same transaction, and delivery reads only the latest snapshot
@@ -849,8 +849,8 @@ over HTTP`); `tests/integration/src/tenancy.test.ts` (`GAS-02: …`, real server
 - **Remediation**: evaluate `can(permission, scopeOfResource)` on the client from `grants` (share the
   `can` logic via the SDK), or make `/access` return per-scope permissions.
 - **Blocker**: Yes. · **Prior**: —.
-- **Status (2026-12-11)**: **Fixed** in PR #5 (branch `claude/adm-01-scoped-admin`), pending
-  independent review and CI at the time of writing; the PR merge records the outcome.
+- **Status (2026-12-11)**: **Fixed** in PR #5 (branch `claude/adm-01-scoped-admin`), approved by
+  the independent reviewer, CI green, squash-merged as `7dfe315`.
   - _Fix_: the server computes per-scope permissions (`describeAccessByScope` in
     `@orven/permissions`, from `tenant.permissionsAt`). `/access` returns them as `scopes` and
     `permissionsAnywhere`. The admin (`apps/admin/src/lib/access.ts`, `canAt`) shows navigation
@@ -1066,7 +1066,8 @@ over HTTP`); `tests/integration/src/tenancy.test.ts` (`GAS-02: …`, real server
   defensively.
 - **Blocker**: Yes. · **Prior**: M11 (severity raised).
 - **Status (2026-12-11)**: **Fixed in templates, Dockerfile, CI and docs** in commit `d3bcf45`
-  (branch `claude/production-hardening-phase1-1797002952`, PR #2); one stale reference remains (below).
+  (branch `claude/production-hardening-phase1-1797002952`, PR #2); the last stale reference was fixed
+  in `163cc02` on the same branch, both included in the PR #2 squash `941c376`.
   - _Fix_: the template builds the image from the checkout (`image: ${ORVEN_IMAGE:-orven-server:local}`,
     `build:`, `pull_policy: build`), so nothing is pulled for the server; docs describe build,
     upgrade (`git pull` + `docker compose build`) and rollback without a registry; node and postgres
@@ -1080,11 +1081,10 @@ over HTTP`); `tests/integration/src/tenancy.test.ts` (`GAS-02: …`, real server
     image and compose smoke test (build, migrate, health, readiness, setup 201/409, platform grants,
     database outage, persistence across `down`/`up`, `down -v`) passed on 2026-12-11; image runs as
     `node` (uid 1000), `docker history` shows no secrets.
-  - _Remaining limitations_: `templates/self-hosted/.env.example` line 4 still says
-    `ORVEN_IMAGE=orvencms/server:latest`; editing that file was not permitted in this session, and
-    the guard fails until it is changed to `orven-server:local`. With `pull_policy: build` that value
-    would only name the local build, not pull it. The `orvencms` namespace is not registered (owner
-    action). The CI Docker job (WP-5.1) is not yet implemented.
+  - _Remaining limitations_: the `orvencms` namespace is not registered (owner action). The CI
+    Docker job (WP-5.1) is not yet implemented. (The earlier note about a stale image reference in
+    the self-hosted template's environment example is obsolete: `163cc02` changed it, and
+    `pnpm check:images` passes on `main`.)
 
 #### OPS-02 · Medium · CI / deployment
 

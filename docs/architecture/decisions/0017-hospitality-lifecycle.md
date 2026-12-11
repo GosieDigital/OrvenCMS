@@ -44,7 +44,10 @@ Brands and locations get `archived_at`. Archiving is reversible and deletes noth
   `location:create` at its brand: whoever may open venues for a brand may close them.
 - An archived brand or location is read-only (`409 invalid_state` on update) and accepts nothing
   new: no locations, dishes (create, move into, or restore a version into it), content entries or
-  media uploads. The content engine enforces this through an optional `assertScopeWritable` hook
+  media uploads. Only the location rule is atomic (below). The dish, entry and media checks are
+  best-effort: they run before the write without locking the brand or location, so an item created
+  concurrently with an archive can still land in the just-archived scope, where it stays visible
+  and editable. Locking those writes like location writes is a possible follow-up. The content engine enforces this through an optional `assertScopeWritable` hook
   that the gastronomy package provides (`createGastronomyScopeWriteGuard`), called after the
   permission check, so state never leaks to callers without permission.
 - A brand cannot be archived while it has active locations (`409`). The rule is atomic in
@@ -54,6 +57,8 @@ Brands and locations get `archived_at`. Archiving is reversible and deletes noth
   can only be restored while its brand is active.
 - Lists return active records by default; `includeArchived=true` adds archived ones. Archived
   records stay readable by id and keep their slug reserved.
+- **Role assignments** into an archived brand or location are not refused, so people can still be
+  given (read) access to its history.
 - **Organizations** are not archived or deleted. That needs a decision on billing, members and
   cloud provisioning, and stays out of scope.
 
@@ -63,6 +68,12 @@ Brands and locations get `archived_at`. Archiving is reversible and deletes noth
   pages or dishes, and existing entries remain editable and publishable. Unpublishing is a separate,
   explicit action by someone with the publish permission. This keeps archive non-destructive and
   avoids a single click taking pages offline.
+- **Draft content can still reference archived brands and locations** (block references are
+  checked for existence, not for archive state); with the rule above, those references keep
+  resolving.
+- **Slugs and organization defaults take effect immediately.** Changing a brand slug or the
+  organization's default locale or currency changes delivery and URLs at once, with no redirect or
+  history.
 - **Location data is not versioned.** Unlike dishes, a location edit is visible in delivery
   immediately. Editors hold `location:update`, so an editor can change public opening hours and
   addresses without review. This matches the existing role table; if review is wanted, a

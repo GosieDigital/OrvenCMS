@@ -13,8 +13,10 @@ const NONE: ReadonlySet<string> = new Set();
  * server lists the organization and every scope the caller has a grant at,
  * each with what the caller may do there (enclosing grants included). This
  * only looks the resource's scope up: its location, else its brand, else the
- * organization. No role logic lives in the admin, and nothing is widened:
- * a brand grant never applies to another brand or to the organization.
+ * organization. Roles are never evaluated here, and nothing is widened: a
+ * brand grant never applies to another brand or to the organization. The one
+ * rule mirrored from the server is in `levelsWith` (a grant applies at its own
+ * level and below), used only to choose which creation targets to offer.
  *
  * Only used to adapt the UI; the server authorizes every request.
  */
