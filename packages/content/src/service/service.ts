@@ -795,11 +795,16 @@ export function createContentService(deps: ContentServiceDependencies) {
       });
       await assertReferencesExist(tenant, result.references, entry.locale);
       const timestamp = now();
+      // Publishing is a write like any other: it advances the revision, in the same
+      // compare-and-set statement (and transaction) that stores the version (DB-01).
+      // A save or publish still based on `entry.revision` then fails with 409
+      // instead of overwriting the publication with stale columns.
+      const revision = entry.revision + 1;
       const version: ContentEntryVersion = {
         id: generateId(),
         organizationId: entry.organizationId,
         entryId: entry.id,
-        revision: entry.revision,
+        revision,
         schemaVersion: entry.schemaVersion,
         template: entry.template,
         title: entry.title,
@@ -817,7 +822,8 @@ export function createContentService(deps: ContentServiceDependencies) {
           publishedTitle: entry.title,
           publishedSlug: entry.slug,
           publishedTemplate: entry.template,
-          publishedRevision: entry.revision,
+          revision,
+          publishedRevision: revision,
           publishedAt: timestamp,
           updatedBy: tenant.userId,
           updatedAt: timestamp,
