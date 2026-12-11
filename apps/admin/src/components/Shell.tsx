@@ -24,8 +24,8 @@ const NAVIGATION: { section: string; items: NavItem[] }[] = [
     section: 'Hospitality',
     items: [
       { to: '/organizations', label: 'Organizations', icon: '▦' },
-      { to: '/locations', label: 'Locations', icon: '⌖' },
-      { to: '/dishes', label: 'Dishes', icon: '◍' },
+      { to: '/locations', label: 'Locations', icon: '⌖', permission: 'location:read' },
+      { to: '/dishes', label: 'Dishes', icon: '◍', permission: 'dish:read' },
     ],
   },
   {

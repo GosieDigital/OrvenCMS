@@ -323,6 +323,35 @@ test('Scenario D: a brand manager works in the admin within the brand only (ADM-
   await expect(page.getByRole('row', { name: new RegExp(ADMIN.email) })).toHaveCount(0);
   await expect(page.getByRole('alert')).toHaveCount(0);
 
+  // Hospitality pages offer only what the role may do there (ADM-04); the server checks again.
+  for (const area of ['Organizations', 'Locations', 'Dishes']) {
+    await expect(navigation.getByRole('link', { name: area, exact: true })).toBeVisible();
+  }
+  await navigation.getByRole('link', { name: 'Locations', exact: true }).click();
+  // Its own brand can be edited (brand:update at the brand); the other brand is not listed
+  // at all (no brand:read there). Creating and archiving brands needs an organization-wide grant.
+  await expect(page.getByRole('button', { name: 'Edit brand Trattoria' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /brand Sushi Bar/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add brand' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Edit brand Trattoria' }).click();
+  await expect(page.getByRole('button', { name: 'Save brand' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Archive brand' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  // New locations only under the manager's brand.
+  await expect(page.getByLabel('Brand', { exact: true }).locator('option')).toHaveText([
+    'Trattoria',
+  ]);
+  // Organization settings need organization:update.
+  await navigation.getByRole('link', { name: 'Organizations', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Organizations', level: 1 })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save organization' })).toHaveCount(0);
+  // New dishes only in the manager's brand, never organization-wide.
+  await navigation.getByRole('link', { name: 'Dishes', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Dishes', level: 1 })).toBeVisible();
+  await expect(page.getByLabel('Brand', { exact: true }).locator('option')).toHaveText([
+    'Trattoria',
+  ]);
+
   // The server describes access per scope, naming only the manager's own brand.
   const access = await json<{
     permissions: string[];

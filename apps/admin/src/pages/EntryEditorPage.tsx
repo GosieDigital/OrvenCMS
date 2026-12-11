@@ -597,7 +597,13 @@ function EntryEditor(props: {
           <Card title="Danger zone">
             <Button
               variant="danger"
-              disabled={!can('content:delete') || busy !== null}
+              // Deleting a published entry takes it offline: the server also requires
+              // content:publish then (ADM-04).
+              disabled={
+                !can('content:delete') ||
+                (entry.publishedRevision !== null && !canPublish) ||
+                busy !== null
+              }
               onClick={onDelete}
             >
               Delete entry
