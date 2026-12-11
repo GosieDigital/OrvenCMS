@@ -83,6 +83,9 @@ async function createOrganization(name: string) {
     basePrice: null,
     status: 'draft',
     publishedAt: null,
+    revision: 1,
+    publishedVersion: null,
+    publishedRevision: null,
     createdAt: now(),
     updatedAt: now(),
   });

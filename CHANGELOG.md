@@ -6,7 +6,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-### Scoped roles in the admin (production hardening Phase 2)
+### Security and reliability (production hardening Phase 2)
+
+- **GAS-02 / DB-03, dish publication (ADR 0015)**: editing a dish no longer changes what guests
+  see. Publishing needs the new permission `dish:publish` (owner, admin, manager; not editor) and
+  writes an immutable snapshot that delivery serves; edits stay in the working copy until the next
+  publish. Every dish write is compare-and-set on `revision`: a stale or weak `If-Match` is
+  `412 Precondition Failed` (`precondition_failed`), a write that loses a race after that check is
+  `409`.
+  Migration `0006_dish_publication`: published dishes get snapshot 1 with their current content;
+  archived and draft dishes become drafts.
+  - New endpoints: `POST …/dishes/{dishId}/publish`, `…/unpublish`, `GET …/versions`,
+    `POST …/versions/{version}/restore`. Dish responses add `revision`, `publishedVersion` and
+    `hasUnpublishedChanges`, and an `ETag`.
+  - **API changes**: dish status `archived` is now `unpublished` (filter and responses). The
+    request value `archived` is still accepted but deprecated. Setting `status` in `PATCH` or
+    `status: 'published'` on create now requires `dish:publish` (403 for editors), and so does
+    deleting a dish that has been published. Unpublished to published is now allowed.
+  - SDK: `dishes.publish`, `unpublish`, `versions`, `restoreVersion`, a `revision` option on
+    writes, and `DISH_STATUSES`.
 
 - **ADM-01**: brand- and location-scoped roles can use the admin. `GET
   /v1/organizations/{organizationId}/access` adds `scopes` (the caller's permissions at the

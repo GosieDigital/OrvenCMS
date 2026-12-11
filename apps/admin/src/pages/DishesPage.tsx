@@ -149,7 +149,7 @@ function CreateDishForm(props: {
   );
 }
 
-const STATUS_TONE = { draft: 'warning', published: 'success', archived: 'neutral' } as const;
+const STATUS_TONE = { draft: 'warning', published: 'success', unpublished: 'neutral' } as const;
 
 function DishRow(props: {
   dish: DishDto;
@@ -185,27 +185,43 @@ function DishRow(props: {
       <td>{formatMoney(dish.basePrice, props.organization.defaultLocale)}</td>
       <td>
         <Badge tone={STATUS_TONE[dish.status]}>{humanize(dish.status)}</Badge>
+        {dish.hasUnpublishedChanges && (
+          <div className="muted">Unpublished changes: guests still see the published version.</div>
+        )}
       </td>
       <td style={{ whiteSpace: 'nowrap' }}>
-        <Button
-          variant="secondary"
-          onClick={() =>
-            run(() =>
-              api.dishes.update(props.organization.id, dish.id, {
-                status: dish.status === 'published' ? 'draft' : 'published',
-              }),
-            )
-          }
-          disabled={dish.status === 'archived'}
-        >
-          {dish.status === 'published' ? 'Unpublish' : 'Publish'}
-        </Button>{' '}
+        {dish.status === 'published' && (
+          <Button
+            variant="secondary"
+            onClick={() =>
+              run(() =>
+                api.dishes.unpublish(props.organization.id, dish.id, { revision: dish.revision }),
+              )
+            }
+          >
+            Unpublish
+          </Button>
+        )}{' '}
+        {(dish.status !== 'published' || dish.hasUnpublishedChanges) && (
+          <Button
+            variant="secondary"
+            onClick={() =>
+              run(() =>
+                api.dishes.publish(props.organization.id, dish.id, { revision: dish.revision }),
+              )
+            }
+          >
+            {dish.status === 'published' ? 'Publish changes' : 'Publish'}
+          </Button>
+        )}{' '}
         <Button
           variant="secondary"
           aria-label={`Delete ${dish.name}`}
           onClick={() => {
             if (globalThis.confirm(`Delete "${dish.name}"?`))
-              run(() => api.dishes.delete(props.organization.id, dish.id));
+              run(() =>
+                api.dishes.delete(props.organization.id, dish.id, { revision: dish.revision }),
+              );
           }}
         >
           Delete
@@ -282,7 +298,7 @@ export function DishesPage() {
     <>
       <PageHeader
         title="Dishes"
-        description="Your dish catalog with allergens, dietary information and base prices."
+        description="Your dish catalog with allergens, dietary information and base prices. Changes reach guests only when a dish is published (managers and administrators)."
       />
       <RequireOrganization>
         {(organization) => <DishesView organization={organization} />}

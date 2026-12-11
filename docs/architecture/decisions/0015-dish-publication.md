@@ -1,6 +1,6 @@
 # 0015 – Dish publication model
 
-- Status: Accepted (decision only; implementation _Not yet implemented_)
+- Status: Accepted; implemented (migration `0006_dish_publication`, GAS-02 and DB-03)
 - Date: 2026-12-11
 - Extends: [0007](0007-authentication-and-authorization.md),
   [0011](0011-dynamic-content-engine.md)
@@ -40,8 +40,9 @@ published dish first unpublishes it.
 - So a change to a published dish is not visible until someone with `dish:publish` publishes again.
   This applies to allergen, additive and dietary-label changes too.
 - Every state-changing write (update, publish, unpublish, restore) advances a `revision`. Updates
-  and publishes take the expected revision (compare-and-set, `If-Match` in the API) and fail with
-  409 on a mismatch (DB-03). A missing row is 404.
+  and publishes take the expected revision (compare-and-set, `If-Match` in the API). A stated
+  revision that is not current fails with 412 (RFC 9110; a weak `W/` validator never matches); a
+  write that loses a race after that check fails with 409 (DB-03). A missing row is 404.
 - The admin shows when the working copy differs from the published snapshot.
 
 ### Permissions
@@ -69,6 +70,31 @@ Until the model is implemented (roadmap WP-4.3), the interim guard WP-1.8 applie
 `dish:publish` (or `content:publish`, if `dish:publish` is not yet defined) whenever a dish's
 status becomes `published` or a published dish is changed. GAS-02 stays open until either the
 guard or the full model is implemented and tested.
+
+### Implementation notes
+
+- API: `POST /v1/organizations/{organizationId}/dishes/{dishId}/publish`, `…/unpublish`,
+  `GET …/versions`, `POST …/versions/{version}/restore`. Dish responses carry `revision`,
+  `publishedVersion` and `hasUnpublishedChanges`, and the revision as `ETag`; writes accept
+  `If-Match`.
+- The request value `archived` is deprecated: on update it means `unpublished` (or nothing for a
+  draft), on create it means `draft`. `status` in `PATCH` stays accepted as a deprecated way to
+  publish or unpublish, with the same `dish:publish` requirement.
+- Publication checks `dish:publish` at the working copy's scope and at the scope of the delivered
+  snapshot, so moving a dish to another brand does not let that brand withdraw or replace the
+  first brand's public dish.
+- Deleting a dish that has ever been published needs `dish:publish`, because it also removes the
+  kept snapshots.
+- Publishing an unpublished dish without edits writes a new snapshot identical to the previous
+  one, so the history grows by one version per unpublish/publish cycle. This is accepted.
+- Restoring the currently published snapshot onto a working copy with unpublished changes still
+  reports `hasUnpublishedChanges` until the next publish (the flag compares revisions, not
+  content). This is cosmetic.
+- `dish.created` and `dish.updated` events carry the working copy, unpublished edits included.
+  Events are in-process only today; a future outbox or webhooks must expose only the publication
+  events (`dish.published`, `dish.unpublished`) as delivered data.
+- Upgrade: published dishes get snapshot 1 with their current content (delivery does not change).
+  `archived` and `draft` dishes were not delivered and become drafts; no snapshot is invented.
 
 ## Consequences
 

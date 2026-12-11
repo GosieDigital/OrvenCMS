@@ -91,6 +91,7 @@ describe('migration upgrade paths', () => {
       'Up 0003_published_slug',
       'Up 0004_media_scope',
       'Up 0005_platform_grants',
+      'Up 0006_dish_publication',
     ]);
     // No installation row (setup never ran): nobody receives a platform grant.
     expect(await count(db, 'platform_grants')).toBe(0);
@@ -183,6 +184,7 @@ describe('migration upgrade paths', () => {
       'Up 0003_published_slug',
       'Up 0004_media_scope',
       'Up 0005_platform_grants',
+      'Up 0006_dish_publication',
     ]);
 
     const rows = await sql<{ id: string; publishedSlug: string | null }>`
@@ -222,6 +224,7 @@ describe('migration upgrade paths', () => {
       db,
     );
 
+    expect(await migrateDown(db)).toEqual(['Down 0006_dish_publication']);
     expect(await migrateDown(db)).toEqual(['Down 0005_platform_grants']);
     expect(await migrateDown(db)).toEqual(['Down 0004_media_scope']);
     // The asset survives the rollback but loses its scope (organization-wide).
@@ -231,6 +234,7 @@ describe('migration upgrade paths', () => {
       'Up 0003_published_slug',
       'Up 0004_media_scope',
       'Up 0005_platform_grants',
+      'Up 0006_dish_publication',
     ]);
     const scope = await sql<{ brandId: string | null }>`
       SELECT brand_id FROM media_assets WHERE id = ${asset}`.execute(db);
@@ -243,7 +247,10 @@ describe('migration upgrade paths', () => {
     await sql`
       INSERT INTO installation (deployment_mode, settings, completed_by)
       VALUES ('self-hosted', '{}'::jsonb, ${ids.owner})`.execute(db);
-    expect(await migrateToLatest(db)).toEqual(['Up 0005_platform_grants']);
+    expect(await migrateToLatest(db)).toEqual([
+      'Up 0005_platform_grants',
+      'Up 0006_dish_publication',
+    ]);
     const grants = await sql<{ userId: string; permission: string; source: string }>`
       SELECT user_id, permission, source FROM platform_grants ORDER BY permission`.execute(db);
     expect(grants.rows).toEqual([
@@ -255,7 +262,66 @@ describe('migration upgrade paths', () => {
       sql`INSERT INTO platform_grants (user_id, permission, source)
           VALUES (${ids.editor}, 'platform:everything', 'test')`.execute(db),
     ).rejects.toThrow();
+    expect(await migrateDown(db)).toEqual(['Down 0006_dish_publication']);
     expect(await migrateDown(db)).toEqual(['Down 0005_platform_grants']);
-    expect(await migrateToLatest(db)).toEqual(['Up 0005_platform_grants']);
+    expect(await migrateToLatest(db)).toEqual([
+      'Up 0005_platform_grants',
+      'Up 0006_dish_publication',
+    ]);
+  });
+
+  it('0006 keeps delivering published dishes and invents no snapshot for others (GAS-02)', async () => {
+    const db = await databaseAt('0005_platform_grants');
+    const ids = await seedPhaseOne(db);
+    const archived = generateId();
+    await sql`
+      INSERT INTO dishes (id, organization_id, brand_id, name, slug, status, published_at)
+      VALUES (${archived}, ${ids.organization}, null, 'Old', 'old', 'archived', now())`.execute(db);
+    expect(await migrateToLatest(db)).toEqual(['Up 0006_dish_publication']);
+
+    const repos = createPostgresRepositories(database?.db as never);
+    // The published dish is delivered unchanged, from snapshot 1.
+    expect(await repos.gastronomy.dishes.findById(ids.organization, ids.dish)).toMatchObject({
+      status: 'published',
+      revision: 1,
+      publishedVersion: 1,
+      publishedRevision: 1,
+    });
+    const delivered = await repos.gastronomy.dishes.findPublishedByIds(ids.organization, [
+      ids.dish,
+      ids.orgDish,
+      archived,
+    ]);
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0]).toMatchObject({
+      id: ids.dish,
+      version: 1,
+      snapshot: {
+        brandId: ids.brand,
+        name: 'Tagliatelle',
+        slug: 'tagliatelle',
+        description: null,
+        allergens: ['gluten', 'eggs'],
+        dietaryTags: ['vegetarian'],
+        basePrice: { amountMinor: 1450, currency: 'EUR' },
+      },
+    });
+    // Drafts and archived dishes were not delivered and become drafts without snapshots.
+    for (const id of [ids.orgDish, archived]) {
+      expect(await repos.gastronomy.dishes.findById(ids.organization, id)).toMatchObject({
+        status: 'draft',
+        publishedVersion: null,
+      });
+    }
+    expect(await count(db, 'dish_versions')).toBe(1);
+
+    // Rolling back keeps the working copies; `unpublished` becomes `archived`.
+    await sql`
+      UPDATE dishes SET status = 'unpublished', revision = 2 WHERE id = ${ids.dish}`.execute(db);
+    expect(await migrateDown(db)).toEqual(['Down 0006_dish_publication']);
+    const status = await sql<{ status: string }>`
+      SELECT status FROM dishes WHERE id = ${ids.dish}`.execute(db);
+    expect(status.rows[0]?.status).toBe('archived');
+    expect(await migrateToLatest(db)).toEqual(['Up 0006_dish_publication']);
   });
 });

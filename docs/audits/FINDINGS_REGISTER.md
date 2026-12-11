@@ -76,6 +76,8 @@ test shows that the original behaviour is no longer possible; each record has th
 | OPS-01 | Fixed except one file the session could not edit (see record)  | `d3bcf45` |
 | SEC-07 | Open (impact reduced by SEC-01)                                | –         |
 | SEC-06 | Fixed (PR #3)                                                  | PR #3     |
+| GAS-02 | Fixed (PR #4, ADR 0015 implemented)                            | PR #4     |
+| DB-03  | Fixed for dishes (with GAS-02)                                 | PR #4     |
 | ADM-01 | Fixed (PR #5)                                                  | PR #5     |
 
 Owner decisions D1, D2 and D6 are recorded as ADR 0014, 0015 and 0016. All other findings are
@@ -430,6 +432,13 @@ controlled scope headers never widen a scoped role`, plus the existing forged-he
 - **Remediation**: `revision` column with compare-and-set and an `If-Match`-style API, or
   column-level partial updates; map a missing row to `NotFoundError`.
 - **Blocker**: No (recommended before GA; part of GAS-02 work). · **Prior**: —.
+- **Status (2026-12-11)**: **Fixed for dishes** in PR #4 (with GAS-02; pending review and CI at
+  the time of writing). Dishes carry a `revision`; every write (update, publish, unpublish,
+  restore, delete) is compare-and-set in SQL and answers 409 on a stale revision. Clients send the
+  revision they read in `If-Match` (the API returns it as `ETag`). A row that vanishes between
+  read and write is a 409 conflict, not a 500. Tests: `gastronomy.integration.test.ts` (eight
+  concurrent writers, one wins; racing publications create one snapshot; a racing edit is never
+  delivered).
 
 #### DB-04 · Medium · content / accounts / media
 
@@ -735,6 +744,27 @@ WHERE status = 'published'`; FK-side indexes; session expiry index. Measure with
   `dish:publish` permission, whenever a dish's status is set to `published` or a published dish is
   changed. An editor then cannot change live allergen or price data.
 - **Blocker**: Yes, unless the owner explicitly accepts the risk. · **Prior**: —.
+- **Status (2026-12-11)**: **Fixed** in PR #4 (branch `claude/gas-02-dish-publication`), the full
+  model of ADR 0015 rather than the interim guard; pending independent review and CI at the time
+  of writing, and the PR merge records the outcome.
+  - _Fix_: new permission `dish:publish` (owner, admin, manager; not editor or viewer). The dish
+    row is the working copy; publishing writes an immutable snapshot (`dish_versions`, migration
+    `0006_dish_publication`) in the same transaction, and delivery reads only the latest snapshot
+    of a published dish. `dish:update` edits the working copy only; any status change (the
+    deprecated `status` field, `POST …/publish`, `…/unpublish`, `…/versions/{n}/restore`) and
+    deleting a dish that has been published require `dish:publish`, at the working copy's scope
+    and at the delivered snapshot's scope. States are `draft`, `published`, `unpublished`.
+  - _Regression tests_: `packages/gastronomy/src/dish-publication.test.ts` (reproductions: an
+    editor publishing through `status`, creating a published dish, changing delivered allergens,
+    unpublishing, restoring and deleting; organization, brand and location scopes; cross-
+    organization 404s; snapshot immutability); `packages/api/src/api.test.ts` (`dish publication
+over HTTP`); `tests/integration/src/tenancy.test.ts` (`GAS-02: …`, real server and PostgreSQL:
+    an editor's allergen change is not delivered until a manager publishes);
+    `packages/database/src/repositories/gastronomy.integration.test.ts` and the `0006` upgrade test
+    in `migrations.integration.test.ts`.
+  - _Not covered_: deleting a dish still removes it from pages that reference it (GAS-03); the
+    admin does not yet hide publish actions from roles without `dish:publish` (ADM-04; the server
+    refuses them).
 
 #### GAS-03 · Medium · gastronomy
 

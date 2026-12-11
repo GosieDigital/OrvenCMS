@@ -193,11 +193,12 @@ export function createApi(deps: ApiDependencies): OpenAPIHono<ApiEnv> {
           'Authorization',
           'Content-Type',
           'X-Request-Id',
+          'If-Match',
           BRAND_HEADER,
           LOCATION_HEADER,
         ],
         allowMethods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
-        exposeHeaders: ['X-Request-Id', 'Retry-After'],
+        exposeHeaders: ['X-Request-Id', 'Retry-After', 'ETag'],
         // Cookie sessions are same-origin only; cross-origin callers use bearer tokens.
         credentials: false,
         maxAge: 600,

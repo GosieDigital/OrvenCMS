@@ -961,6 +961,115 @@ describe('scoped roles inside one organization', () => {
     ).toBe(200);
   });
 
+  it('GAS-02: a brand editor edits dishes but only a manager changes what guests see', async () => {
+    const a = orgPath(A.org);
+    const editor = users.editor;
+    const manager = users.manager;
+    // Reproduction of GAS-02: an editor publishing allergen data directly.
+    expect(
+      await statusOf(editor, 'POST', `${a}/dishes`, {
+        name: 'Risotto',
+        brandId: A.brand1,
+        allergens: ['milk'],
+        status: 'published',
+      }),
+    ).toBe(403);
+    const dish = await json<Ref & { revision: number }>(
+      request(server, 'POST', `${a}/dishes`, {
+        session: editor,
+        body: { name: 'Risotto', brandId: A.brand1, allergens: ['milk'] },
+      }),
+      201,
+    );
+    const dishPath = `${a}/dishes/${dish.id}`;
+    expect(await statusOf(editor, 'PATCH', dishPath, { status: 'published' })).toBe(403);
+    expect(await statusOf(editor, 'POST', `${dishPath}/publish`)).toBe(403);
+    // Brand 2's dish and organization-level publishing stay out of reach for brand 1's manager.
+    expect(await statusOf(manager, 'POST', `${a}/dishes/${dishes.a2}/publish`)).toBe(403);
+    expect(await statusOf(users.locationEditor, 'POST', `${dishPath}/publish`)).toBe(403);
+    expect(await statusOf(users.viewer, 'POST', `${dishPath}/publish`)).toBe(403);
+    // Organization B cannot see or publish it.
+    expect(await statusOf(bob, 'POST', `${orgPath(B.org)}/dishes/${dish.id}/publish`)).toBe(404);
+    expect(await statusOf(bob, 'POST', `${dishPath}/publish`)).toBe(404);
+
+    await json(request(server, 'POST', `${dishPath}/publish`, { session: manager }), 200);
+
+    // A published page shows the dish to guests.
+    const page = await json<Ref>(
+      request(server, 'POST', `${a}/content/entries`, {
+        session: alice,
+        body: {
+          contentType: 'page',
+          locale: 'en',
+          template: 'standard',
+          title: 'Allergens',
+          slug: 'allergen-check',
+          data: {
+            layout: [
+              {
+                id: 'dishes-1',
+                type: 'featured-dishes',
+                version: 1,
+                data: { dishes: [{ id: dish.id }] },
+              },
+            ],
+          },
+        },
+      }),
+      201,
+    );
+    await json(
+      request(server, 'POST', `${a}/content/entries/${page.id}/publish`, { session: alice }),
+      200,
+    );
+    const deliveredAllergens = async () => {
+      const response = await fetch(
+        `${server.baseUrl}/delivery/v1/${A.org}/page/allergen-check?locale=en`,
+      );
+      const body = (await response.json()) as {
+        included: { dish?: Record<string, { allergens: string[]; name: string }> };
+      };
+      return body.included.dish?.[dish.id];
+    };
+    expect(await deliveredAllergens()).toMatchObject({ allergens: ['milk'] });
+
+    // The editor removes an allergen: the working copy changes, guests still see "milk".
+    const edited = await json<{ revision: number; hasUnpublishedChanges: boolean }>(
+      request(server, 'PATCH', dishPath, { session: editor, body: { allergens: [] } }),
+      200,
+    );
+    expect(edited.hasUnpublishedChanges).toBe(true);
+    expect(await deliveredAllergens()).toMatchObject({ allergens: ['milk'] });
+    expect(await statusOf(editor, 'POST', `${dishPath}/unpublish`)).toBe(403);
+    expect(await statusOf(editor, 'DELETE', dishPath)).toBe(403);
+
+    // A stale revision fails the precondition (412); the current one publishes the change.
+    expect(
+      await statusOf(manager, 'POST', `${dishPath}/publish`, undefined, {
+        'if-match': `"${String(dish.revision)}"`,
+      }),
+    ).toBe(412);
+    await json(
+      request(server, 'POST', `${dishPath}/publish`, {
+        session: manager,
+        headers: { 'if-match': `"${String(edited.revision)}"` },
+      }),
+      200,
+    );
+    expect(await deliveredAllergens()).toMatchObject({ allergens: [] });
+    const versions = await json<{ data: { version: number }[] }>(
+      request(server, 'GET', `${dishPath}/versions`, { session: editor }),
+      200,
+    );
+    expect(versions.data.map((version) => version.version)).toEqual([2, 1]);
+
+    // Unpublishing takes it offline; the editor still cannot delete it.
+    await json(request(server, 'POST', `${dishPath}/unpublish`, { session: manager }), 200);
+    expect(await deliveredAllergens()).toBeUndefined();
+    expect(await statusOf(editor, 'DELETE', dishPath)).toBe(403);
+    expect(await statusOf(manager, 'DELETE', dishPath)).toBe(204);
+  });
+
   it('confines a location editor to its location', async () => {
     const a = orgPath(A.org);
     const session = users.locationEditor;

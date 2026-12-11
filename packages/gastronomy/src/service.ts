@@ -1,5 +1,6 @@
-import { transitionPublication } from '@orven/content';
 import {
+  PreconditionFailedError,
+  InvalidStateError,
   NotFoundError,
   ValidationError,
   brandScope,
@@ -29,10 +30,15 @@ import { idSchema, pageQuerySchema, slugify, type Page, type PageQuery } from '.
 import {
   createDishInputSchema,
   dishListFilterSchema,
+  hasUnpublishedChanges,
+  snapshotOf,
   updateDishInputSchema,
   type CreateDishInput,
   type Dish,
   type DishListFilter,
+  type DishSnapshot,
+  type DishVersion,
+  type RequestedDishStatus,
   type UpdateDishInput,
 } from './dish.js';
 import type { GastronomyEvents } from './events.js';
@@ -79,6 +85,49 @@ function dishScope(dish: Pick<Dish, 'organizationId' | 'brandId'>): ResourceScop
   return dish.brandId === null
     ? organizationScope(dish.organizationId)
     : brandScope(dish.organizationId, dish.brandId);
+}
+
+/** Options of dish writes. */
+export interface DishWriteOptions {
+  /**
+   * The revision the caller last read (`If-Match`). A mismatch is a 409, so a
+   * stale client cannot overwrite someone else's change (DB-03). Every write
+   * also compares against the revision it loaded, whether or not this is set.
+   */
+  expectedRevision?: number | undefined;
+}
+
+const STALE_DISH = 'The dish was changed by someone else; reload and retry';
+
+function checkRevision(dish: Dish, expectedRevision: number | undefined): void {
+  if (expectedRevision !== undefined && expectedRevision !== dish.revision) {
+    throw new PreconditionFailedError(STALE_DISH, {
+      details: { currentRevision: dish.revision },
+    });
+  }
+}
+
+const sameSnapshot = (left: DishSnapshot, right: DishSnapshot): boolean =>
+  JSON.stringify(left) === JSON.stringify(right);
+
+/**
+ * Maps a requested status (including the deprecated `archived` and `draft`
+ * values of the pre-ADR-0015 API) to a publication operation on `current`.
+ */
+function requestedTransition(
+  current: Dish['status'],
+  requested: RequestedDishStatus | undefined,
+): 'publish' | 'unpublish' | undefined {
+  if (requested === undefined) return undefined;
+  if (requested === 'published') return 'publish';
+  if (current === 'published') return 'unpublish';
+  if (requested === 'unpublished' && current === 'draft') {
+    throw new InvalidStateError('A draft dish has never been published', {
+      details: { from: current, to: requested },
+    });
+  }
+  // `draft`, `archived` or `unpublished` on a dish that is not delivered: nothing to do.
+  return undefined;
 }
 
 export type GastronomyService = ReturnType<typeof createGastronomyService>;
@@ -294,17 +343,91 @@ export function createGastronomyService(options: GastronomyServiceOptions) {
     },
   };
 
+  /**
+   * The scopes a publication decision on `dish` affects: the working copy's
+   * scope and, if a snapshot is delivered or kept, the snapshot's scope (the
+   * working copy may have moved to another brand since it was published).
+   */
+  const publicationScopes = async (dish: Dish): Promise<ResourceScope[]> => {
+    const scopes = [dishScope(dish)];
+    if (dish.publishedVersion !== null) {
+      const version = await repositories.dishes.findVersion(
+        dish.organizationId,
+        dish.id,
+        dish.publishedVersion,
+      );
+      if (version && version.snapshot.brandId !== dish.brandId) {
+        scopes.push(
+          dishScope({ organizationId: dish.organizationId, brandId: version.snapshot.brandId }),
+        );
+      }
+    }
+    return scopes;
+  };
+
+  const requirePublish = async (tenant: TenantContext, dish: Dish): Promise<void> => {
+    for (const scope of await publicationScopes(dish)) tenant.require('dish:publish', scope);
+  };
+
+  /** Keeps "no unpublished changes" when a write does not change the delivered fields. */
+  const nextPublishedRevision = (previous: Dish, next: Dish): number | null =>
+    previous.publishedRevision !== null &&
+    previous.publishedRevision === previous.revision &&
+    sameSnapshot(snapshotOf(previous), snapshotOf(next))
+      ? next.revision
+      : previous.publishedRevision;
+
+  /** Writes `working` as a new published snapshot (one transaction, compare-and-set). */
+  const publishWorkingCopy = async (
+    tenant: TenantContext,
+    working: Dish,
+    previous: Dish,
+  ): Promise<Dish> => {
+    const now = working.updatedAt;
+    const versionNumber = (previous.publishedVersion ?? 0) + 1;
+    const next: Dish = {
+      ...working,
+      status: 'published',
+      publishedAt: now,
+      publishedVersion: versionNumber,
+      publishedRevision: working.revision,
+    };
+    const version: DishVersion = {
+      organizationId: next.organizationId,
+      dishId: next.id,
+      version: versionNumber,
+      snapshot: snapshotOf(next),
+      publishedBy: tenant.userId,
+      publishedAt: now,
+    };
+    const dish = await repositories.dishes.publish(next, version, previous.revision);
+    await events?.emit('dish.published', { dish, version, actorUserId: tenant.userId });
+    return dish;
+  };
+
+  /**
+   * Dishes follow ADR 0015: the record is a working copy, publishing creates an
+   * immutable snapshot, and delivery reads only the latest snapshot.
+   *
+   * - `dish:update` edits the working copy and never changes what is delivered;
+   * - `dish:publish` publishes, unpublishes, restores, and is also required to
+   *   delete a dish that has been published;
+   * - every write is compare-and-set on `revision` (409 on a stale revision).
+   */
   const dishes = {
     async create(tenant: TenantContext, input: CreateDishInput): Promise<Dish> {
       assertTenantContext(tenant);
       const data = parseInput(createDishInputSchema, input, 'dish');
       if (data.brandId !== null) await requireBrand(tenant, data.brandId);
-      tenant.require(
-        'dish:create',
-        dishScope({ organizationId: tenant.organizationId, brandId: data.brandId }),
-      );
+      const scope = dishScope({ organizationId: tenant.organizationId, brandId: data.brandId });
+      tenant.require('dish:create', scope);
+      if (data.status === 'unpublished') {
+        throw new InvalidStateError('A new dish cannot be unpublished');
+      }
+      const publishNow = data.status === 'published';
+      if (publishNow) tenant.require('dish:publish', scope);
       const now = clock.now();
-      const dish = await repositories.dishes.create({
+      const draft: Dish = {
         id: newId(),
         organizationId: tenant.organizationId,
         brandId: data.brandId,
@@ -314,12 +437,37 @@ export function createGastronomyService(options: GastronomyServiceOptions) {
         allergens: normalizeTags(data.allergens),
         dietaryTags: normalizeTags(data.dietaryTags),
         basePrice: data.basePrice,
-        status: data.status,
-        publishedAt: data.status === 'published' ? now : null,
+        status: 'draft',
+        publishedAt: null,
+        revision: 1,
+        publishedVersion: null,
+        publishedRevision: null,
         createdAt: now,
         updatedAt: now,
-      });
+      };
+      if (!publishNow) {
+        const dish = await repositories.dishes.create(draft);
+        await events?.emit('dish.created', { dish, actorUserId: tenant.userId });
+        return dish;
+      }
+      const published: Dish = {
+        ...draft,
+        status: 'published',
+        publishedAt: now,
+        publishedVersion: 1,
+        publishedRevision: 1,
+      };
+      const version: DishVersion = {
+        organizationId: published.organizationId,
+        dishId: published.id,
+        version: 1,
+        snapshot: snapshotOf(published),
+        publishedBy: tenant.userId,
+        publishedAt: now,
+      };
+      const dish = await repositories.dishes.create(published, version);
       await events?.emit('dish.created', { dish, actorUserId: tenant.userId });
+      await events?.emit('dish.published', { dish, version, actorUserId: tenant.userId });
       return dish;
     },
 
@@ -347,11 +495,22 @@ export function createGastronomyService(options: GastronomyServiceOptions) {
       return dish;
     },
 
-    async update(tenant: TenantContext, dishId: string, input: UpdateDishInput): Promise<Dish> {
+    /**
+     * Edits the working copy. What guests see changes only when someone with
+     * `dish:publish` publishes. The deprecated `status` field maps to publish
+     * or unpublish and requires `dish:publish`.
+     */
+    async update(
+      tenant: TenantContext,
+      dishId: string,
+      input: UpdateDishInput,
+      options: DishWriteOptions = {},
+    ): Promise<Dish> {
       assertTenantContext(tenant);
       const patch = parseInput(updateDishInputSchema, input, 'dish update');
       const previous = await requireDish(tenant, dishId);
       tenant.require('dish:update', dishScope(previous));
+      checkRevision(previous, options.expectedRevision);
 
       const brandId = patch.brandId === undefined ? previous.brandId : patch.brandId;
       if (brandId !== previous.brandId) {
@@ -362,13 +521,18 @@ export function createGastronomyService(options: GastronomyServiceOptions) {
         );
       }
 
-      const now = clock.now();
-      const publication =
-        patch.status === undefined
-          ? { status: previous.status, publishedAt: previous.publishedAt }
-          : transitionPublication(previous, patch.status, now);
+      const transition = requestedTransition(previous.status, patch.status);
+      if (transition !== undefined) {
+        await requirePublish(tenant, previous);
+        // Publishing the moved working copy also affects its new scope.
+        tenant.require(
+          'dish:publish',
+          dishScope({ organizationId: tenant.organizationId, brandId }),
+        );
+      }
 
-      const dish = await repositories.dishes.update({
+      const now = clock.now();
+      const working: Dish = {
         ...previous,
         brandId,
         name: patch.name ?? previous.name,
@@ -377,18 +541,155 @@ export function createGastronomyService(options: GastronomyServiceOptions) {
         allergens: patch.allergens ? normalizeTags(patch.allergens) : previous.allergens,
         dietaryTags: patch.dietaryTags ? normalizeTags(patch.dietaryTags) : previous.dietaryTags,
         basePrice: patch.basePrice === undefined ? previous.basePrice : patch.basePrice,
-        ...publication,
+        revision: previous.revision + 1,
         updatedAt: now,
-      });
+      };
+
+      if (transition === 'publish') {
+        const dish = await publishWorkingCopy(tenant, working, previous);
+        await events?.emit('dish.updated', { dish, previous, actorUserId: tenant.userId });
+        return dish;
+      }
+      const next: Dish = {
+        ...working,
+        status: transition === 'unpublish' ? 'unpublished' : previous.status,
+        publishedRevision: nextPublishedRevision(previous, working),
+      };
+      const dish = await repositories.dishes.update(next, previous.revision);
+      await events?.emit('dish.updated', { dish, previous, actorUserId: tenant.userId });
+      if (transition === 'unpublish') {
+        await events?.emit('dish.unpublished', { dish, previous, actorUserId: tenant.userId });
+      }
+      return dish;
+    },
+
+    /**
+     * Publishes the working copy as a new immutable snapshot. Publishing an
+     * already published dish without changes is a no-op.
+     */
+    async publish(
+      tenant: TenantContext,
+      dishId: string,
+      options: DishWriteOptions = {},
+    ): Promise<Dish> {
+      assertTenantContext(tenant);
+      const previous = await requireDish(tenant, dishId);
+      await requirePublish(tenant, previous);
+      checkRevision(previous, options.expectedRevision);
+      if (previous.status === 'published' && !hasUnpublishedChanges(previous)) return previous;
+      return publishWorkingCopy(
+        tenant,
+        { ...previous, revision: previous.revision + 1, updatedAt: clock.now() },
+        previous,
+      );
+    },
+
+    /** Stops delivery. The working copy and all snapshots are kept. */
+    async unpublish(
+      tenant: TenantContext,
+      dishId: string,
+      options: DishWriteOptions = {},
+    ): Promise<Dish> {
+      assertTenantContext(tenant);
+      const previous = await requireDish(tenant, dishId);
+      await requirePublish(tenant, previous);
+      checkRevision(previous, options.expectedRevision);
+      if (previous.status !== 'published') {
+        throw new InvalidStateError('The dish is not published', {
+          details: { status: previous.status },
+        });
+      }
+      const working: Dish = {
+        ...previous,
+        status: 'unpublished',
+        revision: previous.revision + 1,
+        updatedAt: clock.now(),
+      };
+      const dish = await repositories.dishes.update(
+        { ...working, publishedRevision: nextPublishedRevision(previous, working) },
+        previous.revision,
+      );
+      await events?.emit('dish.unpublished', { dish, previous, actorUserId: tenant.userId });
+      return dish;
+    },
+
+    /** Published snapshots, newest first. */
+    async versions(tenant: TenantContext, dishId: string): Promise<DishVersion[]> {
+      assertTenantContext(tenant);
+      const dish = await requireDish(tenant, dishId);
+      tenant.require('dish:read', dishScope(dish));
+      return repositories.dishes.listVersions(tenant.organizationId, dish.id);
+    },
+
+    /**
+     * Copies a published snapshot into the working copy (publish it to make it
+     * live again). Requires `dish:update` and, per ADR 0015, `dish:publish`.
+     */
+    async restoreVersion(
+      tenant: TenantContext,
+      dishId: string,
+      versionNumber: number,
+      options: DishWriteOptions = {},
+    ): Promise<Dish> {
+      assertTenantContext(tenant);
+      const previous = await requireDish(tenant, dishId);
+      tenant.require('dish:update', dishScope(previous));
+      await requirePublish(tenant, previous);
+      checkRevision(previous, options.expectedRevision);
+      const version = Number.isInteger(versionNumber)
+        ? await repositories.dishes.findVersion(tenant.organizationId, previous.id, versionNumber)
+        : null;
+      if (!version) throw new NotFoundError('Dish version', String(versionNumber));
+      const { snapshot } = version;
+      if (snapshot.brandId !== previous.brandId) {
+        if (snapshot.brandId !== null) await requireBrand(tenant, snapshot.brandId);
+        const target = dishScope({
+          organizationId: tenant.organizationId,
+          brandId: snapshot.brandId,
+        });
+        tenant.require('dish:update', target);
+        tenant.require('dish:publish', target);
+      }
+      const working: Dish = {
+        ...previous,
+        ...snapshot,
+        allergens: [...snapshot.allergens],
+        dietaryTags: [...snapshot.dietaryTags],
+        revision: previous.revision + 1,
+        updatedAt: clock.now(),
+      };
+      const dish = await repositories.dishes.update(
+        { ...working, publishedRevision: nextPublishedRevision(previous, working) },
+        previous.revision,
+      );
       await events?.emit('dish.updated', { dish, previous, actorUserId: tenant.userId });
       return dish;
     },
 
-    async delete(tenant: TenantContext, dishId: string): Promise<void> {
+    /**
+     * Deletes a dish with its snapshots. A dish that has been published can only
+     * be deleted with `dish:publish` as well: it takes public content offline
+     * and removes its publication history.
+     */
+    async delete(
+      tenant: TenantContext,
+      dishId: string,
+      options: DishWriteOptions = {},
+    ): Promise<void> {
       assertTenantContext(tenant);
       const dish = await requireDish(tenant, dishId);
       tenant.require('dish:delete', dishScope(dish));
-      await repositories.dishes.delete(tenant.organizationId, dishId);
+      if (dish.publishedVersion !== null) await requirePublish(tenant, dish);
+      checkRevision(dish, options.expectedRevision);
+      // Compare-and-set: a dish published after the checks above is not deleted.
+      await repositories.dishes.delete(tenant.organizationId, dish.id, dish.revision);
+      if (dish.status === 'published') {
+        await events?.emit('dish.unpublished', {
+          dish: { ...dish, status: 'unpublished' },
+          previous: dish,
+          actorUserId: tenant.userId,
+        });
+      }
       await events?.emit('dish.deleted', { dish, actorUserId: tenant.userId });
     },
   };
