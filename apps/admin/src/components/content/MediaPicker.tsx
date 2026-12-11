@@ -86,12 +86,13 @@ export function MediaUploadForm(props: {
   return (
     <form className="form media-upload" onSubmit={(event) => void submit(event)}>
       {error !== null && <Alert tone="error">{describeError(error)}</Alert>}
-      <Field label="File" hint="Images (JPEG, PNG, WebP, GIF, AVIF, SVG) or PDF">
+      {/* Mirrors MEDIA_LIMITS in @orven/content; SVG is refused by the server (ADM-06). */}
+      <Field label="File" hint="Images (JPEG, PNG, WebP, GIF, AVIF) or PDF, up to 10 MB">
         <input
           key={inputKey}
           className="input input--file"
           type="file"
-          accept="image/*,application/pdf"
+          accept="image/jpeg,image/png,image/webp,image/gif,image/avif,application/pdf"
           required
           onChange={(event) => setFile(event.target.files?.[0] ?? null)}
         />

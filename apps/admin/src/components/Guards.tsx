@@ -2,7 +2,7 @@ import type { OrganizationDto } from '@orven/sdk';
 import type { ReactNode } from 'react';
 import { describeError } from '../lib/api';
 import { useOrganizations } from '../lib/organization';
-import { Alert, Card, EmptyState, Link, Loading } from './ui';
+import { Alert, Button, Card, EmptyState, Link, Loading } from './ui';
 
 /** Renders children only when an organization is selected. */
 export function RequireOrganization(props: {
@@ -28,7 +28,23 @@ export function RequireOrganization(props: {
  * `permission`. This only adapts the UI; the server enforces access.
  */
 export function RequirePermission(props: { permission: string; children: ReactNode }) {
-  const { can, access } = useOrganizations();
+  const { can, access, accessError, reloadAccess } = useOrganizations();
+  if (access === undefined && accessError) {
+    // Without this the page would wait for access forever (ADM-05).
+    return (
+      <Alert
+        tone="error"
+        title="Could not check your access"
+        actions={
+          <Button variant="secondary" size="small" onClick={reloadAccess}>
+            Retry
+          </Button>
+        }
+      >
+        {describeError(accessError)}
+      </Alert>
+    );
+  }
   if (access === undefined) return <Loading label="Checking access…" />;
   if (!can(props.permission)) {
     return (
