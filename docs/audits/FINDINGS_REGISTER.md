@@ -84,7 +84,10 @@ test shows that the original behaviour is no longer possible; each record has th
 | OPS-03 | Partially fixed (P3-02: actions SHA-pinned, Dependabot)        | `2d5e076` |
 | OPS-07 | Partially fixed (P3-03a: package managers removed)             | `952d583` |
 | OPS-09 | Fixed (P3-04: causes redacted, key patterns, URL credentials)  | `856792c` |
-| DB-01  | Fixed (P3-05a: publish advances the revision)                  | P3-05a    |
+| DB-01  | Fixed (P3-05a: publish advances the revision)                  | `43ca2fc` |
+| ADM-04 | Fixed (P3-07: admin offers only permitted actions)             | P3-07     |
+| ADM-05 | Fixed (P3-07: access error with retry)                         | P3-07     |
+| ADM-06 | Fixed (P3-07: upload hint matches the server)                  | P3-07     |
 
 Owner decisions D1, D2 and D6 are recorded as ADR 0014, 0015 and 0016.
 
@@ -952,16 +955,34 @@ over HTTP`); `tests/integration/src/tenancy.test.ts` (`GAS-02: …`, real server
   location and organization edit and archive forms that are shown regardless of permissions; the
   dish create form and the Dishes navigation item are also ungated. The server rejects every one of
   these actions.
+- **Status (Phase 3, P3-07)**: **Fixed** (UI only; server enforcement unchanged). Every action on
+  the Dishes, Locations and Organizations pages is gated with `canAt(permission, scope)` at the
+  record's brand or location (`apps/admin/src/lib/hospitality-permissions.ts`): dish publish and
+  unpublish need `dish:publish`, deleting a published dish also needs it, create forms list only
+  permitted targets, brand and location dialogs become read-only without `brand:update` /
+  `location:update`, archive needs the create permission one level up, the organization settings
+  form needs `organization:update`, and the Locations and Dishes navigation items need
+  `location:read` / `dish:read`. "Delete entry" also needs `content:publish` for a published entry.
+  Tests: `hospitality-permissions.test.ts` (per role), E2E Scenario D (brand manager) and F
+  (organization-wide editor), and HTTP checks that the server still answers 403 for the hidden
+  actions (`tests/integration/src/tenancy.test.ts`). The New organization card stays visible with a
+  note: `platform:create-organization` is not exposed in `/access`.
 
 #### ADM-05 · Low · admin
 
 - If the access request fails, the UI shows "Checking access…" forever (`organization.tsx:43` drops
   the error). **Blocker**: No.
+- **Status (Phase 3, P3-07)**: **Fixed**. The organization context exposes the access error and a
+  retry; pages behind `RequirePermission` show "Could not check your access" with a Retry button
+  (E2E Scenario F simulates a 503 on `/access`).
 
 #### ADM-06 · Low · admin
 
 - The upload hint advertises SVG (`MediaPicker.tsx:89`), which the server rejects (`MEDIA_LIMITS`,
   `content/src/service/service.ts:115-122`). **Blocker**: No.
+- **Status (Phase 3, P3-07)**: **Fixed**. The hint and the file input's `accept` list match
+  `MEDIA_LIMITS` (no SVG, 10 MB). They are kept in sync by hand: the server does not publish the
+  list, and adding an endpoint for it was out of scope.
 
 #### ADM-07 · Low · admin
 
