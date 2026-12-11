@@ -314,7 +314,9 @@ pnpm dev`,
     lang: 'yaml',
     code: `services:
   orven:
-    image: ghcr.io/orvencms/server:latest
+    # Built from a checkout: docker build -f infrastructure/docker/Dockerfile -t orven-server:local .
+    image: orven-server:local
+    pull_policy: never
     environment:
       ORVEN_DEPLOYMENT_MODE: self-hosted
     ports:

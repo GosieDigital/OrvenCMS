@@ -129,10 +129,20 @@ function AuthorsPage() {
             aria-label="Filter authors"
           />
         </InputGroup>
-        <p className="num text-xs text-muted-foreground">
-          {formatNumber(authors.length)} authors · {formatNumber(totals.entries)} entries ·{' '}
-          {formatCompact(totals.views)} views
-        </p>
+        <dl className="num flex gap-4 text-xs text-muted-foreground">
+          <div className="flex gap-1">
+            <dt className="sr-only">Authors</dt>
+            <dd>{formatNumber(authors.length)} authors</dd>
+          </div>
+          <div className="flex gap-1 border-l border-border pl-4">
+            <dt className="sr-only">Entries</dt>
+            <dd>{formatNumber(totals.entries)} entries</dd>
+          </div>
+          <div className="flex gap-1 border-l border-border pl-4">
+            <dt className="sr-only">Views</dt>
+            <dd>{formatCompact(totals.views)} views</dd>
+          </div>
+        </dl>
       </div>
       {query.isError ? (
         <ErrorState error={query.error} onRetry={() => void query.refetch()} />

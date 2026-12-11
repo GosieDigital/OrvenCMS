@@ -6,3 +6,6 @@ pnpm-lock.yaml
 playwright-report
 test-results
 CHANGELOG.md
+
+# Standalone example with its own toolchain and Prettier setup (pnpm format:check inside it)
+examples/tanstack-start

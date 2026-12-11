@@ -19,8 +19,11 @@ const plugins: PluginOption[] = [
   viteReact(),
 ];
 
+// Redact's Start guide: add the plugin after Start and React, and bundle server dependencies
+// so Vite can redirect their React imports too. better-sqlite3 is a native addon and stays
+// external either way.
 if (runtime === 'redact') {
-  plugins.unshift(redact({ preset: 'full' }));
+  plugins.push(redact({ preset: 'full' }));
 }
 
 export default defineConfig({
@@ -28,8 +31,9 @@ export default defineConfig({
   define: {
     'import.meta.env.VITE_ORVEN_RUNTIME': JSON.stringify(runtime),
   },
-  ssr: {
-    external: ['better-sqlite3'],
-  },
+  ssr:
+    runtime === 'redact'
+      ? { noExternal: true, external: ['better-sqlite3'] }
+      : { external: ['better-sqlite3'] },
   plugins,
 });

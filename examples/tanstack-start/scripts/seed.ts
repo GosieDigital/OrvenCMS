@@ -1,5 +1,9 @@
 import { rmSync } from 'node:fs';
-import { openDatabase, resolveDatabasePath, resolveStorageRoot } from '../src/server/db/client.server';
+import {
+  openDatabase,
+  resolveDatabasePath,
+  resolveStorageRoot,
+} from '../src/server/db/client.server';
 import { seedDatabase } from '../src/server/seed/seed.server';
 
 const reset = process.argv.includes('--reset');

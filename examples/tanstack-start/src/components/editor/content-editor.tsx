@@ -254,9 +254,38 @@ export function ContentEditor({
   const isSubmitting = useStore(form.store, (s) => s.isSubmitting);
   const dirty = !isDefault;
 
+  /**
+   * While an async validator is pending (the debounced slug check), TanStack Form reports
+   * `canSubmit: false` and a first submit attempt is dropped without an error. Saving right
+   * after typing a title is common (Mod+S), so wait for validation to settle first.
+   */
+  const isPending = () => form.state.isFieldsValidating || form.state.isValidating;
+  const validationSettled = (): Promise<void> =>
+    new Promise((resolve) => {
+      if (!isPending()) {
+        resolve();
+        return;
+      }
+      const subscription = form.store.subscribe(() => {
+        if (!isPending()) finish();
+      });
+      const timeout = window.setTimeout(finish, 5000);
+      function finish() {
+        window.clearTimeout(timeout);
+        subscription.unsubscribe();
+        resolve();
+      }
+    });
+
+  const awaitingValidation = useRef(false);
   const submit = (intent: ContentIntent, scheduledFor: string | null = null) => {
-    if (isSubmitting) return;
-    void form.handleSubmit({ intent, scheduledFor });
+    if (isSubmitting || awaitingValidation.current) return;
+    awaitingValidation.current = true;
+    void validationSettled()
+      .finally(() => {
+        awaitingValidation.current = false;
+      })
+      .then(() => form.handleSubmit({ intent, scheduledFor }));
   };
 
   /* Offer to restore a newer local copy (crash, closed tab). Read after mount: localStorage. */

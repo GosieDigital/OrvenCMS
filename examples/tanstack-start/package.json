@@ -14,7 +14,7 @@
     "dev:redact": "ORVEN_RUNTIME=redact vite dev --port 3000",
     "build": "vite build",
     "build:redact": "ORVEN_RUNTIME=redact vite build",
-    "start": "node .output/server/index.mjs",
+    "start": "vite preview --port 3000",
     "preview": "vite preview",
     "generate-routes": "tsr generate",
     "db:seed": "tsx scripts/seed.ts",
@@ -25,6 +25,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test --trace off",
+    "test:e2e:redact": "ORVEN_RUNTIME=redact playwright test --trace off",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build"

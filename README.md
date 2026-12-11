@@ -51,7 +51,7 @@ apps/         server (API), admin (React), docs (API reference), playground (SDK
 packages/     core, logger, permissions, auth, accounts, content, gastronomy, database,
               api, storage, plugins, sdk, testing, config
 tests/        integration (server + PostgreSQL), e2e (Playwright), conformance (storage)
-examples/     Next.js, Nuxt, Astro, SvelteKit (prepared)
+examples/     Next.js, Nuxt, Astro, SvelteKit (prepared); tanstack-start (standalone CMS UI showcase)
 infrastructure/ docker (server image), development (docker compose)
 templates/    self-hosted (compose template)
 docs/         architecture overview, ADRs, guides, roadmap

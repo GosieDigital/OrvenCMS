@@ -254,7 +254,7 @@ function ActivityRow({ item, terms }: { item: ActivityItem; terms: string[] }) {
       </time>
       <span
         className={cn(
-          'w-24 shrink-0 text-xs tracking-wide uppercase',
+          'w-24 shrink-0 text-xs capitalize',
           item.action === 'deleted' ? 'text-destructive' : 'text-muted-foreground',
         )}
       >

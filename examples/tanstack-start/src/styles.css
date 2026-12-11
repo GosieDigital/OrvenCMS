@@ -189,6 +189,17 @@
   [role='button']:not(:disabled) {
     cursor: pointer;
   }
+  html {
+    scrollbar-color: var(--input) transparent;
+  }
+  ::selection {
+    background: color-mix(in oklch, var(--primary) 22%, transparent);
+    color: var(--foreground);
+  }
+  /* Pressed feedback: a one-step darkening, never movement. */
+  :where(button, [role='button'], a[href]):active:not(:disabled, [aria-disabled='true']) {
+    filter: brightness(0.94);
+  }
   :focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
@@ -198,6 +209,7 @@
   h2,
   h3,
   h4 {
+    text-wrap: balance;
     font-weight: 600;
     letter-spacing: -0.015em;
     overflow-wrap: break-word;

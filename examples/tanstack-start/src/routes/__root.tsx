@@ -2,7 +2,7 @@
 import { HeadContent, Scripts, createRootRouteWithContext } from '@tanstack/react-router';
 import { HotkeysProvider } from '@tanstack/react-hotkeys';
 import type { CustomHotkeys } from '@tanstack/react-hotkeys';
-import { Suspense, lazy, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Toaster } from '@/components/ui/toast';
 import { ThemeProvider, themeBootScript } from '@/lib/theme';
@@ -49,6 +49,11 @@ function readCustomHotkeys(): CustomHotkeys | null {
 function RootDocument({ children }: { children: ReactNode }) {
   const [customHotkeys, setCustomHotkeys] = useState<CustomHotkeys | null>(readCustomHotkeys);
   const platform = Route.useRouteContext({ select: (context) => context.platform });
+  // Marks the document interactive once React has hydrated. End-to-end tests wait for it
+  // before pressing keys, since shortcuts only work after hydration.
+  useEffect(() => {
+    document.documentElement.dataset.hydrated = 'true';
+  }, []);
   return (
     // The boot script sets the theme class before React hydrates, so the attribute differs.
     <html lang="en" suppressHydrationWarning>

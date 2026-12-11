@@ -46,7 +46,7 @@ import { useShortcutsDialog } from './shortcuts-dialog';
 export function AppHeader({ shell }: { shell: ShellData }) {
   const palette = useCommandPalette();
   return (
-    <header className="sticky top-0 z-20 flex h-12 shrink-0 items-center gap-2 border-b border-border bg-background/95 px-3 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+    <header className="sticky top-0 z-20 flex h-12 shrink-0 items-center gap-2 border-b border-border bg-background px-3">
       <SidebarTrigger className="-ml-1" />
       <Separator orientation="vertical" className="mx-1 h-5 self-center" />
       <WorkspaceSwitcher shell={shell} />

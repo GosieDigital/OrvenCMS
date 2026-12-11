@@ -318,7 +318,7 @@ function MediaPage() {
             media.isPlaceholderData && 'opacity-70',
           )}
         >
-          {items.map((item) => (
+          {items.map((item, index) => (
             <li key={item.id}>
               <button
                 type="button"
@@ -330,7 +330,9 @@ function MediaPage() {
                     <img
                       src={item.url}
                       alt=""
-                      loading="lazy"
+                      // The first row is above the fold: load it eagerly, the rest lazily.
+                      loading={index < 5 ? 'eager' : 'lazy'}
+                      fetchPriority={index === 0 ? 'high' : 'auto'}
                       className="aspect-[3/2] w-full object-cover"
                     />
                   ) : (
