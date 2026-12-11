@@ -2,7 +2,7 @@
   "name": "@orven/test-integration",
   "version": "0.0.1",
   "private": true,
-  "description": "Cross-package integration tests: PostgreSQL \u2192 server \u2192 REST \u2192 SDK.",
+  "description": "Cross-package integration tests: PostgreSQL → server → REST → SDK.",
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
@@ -17,6 +17,7 @@
     "@orven/logger": "workspace:*",
     "@orven/sdk": "workspace:*",
     "@orven/server": "workspace:*",
-    "@orven/testing": "workspace:*"
+    "@orven/testing": "workspace:*",
+    "kysely": "^0.29.9"
   }
 }

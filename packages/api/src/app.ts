@@ -11,8 +11,10 @@ import type { ContentService } from '@orven/content';
 import {
   AuthenticationError,
   ForbiddenError,
-  ValidationError,
+  OrvenError,
   RateLimitError,
+  ServiceUnavailableError,
+  ValidationError,
   toValidationIssues,
 } from '@orven/core';
 import type { GastronomyService } from '@orven/gastronomy';
@@ -59,6 +61,11 @@ export interface ApiDependencies {
   authenticator?: Authenticator | undefined;
   users: UserRepository;
   roleAssignments: RoleAssignmentRepository;
+  /**
+   * Classifies infrastructure errors that mean "temporarily unavailable"
+   * (answered with 503 and Retry-After), e.g. `isDatabaseUnavailableError`.
+   */
+  isUnavailableError?: (error: unknown) => boolean;
   /** Explicit platform grants (ADR 0014), loaded into every authenticated actor. */
   platformGrants: PlatformGrantRepository;
   logger: Logger;
@@ -211,15 +218,23 @@ export function createApi(deps: ApiDependencies): OpenAPIHono<ApiEnv> {
     ),
   );
 
-  app.onError((error, c) => {
+  app.onError((thrown, c) => {
+    // Infrastructure outages (e.g. the database is unreachable) become a
+    // retryable 503 instead of an opaque 500. They are still logged as errors.
+    const error =
+      !(thrown instanceof OrvenError) && deps.isUnavailableError?.(thrown) === true
+        ? new ServiceUnavailableError(undefined, { cause: thrown })
+        : thrown;
     const { problem, expected } = toProblem(error, c.get('requestId'));
     const logger = c.get('logger');
     if (expected) logger.debug('request rejected', { code: problem.code, status: problem.status });
-    else logger.error('request failed', { err: error });
+    else logger.error('request failed', { err: thrown, code: problem.code });
     return problemResponse(
       c,
       problem,
-      error instanceof RateLimitError ? error.retryAfterSeconds : undefined,
+      error instanceof RateLimitError || error instanceof ServiceUnavailableError
+        ? error.retryAfterSeconds
+        : undefined,
     );
   });
 

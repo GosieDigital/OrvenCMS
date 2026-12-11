@@ -20,6 +20,7 @@ import {
 import { createEventBus, createRuntime, type OrvenModule, type OrvenRuntime } from '@orven/core';
 import {
   createDatabase,
+  isDatabaseUnavailableError,
   createDatabaseModule,
   createPostgresRepositories,
   migrateToLatest,
@@ -130,6 +131,16 @@ export function createOrvenApplication(
   const database = createDatabase({
     connectionString: config.database.url,
     poolMax: config.database.poolMax,
+    connectionTimeoutMs: config.database.connectTimeoutMs,
+    idleTimeoutMs: config.database.idleTimeoutMs,
+    statementTimeoutMs: config.database.statementTimeoutMs,
+    lockTimeoutMs: config.database.lockTimeoutMs,
+    idleInTransactionTimeoutMs: config.database.idleInTransactionTimeoutMs,
+    // A terminated idle connection (database restart, failover, admin
+    // action) is discarded and replaced on demand; it must not end the process.
+    onConnectionError: (error) => {
+      logger.warn('Database connection lost; it will be replaced', { err: error });
+    },
   });
   const repositories = createPostgresRepositories(database.db);
   const events = createEventBus<GastronomyEvents>({ logger });
@@ -200,6 +211,7 @@ export function createOrvenApplication(
     users: repositories.users,
     roleAssignments: repositories.roleAssignments,
     platformGrants: repositories.platformGrants,
+    isUnavailableError: isDatabaseUnavailableError,
     logger: logger.child({ component: 'http' }),
     previewSecret: config.preview.secret,
     previewTtlSeconds: config.preview.ttlSeconds,
@@ -306,7 +318,9 @@ export function createOrvenApplication(
   const runtime = createRuntime({
     logger,
     modules: [
-      createDatabaseModule(database),
+      createDatabaseModule(database, {
+        startupRetry: { attempts: config.database.startupAttempts },
+      }),
       migrationModule,
       sessionModule,
       ...plugins,

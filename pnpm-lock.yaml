@@ -447,6 +447,9 @@ importers:
       '@orven/testing':
         specifier: workspace:*
         version: link:../../packages/testing
+      kysely:
+        specifier: ^0.29.9
+        version: 0.29.9
 
 packages:
 

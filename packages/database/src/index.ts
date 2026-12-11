@@ -1,9 +1,14 @@
 export {
+  DATABASE_DEFAULTS,
   createDatabase,
   createDatabaseModule,
+  isDatabaseUnavailableError,
+  pingWithRetry,
   type DatabaseHandle,
   type DatabaseOptions,
+  type DatabasePoolStats,
   type OrvenKysely,
+  type StartupRetryOptions,
 } from './connection.js';
 export { translateDatabaseError } from './errors.js';
 export {

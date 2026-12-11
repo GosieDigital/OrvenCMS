@@ -34,6 +34,30 @@ const envSchema = z.object({
 
   DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, 'Expected a postgres:// connection string'),
   ORVEN_DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(200).default(10),
+  /** Fail a request after waiting this long for a database connection (ms). */
+  ORVEN_DATABASE_CONNECT_TIMEOUT_MS: z.coerce.number().int().min(500).max(120_000).default(5_000),
+  /** Close pooled connections idle for this long (ms). */
+  ORVEN_DATABASE_IDLE_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(3_600_000).default(30_000),
+  /** PostgreSQL statement_timeout (ms). */
+  ORVEN_DATABASE_STATEMENT_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(1_000)
+    .max(3_600_000)
+    .default(30_000),
+  /** PostgreSQL lock_timeout (ms). */
+  ORVEN_DATABASE_LOCK_TIMEOUT_MS: z.coerce.number().int().min(100).max(600_000).default(10_000),
+  /** PostgreSQL idle_in_transaction_session_timeout (ms). */
+  ORVEN_DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(1_000)
+    .max(3_600_000)
+    .default(60_000),
+  /** Connection attempts at start-up (bounded exponential backoff) before giving up. */
+  ORVEN_DATABASE_STARTUP_ATTEMPTS: z.coerce.number().int().min(1).max(20).default(5),
+  /** Force the process to exit if graceful shutdown takes longer than this (ms). */
+  ORVEN_SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(600_000).default(25_000),
 
   /** Bearer-token authentication for API clients. Cloud mode requires OIDC. */
   ORVEN_AUTH_MODE: z.enum(['oidc', 'local', 'none']).optional(),
@@ -85,7 +109,17 @@ export interface ServerConfig {
   autoMigrate: boolean;
   publicUrl: string | undefined;
   trustProxy: boolean;
-  database: { url: string; poolMax: number };
+  database: {
+    url: string;
+    poolMax: number;
+    connectTimeoutMs: number;
+    idleTimeoutMs: number;
+    statementTimeoutMs: number;
+    lockTimeoutMs: number;
+    idleInTransactionTimeoutMs: number;
+    startupAttempts: number;
+  };
+  shutdownTimeoutMs: number;
   auth: AuthConfig;
   sessions: {
     secureCookies: boolean;
@@ -181,7 +215,17 @@ export function loadConfig(env: Record<string, string | undefined>): ServerConfi
     autoMigrate: values.ORVEN_AUTO_MIGRATE,
     publicUrl: values.ORVEN_PUBLIC_URL?.replace(/\/+$/, ''),
     trustProxy: values.ORVEN_TRUST_PROXY,
-    database: { url: values.DATABASE_URL, poolMax: values.ORVEN_DATABASE_POOL_MAX },
+    database: {
+      url: values.DATABASE_URL,
+      poolMax: values.ORVEN_DATABASE_POOL_MAX,
+      connectTimeoutMs: values.ORVEN_DATABASE_CONNECT_TIMEOUT_MS,
+      idleTimeoutMs: values.ORVEN_DATABASE_IDLE_TIMEOUT_MS,
+      statementTimeoutMs: values.ORVEN_DATABASE_STATEMENT_TIMEOUT_MS,
+      lockTimeoutMs: values.ORVEN_DATABASE_LOCK_TIMEOUT_MS,
+      idleInTransactionTimeoutMs: values.ORVEN_DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS,
+      startupAttempts: values.ORVEN_DATABASE_STARTUP_ATTEMPTS,
+    },
+    shutdownTimeoutMs: values.ORVEN_SHUTDOWN_TIMEOUT_MS,
     auth,
     sessions: {
       secureCookies,

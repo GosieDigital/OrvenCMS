@@ -15,6 +15,7 @@ export type ErrorCode =
   | 'invalid_state'
   | 'too_many_requests'
   | 'configuration_invalid'
+  | 'unavailable'
   | 'internal';
 
 export interface ValidationIssue {
@@ -100,6 +101,22 @@ export class RateLimitError extends OrvenError {
   constructor(retryAfterSeconds: number, message = 'Too many requests, please try again later') {
     super('too_many_requests', message, { details: { retryAfterSeconds } });
     this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
+
+/**
+ * A dependency (e.g. the database) is temporarily unreachable. Clients may
+ * retry after `retryAfterSeconds`; the failure is still logged as an error.
+ */
+export class ServiceUnavailableError extends OrvenError {
+  readonly retryAfterSeconds: number;
+
+  constructor(
+    message = 'The service is temporarily unavailable, please try again later',
+    options: OrvenErrorOptions & { retryAfterSeconds?: number } = {},
+  ) {
+    super('unavailable', message, options);
+    this.retryAfterSeconds = options.retryAfterSeconds ?? 5;
   }
 }
 

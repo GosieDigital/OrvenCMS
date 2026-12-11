@@ -27,6 +27,7 @@ export const ERROR_STATUS: Record<ErrorCode, number> = {
   invalid_state: 409,
   too_many_requests: 429,
   configuration_invalid: 500,
+  unavailable: 503,
   internal: 500,
 };
 
@@ -39,6 +40,7 @@ const TITLES: Record<number, string> = {
   413: 'Payload Too Large',
   429: 'Too Many Requests',
   500: 'Internal Server Error',
+  503: 'Service Unavailable',
 };
 
 function problem(status: number, code: string, detail: string, requestId: string): Problem {
@@ -64,10 +66,12 @@ export function toProblem(
   if (error instanceof OrvenError) {
     const status = ERROR_STATUS[error.code];
     const expected = status < 500;
+    // 503 messages are generic by construction and safe to show.
+    const exposed = expected || error.code === 'unavailable';
     const body = problem(
       status,
       error.code,
-      expected ? error.message : 'An unexpected error occurred',
+      exposed ? error.message : 'An unexpected error occurred',
       requestId,
     );
     if (error instanceof ValidationError && error.issues.length > 0) {

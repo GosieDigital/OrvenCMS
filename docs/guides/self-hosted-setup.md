@@ -123,6 +123,13 @@ read from a hidden prompt, or from stdin when piped
 | `ORVEN_AUTO_MIGRATE`                                              | `false`              | Migrate on startup. Prefer the one-shot migration job.                                   |
 | `ORVEN_LOG_LEVEL`                                                 | `info`               | `fatal`…`trace`.                                                                         |
 | `ORVEN_DATABASE_POOL_MAX`                                         | `10`                 | Connection pool size.                                                                    |
+| `ORVEN_DATABASE_CONNECT_TIMEOUT_MS`                               | `5000`               | Give up waiting for a database connection (requests then get 503).                       |
+| `ORVEN_DATABASE_IDLE_TIMEOUT_MS`                                  | `30000`              | Close pooled connections idle this long.                                                 |
+| `ORVEN_DATABASE_STATEMENT_TIMEOUT_MS`                             | `30000`              | PostgreSQL `statement_timeout`.                                                          |
+| `ORVEN_DATABASE_LOCK_TIMEOUT_MS`                                  | `10000`              | PostgreSQL `lock_timeout`.                                                               |
+| `ORVEN_DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS`                   | `60000`              | PostgreSQL `idle_in_transaction_session_timeout`.                                        |
+| `ORVEN_DATABASE_STARTUP_ATTEMPTS`                                 | `5`                  | Connection attempts at start-up (exponential backoff, max 8 s apart).                    |
+| `ORVEN_SHUTDOWN_TIMEOUT_MS`                                       | `25000`              | Force exit if graceful shutdown takes longer.                                            |
 
 ## Self-hosted vs. cloud
 
