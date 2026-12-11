@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Security and reliability (production hardening Phase 3)
+
+- **OPS-03, GitHub Actions pinning**: every action in `.github/workflows` is pinned to the full
+  commit SHA its `v4` tag pointed to when pinned (no behaviour change), with the release as a
+  comment. `pnpm check:actions` (part of `pnpm check` and the CI quality job) fails on any
+  third-party `uses:` that is not a 40-character SHA. `.github/dependabot.yml` proposes weekly
+  updates for GitHub Actions and npm. It also has a Docker entry for the base image, but because the
+  Dockerfile names the image through `ARG NODE_IMAGE`, that entry is unverified until Dependabot's
+  first run. The PostgreSQL image in the self-hosted compose template is not covered. Dependabot
+  alerts and security updates remain repository settings (owner decision).
+
 ### Security and reliability (production hardening Phase 2)
 
 - **GAS-02 / DB-03, dish publication (ADR 0015)**: editing a dish no longer changes what guests
