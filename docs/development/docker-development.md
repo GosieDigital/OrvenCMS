@@ -38,7 +38,10 @@ Stages:
 4. **runtime**: the same pinned Node image with `/out` at `/app`, user `node`. The base image's
    package managers (npm, npx, corepack, yarn) are deleted in the stage's first `RUN`: the server
    and the migrate CLI need only `node`. The files stay in the base layer, so the image does not
-   get smaller, but they are gone from the container filesystem and from vulnerability scans.
+   get smaller. They are gone from the container's merged filesystem and from scans of it (Trivy's
+   default), but the base layer still contains them: anyone with the image can extract them, and
+   scanners that inspect every layer may still report them. Removing them from the layers needs a
+   different base (P3-03b or later).
 
 `pnpm deploy` uses the workspace lockfile, so the image gets exactly the locked versions. pnpm 10
 requires `inject-workspace-packages=true` for that mode; the Dockerfile sets it **only for the

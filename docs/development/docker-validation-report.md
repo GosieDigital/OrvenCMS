@@ -124,6 +124,12 @@ Additional checks:
 
 Notes:
 
+- Scope of "removed": the files are gone from the container's merged filesystem and from Trivy's
+  default scan, which looks at that filesystem. The base image layer still contains them, so anyone
+  with the image can extract them, and scanners that inspect every layer (for example Grype with
+  `--scope all-layers`) may still report them. Removing them from the layers needs a different base
+  (copying `node` into a fresh or node-only base), which is a P3-03b-or-later decision.
+
 - `ENV YARN_VERSION=1.22.22` is inherited from the base image config. It is only a string; yarn is
   not present.
 - Storing the SBOM as a CI artifact and running Trivy in CI are part of P3-03b (CI Docker job), not

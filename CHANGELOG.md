@@ -18,8 +18,9 @@ All notable changes to this project are documented here. The format follows
   alerts and security updates remain repository settings (owner decision).
 - **OPS-07, runtime image hardening**: the runtime stage of `infrastructure/docker/Dockerfile`
   deletes npm, npx, corepack and yarn; the server and the migrate CLI only need `node`. A clean
-  rebuild scans with Trivy 0.58.1 as 0 vulnerabilities (51 before, all in the bundled npm). The
-  image size is unchanged because the files live in the base image layer. Results:
+  rebuild scans with Trivy 0.58.1 (default image-filesystem scan) as 0 vulnerabilities (51 before,
+  all in the bundled npm). The files still exist in the base image layer, so the image size is
+  unchanged and all-layer scanners may still report them. Results:
   `docs/development/docker-validation-report.md`.
 
 ### Security and reliability (production hardening Phase 2)
