@@ -26,6 +26,9 @@ updates:
         update-types: [minor, patch]
 
   # Base images are pinned by version and digest (scripts/check-image-references.mjs).
+  # The Dockerfile names its base image through `ARG NODE_IMAGE` (`FROM ${NODE_IMAGE}`).
+  # Whether Dependabot resolves that ARG default is not verified yet: check its first
+  # run, and update the image by hand if no pull request appears.
   - package-ecosystem: docker
     directory: /infrastructure/docker
     schedule:

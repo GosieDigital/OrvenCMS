@@ -52,3 +52,14 @@ test('ignores comments and unrelated keys', () => {
   assert.deepEqual(checkFile(WORKFLOW, '      # - uses: actions/checkout@v4'), []);
   assert.deepEqual(checkFile(WORKFLOW, '      - run: echo "uses: actions/checkout@v4"'), []);
 });
+
+test('checks flow-style steps', () => {
+  assert.equal(checkFile(WORKFLOW, '      - { uses: actions/checkout@v4 }').length, 1);
+  assert.equal(
+    checkFile(WORKFLOW, "      - { name: Checkout, uses: 'actions/checkout@main', with: {} }")
+      .length,
+    1,
+  );
+  assert.deepEqual(checkFile(WORKFLOW, `      - { uses: actions/checkout@${SHA} } # v4.4.0`), []);
+  assert.deepEqual(checkFile(WORKFLOW, `      - { name: x, uses: actions/checkout@${SHA} }`), []);
+});

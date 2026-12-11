@@ -1161,8 +1161,9 @@ over HTTP`); `tests/integration/src/tenancy.test.ts` (`GAS-02: …`, real server
 - **Status (Phase 3, P3-02)**: **Partially fixed**. Every action in `.github/workflows/ci.yml` is
   pinned to a full commit SHA with the release tag as a comment; `pnpm check:actions`
   (`scripts/check-actions-pinned.mjs`, run by `pnpm check` and CI) fails on any tag- or
-  branch-pinned `uses:`. `.github/dependabot.yml` proposes weekly updates for GitHub Actions, npm and
-  the Docker base image, so pins do not go stale. Still open: CodeQL, a `pnpm audit` gate, SBOM in
+  branch-pinned `uses:`. `.github/dependabot.yml` proposes weekly updates for GitHub Actions and npm,
+  so pins do not go stale; its Docker entry is unverified until the first run (the Dockerfile
+  uses `FROM ${NODE_IMAGE}`), and the compose template's PostgreSQL image is not covered. Still open: CodeQL, a `pnpm audit` gate, SBOM in
   CI, coverage, `CODEOWNERS`, release automation, and required checks/review on `main` (repository
   settings: owner decision, not changed here).
 

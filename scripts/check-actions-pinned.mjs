@@ -22,25 +22,34 @@ export function checkFile(path, text) {
     const at = `${path}:${String(index + 1)}`;
     const code = line.replace(/\s+#.*$/, '').trim();
     if (code.startsWith('#')) return;
-    const match = /^(?:-\s*)?uses:\s*['"]?([^'"\s]+)['"]?$/.exec(code);
-    if (!match) return;
-    const reference = match[1];
-    if (reference.startsWith('./')) return;
-    if (reference.startsWith('docker://')) {
-      if (!DOCKER_DIGEST.test(reference)) {
-        problems.push(`${at}: "${reference}" is not pinned by a sha256 digest`);
-      }
-      return;
-    }
-    const separator = reference.lastIndexOf('@');
-    const ref = separator === -1 ? '' : reference.slice(separator + 1);
-    if (!SHA.test(ref)) {
-      problems.push(
-        `${at}: "${reference}" is not pinned to a full commit SHA (use owner/repo@<40-hex sha> # vX.Y.Z)`,
-      );
+    for (const reference of usesReferences(code)) {
+      const problem = checkReference(reference);
+      if (problem) problems.push(`${at}: ${problem}`);
     }
   });
   return problems;
+}
+
+// `uses:` in block style (`- uses: x` / `uses: x`) or inside a flow mapping
+// (`- { uses: x, with: … }`). Anything else, such as `run: echo "uses: x"`, is
+// not a step reference.
+function usesReferences(code) {
+  const block = /^(?:-\s*)?uses:\s*['"]?([^'"\s]+)['"]?$/.exec(code);
+  if (block) return [block[1]];
+  if (!/^(?:-\s*)?\{/.test(code)) return [];
+  return [...code.matchAll(/[{,]\s*uses:\s*['"]?([^'"\s,}]+)/g)].map((m) => m[1]);
+}
+
+function checkReference(reference) {
+  if (reference.startsWith('./')) return null;
+  if (reference.startsWith('docker://')) {
+    return DOCKER_DIGEST.test(reference) ? null : `"${reference}" is not pinned by a sha256 digest`;
+  }
+  const separator = reference.lastIndexOf('@');
+  const ref = separator === -1 ? '' : reference.slice(separator + 1);
+  return SHA.test(ref)
+    ? null
+    : `"${reference}" is not pinned to a full commit SHA (use owner/repo@<40-hex sha> # vX.Y.Z)`;
 }
 
 function main() {
