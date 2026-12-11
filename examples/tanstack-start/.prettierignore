@@ -1,0 +1,9 @@
+pnpm-lock.yaml
+src/routeTree.gen.ts
+.claude/skills
+drizzle/meta
+data
+.output
+dist
+playwright-report
+test-results

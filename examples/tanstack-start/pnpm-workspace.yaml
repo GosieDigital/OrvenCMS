@@ -1,0 +1,8 @@
+# This example is a standalone pnpm project: it is deliberately not part of the monorepo workspace
+# (see examples/README conventions), so it keeps its own lockfile and dependency set.
+packages:
+  - .
+
+onlyBuiltDependencies:
+  - better-sqlite3
+  - esbuild
