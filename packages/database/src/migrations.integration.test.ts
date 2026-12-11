@@ -92,6 +92,7 @@ describe('migration upgrade paths', () => {
       'Up 0004_media_scope',
       'Up 0005_platform_grants',
       'Up 0006_dish_publication',
+      'Up 0007_hospitality_lifecycle',
     ]);
     // No installation row (setup never ran): nobody receives a platform grant.
     expect(await count(db, 'platform_grants')).toBe(0);
@@ -185,6 +186,7 @@ describe('migration upgrade paths', () => {
       'Up 0004_media_scope',
       'Up 0005_platform_grants',
       'Up 0006_dish_publication',
+      'Up 0007_hospitality_lifecycle',
     ]);
 
     const rows = await sql<{ id: string; publishedSlug: string | null }>`
@@ -224,6 +226,7 @@ describe('migration upgrade paths', () => {
       db,
     );
 
+    expect(await migrateDown(db)).toEqual(['Down 0007_hospitality_lifecycle']);
     expect(await migrateDown(db)).toEqual(['Down 0006_dish_publication']);
     expect(await migrateDown(db)).toEqual(['Down 0005_platform_grants']);
     expect(await migrateDown(db)).toEqual(['Down 0004_media_scope']);
@@ -235,6 +238,7 @@ describe('migration upgrade paths', () => {
       'Up 0004_media_scope',
       'Up 0005_platform_grants',
       'Up 0006_dish_publication',
+      'Up 0007_hospitality_lifecycle',
     ]);
     const scope = await sql<{ brandId: string | null }>`
       SELECT brand_id FROM media_assets WHERE id = ${asset}`.execute(db);
@@ -250,6 +254,7 @@ describe('migration upgrade paths', () => {
     expect(await migrateToLatest(db)).toEqual([
       'Up 0005_platform_grants',
       'Up 0006_dish_publication',
+      'Up 0007_hospitality_lifecycle',
     ]);
     const grants = await sql<{ userId: string; permission: string; source: string }>`
       SELECT user_id, permission, source FROM platform_grants ORDER BY permission`.execute(db);
@@ -262,11 +267,13 @@ describe('migration upgrade paths', () => {
       sql`INSERT INTO platform_grants (user_id, permission, source)
           VALUES (${ids.editor}, 'platform:everything', 'test')`.execute(db),
     ).rejects.toThrow();
+    expect(await migrateDown(db)).toEqual(['Down 0007_hospitality_lifecycle']);
     expect(await migrateDown(db)).toEqual(['Down 0006_dish_publication']);
     expect(await migrateDown(db)).toEqual(['Down 0005_platform_grants']);
     expect(await migrateToLatest(db)).toEqual([
       'Up 0005_platform_grants',
       'Up 0006_dish_publication',
+      'Up 0007_hospitality_lifecycle',
     ]);
   });
 
@@ -277,7 +284,10 @@ describe('migration upgrade paths', () => {
     await sql`
       INSERT INTO dishes (id, organization_id, brand_id, name, slug, status, published_at)
       VALUES (${archived}, ${ids.organization}, null, 'Old', 'old', 'archived', now())`.execute(db);
-    expect(await migrateToLatest(db)).toEqual(['Up 0006_dish_publication']);
+    expect(await migrateToLatest(db)).toEqual([
+      'Up 0006_dish_publication',
+      'Up 0007_hospitality_lifecycle',
+    ]);
 
     const repos = createPostgresRepositories(database?.db as never);
     // The published dish is delivered unchanged, from snapshot 1.
@@ -318,10 +328,57 @@ describe('migration upgrade paths', () => {
     // Rolling back keeps the working copies; `unpublished` becomes `archived`.
     await sql`
       UPDATE dishes SET status = 'unpublished', revision = 2 WHERE id = ${ids.dish}`.execute(db);
+    expect(await migrateDown(db)).toEqual(['Down 0007_hospitality_lifecycle']);
     expect(await migrateDown(db)).toEqual(['Down 0006_dish_publication']);
     const status = await sql<{ status: string }>`
       SELECT status FROM dishes WHERE id = ${ids.dish}`.execute(db);
     expect(status.rows[0]?.status).toBe('archived');
-    expect(await migrateToLatest(db)).toEqual(['Up 0006_dish_publication']);
+    expect(await migrateToLatest(db)).toEqual([
+      'Up 0006_dish_publication',
+      'Up 0007_hospitality_lifecycle',
+    ]);
+  });
+
+  it('0007 keeps every organization, brand and location active at revision 1 (GAS-01)', async () => {
+    // Phase 1 rows (seeded at 0005, since 0006 requires snapshots), then 0006.
+    const db = await databaseAt('0005_platform_grants');
+    const ids = await seedPhaseOne(db);
+    expect((await createMigrator(db).migrateTo('0006_dish_publication')).error).toBeUndefined();
+    expect(await migrateToLatest(db)).toEqual(['Up 0007_hospitality_lifecycle']);
+
+    const repos = createPostgresRepositories(database?.db as never);
+    expect(await repos.gastronomy.organizations.findById(ids.organization)).toMatchObject({
+      name: 'Trattoria Group',
+      revision: 1,
+    });
+    for (const id of [ids.brand, ids.otherBrand]) {
+      expect(await repos.gastronomy.brands.findById(ids.organization, id)).toMatchObject({
+        revision: 1,
+        archivedAt: null,
+      });
+    }
+    expect(await repos.gastronomy.locations.findById(ids.organization, ids.location)).toMatchObject(
+      { name: 'Mitte', revision: 1, archivedAt: null },
+    );
+    // Nothing was hidden by the default (active-only) lists.
+    const brands = await repos.gastronomy.brands.list(ids.organization, {}, { limit: 10 });
+    expect(brands.items).toHaveLength(2);
+    await expect(
+      sql`UPDATE brands SET revision = 0 WHERE id = ${ids.brand}`.execute(db),
+    ).rejects.toThrow();
+
+    // Rolling back keeps every row; archived records simply become active again.
+    await sql`UPDATE locations SET archived_at = now() WHERE id = ${ids.location}`.execute(db);
+    expect(await migrateDown(db)).toEqual(['Down 0007_hospitality_lifecycle']);
+    for (const [table, rows] of [
+      ['organizations', 1],
+      ['brands', 2],
+      ['locations', 1],
+      ['dishes', 2],
+      ['role_assignments', 2],
+    ] as const) {
+      expect(await count(db, table)).toBe(rows);
+    }
+    expect(await migrateToLatest(db)).toEqual(['Up 0007_hospitality_lifecycle']);
   });
 });

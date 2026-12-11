@@ -43,7 +43,10 @@ const createOrganization = createRoute({
   description: 'Creates a tenant organization. The caller becomes its owner.',
   request: { body: jsonBody(CreateOrganization, 'Organization to create') },
   responses: {
-    201: jsonResponse(Organization, 'The created organization'),
+    201: {
+      ...jsonResponse(Organization, 'The created organization'),
+      headers: etagHeader('organization'),
+    },
     ...errorResponses,
     ...conflictResponse,
   },
@@ -102,7 +105,7 @@ const createBrand = createRoute({
   summary: 'Create a brand',
   request: { params: OrganizationParams, body: jsonBody(CreateBrand, 'Brand to create') },
   responses: {
-    201: jsonResponse(Brand, 'The created brand'),
+    201: { ...jsonResponse(Brand, 'The created brand'), headers: etagHeader('brand') },
     ...errorResponses,
     ...conflictResponse,
   },
@@ -186,7 +189,10 @@ export function organizationRoutes(service: GastronomyService) {
   return new OpenAPIHono<ApiEnv>()
     .openapi(createOrganization, async (c) => {
       const organization = await service.organizations.create(c.get('actor'), c.req.valid('json'));
-      return c.json(toOrganizationDto(organization), 201);
+      return c.json(
+        withRevisionEtag(c, organization.revision, toOrganizationDto(organization)),
+        201,
+      );
     })
     .openapi(listOrganizations, async (c) => {
       const organizations = await service.organizations.list(c.get('actor'));
@@ -210,7 +216,7 @@ export function organizationRoutes(service: GastronomyService) {
     })
     .openapi(createBrand, async (c) => {
       const brand = await service.brands.create(tenantOf(c), c.req.valid('json'));
-      return c.json(toBrandDto(brand), 201);
+      return c.json(withRevisionEtag(c, brand.revision, toBrandDto(brand)), 201);
     })
     .openapi(listBrands, async (c) => {
       const { includeArchived, ...pageQuery } = c.req.valid('query');

@@ -39,7 +39,7 @@ const createLocation = createRoute({
   summary: 'Create a location for a brand',
   request: { params: BrandParams, body: jsonBody(CreateLocation, 'Location to create') },
   responses: {
-    201: jsonResponse(Location, 'The created location'),
+    201: { ...jsonResponse(Location, 'The created location'), headers: etagHeader('location') },
     ...errorResponses,
     ...conflictResponse,
   },
@@ -126,7 +126,7 @@ export function locationRoutes(service: GastronomyService) {
     .openapi(createLocation, async (c) => {
       const { brandId } = c.req.valid('param');
       const location = await service.locations.create(tenantOf(c), brandId, c.req.valid('json'));
-      return c.json(toLocationDto(location), 201);
+      return c.json(withRevisionEtag(c, location.revision, toLocationDto(location)), 201);
     })
     .openapi(listLocations, async (c) => {
       const { brandId, includeArchived, ...pageQuery } = c.req.valid('query');

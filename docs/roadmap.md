@@ -14,7 +14,8 @@ Status labels used throughout the project:
 | Area                                                                                                | Status                                                                                              |
 | --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | Monorepo, tooling, CI, package boundaries                                                           | Fully implemented                                                                                   |
-| Organizations, brands, locations, dishes (REST + DB + RBAC)                                         | Fully implemented                                                                                   |
+| Organizations, brands, locations: create, update, archive/restore, opening hours (ADR 0017)         | Fully implemented (no hard delete by design; organizations are not archived)                        |
+| Dishes (REST + DB + RBAC)                                                                           | Fully implemented                                                                                   |
 | Dish publication: working copy, published snapshots, `dish:publish`, revisions (ADR 0015)           | Fully implemented                                                                                   |
 | Tenant isolation: `TenantContext`, brand/location scope, composite FKs, no RLS (ADR 0009)           | Fully implemented                                                                                   |
 | Roles owner/admin/manager/editor/viewer at org/brand/location scope, members API, escalation guard  | Fully implemented                                                                                   |
@@ -35,15 +36,17 @@ Known limits:
 
 - Media files are served publicly under unguessable keys; scopes control the library and the API,
   not access to a file URL (see `docs/development/media-security.md`, which also describes the
-  recommended private-media design). Deleting a brand or location removes its media metadata, but not the
-  stored files.
+  recommended private-media design). Brands and locations are archived, never deleted (ADR 0017),
+  so their media rows and files are kept; deleting a single asset removes its file.
 - Brand- and location-scoped roles do not see organization-wide media or content (same rule for
   both), so they cannot reference organization-wide images.
 - Field flags (`readOnly`, `hidden`) are enforced for top-level fields, groups, single components
   and block fields, but not inside arrays and repeatable components; `localized: false` only for
   top-level fields, and its synchronization across translations is not atomic. Open product
   decisions are listed in `docs/architecture/content-engine/FIELD_SYSTEM.md`.
-- There is no archive operation.
+- Content entries have no archive operation (brands and locations do, ADR 0017).
+- Location edits (address, time zone, opening hours) are public immediately; locations are not
+  versioned like dishes (ADR 0017).
 - A stale-revision 409 shares the `conflict` problem code with other conflicts.
 - Rate limiting is in-memory, so it is per process.
 - There is no email-based password reset.

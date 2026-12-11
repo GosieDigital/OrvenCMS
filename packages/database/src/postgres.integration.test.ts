@@ -92,9 +92,11 @@ describe('migrations', () => {
       '0004_media_scope',
       '0005_platform_grants',
       '0006_dish_publication',
+      '0007_hospitality_lifecycle',
     ]);
     expect(status.every((migration) => migration.executedAt instanceof Date)).toBe(true);
 
+    expect(await migrateDown(database.db)).toEqual(['Down 0007_hospitality_lifecycle']);
     expect(await migrateDown(database.db)).toEqual(['Down 0006_dish_publication']);
     expect(await tableCount('dish_versions')).toBe('0');
     expect(await migrateDown(database.db)).toEqual(['Down 0005_platform_grants']);
@@ -113,6 +115,7 @@ describe('migrations', () => {
       'Up 0004_media_scope',
       'Up 0005_platform_grants',
       'Up 0006_dish_publication',
+      'Up 0007_hospitality_lifecycle',
     ]);
     expect(await migrateToLatest(database.db)).toEqual([]);
   });

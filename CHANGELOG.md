@@ -36,6 +36,28 @@ All notable changes to this project are documented here. The format follows
   scope they may manage (`member:manage` there) instead of `403`; without `member:manage` anywhere
   it stays `403`.
 
+- **GAS-01, organization, brand and location lifecycle (ADR 0017)**: organizations, brands and
+  locations can be updated, and brands and locations can be archived and restored. Nothing is
+  deleted.
+  - New endpoints: `PATCH /v1/organizations/{organizationId}` (`organization:update`),
+    `PATCH …/brands/{brandId}` (`brand:update`), `PATCH …/locations/{locationId}`
+    (`location:update`; name, slug, time zone, address, opening hours; the brand is fixed), and
+    `POST …/brands/{brandId}/archive|restore` (`brand:create` at the organization) and
+    `POST …/locations/{locationId}/archive|restore` (`location:create` at the brand).
+  - Writes are compare-and-set on a new `revision`. Responses carry an `ETag`, a stale or weak
+    `If-Match` is `412`, and a lost race is `409`.
+  - Archived brands and locations are read-only and take no new locations, dishes, content entries
+    or media (`409 invalid_state`). A brand with active locations cannot be archived. Published
+    content stays delivered.
+  - Brand and location lists omit archived records unless `includeArchived=true`. Responses add
+    `revision`, and brands and locations add `archivedAt`.
+  - Migration `0007_hospitality_lifecycle` adds the columns. Existing rows stay active at revision
+    1.
+  - SDK: `organizations.update`, `brands.update|archive|restore`, `locations.update|archive|restore`,
+    `includeArchived` on lists, and `WEEKDAYS`.
+  - Admin: edit dialogs for brands and locations with an opening-hours editor, archive and restore,
+    a "Show archived" filter, and an editable organization name.
+
 ### Security and reliability (production hardening Phase 1)
 
 - **SEC-01**: an email address no longer links an existing account to an organization. Creating

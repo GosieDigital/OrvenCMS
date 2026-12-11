@@ -183,11 +183,7 @@ export function OrganizationsPage() {
         </Card>
         {current && (
           <Card title="Current organization">
-            <EditOrganizationForm
-              key={current.id}
-              organization={current}
-              onSaved={reload}
-            />
+            <EditOrganizationForm key={current.id} organization={current} onSaved={reload} />
           </Card>
         )}
         <Card title="New organization">
