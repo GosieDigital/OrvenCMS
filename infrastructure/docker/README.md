@@ -11,7 +11,7 @@ docker build --secret id=ca,src=/path/to/ca-bundle.crt -f infrastructure/docker/
 
 Stages: `base` (pnpm via corepack) → `deps` (`pnpm fetch` from the lockfile) → `build` (offline
 install, `turbo run build` for server and admin, `pnpm deploy --prod --offline`) → `runtime`
-(`node:22-alpine`, user `node`, production files only).
+(`node:22-alpine`, user `node`, production files only; npm, npx, corepack and yarn removed).
 
 Runtime contract:
 
