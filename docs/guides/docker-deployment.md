@@ -8,11 +8,20 @@ behind the design are in [ADR 0012](../architecture/decisions/0012-container-ima
 
 ## Build the image
 
+**No official OrvenCMS image is published to any container registry**, and no registry namespace
+(such as `orvencms/…` on Docker Hub) belongs to this project. Do not pull an image that claims to be
+OrvenCMS; build it from a checkout of the official repository at the release you want to run
+([ADR 0016](../architecture/decisions/0016-container-supply-chain-and-docker-ci.md)).
+
 From the repository root:
 
 ```bash
-docker build -f infrastructure/docker/Dockerfile -t orvencms/server:latest .
+git checkout <release tag>          # the version you want to run
+docker build -f infrastructure/docker/Dockerfile -t orven-server:local .
 ```
+
+The compose template builds the same image itself (`docker compose build`), with
+`pull_policy: build`, so Compose never tries to pull it from a registry.
 
 BuildKit is required (the default since Docker 23). The build installs from the lockfile, builds
 `@orven/server` and `@orven/admin`, and keeps only production dependencies. Building behind a
@@ -22,7 +31,7 @@ What the image contains:
 
 | Item             | Value                                                                     |
 | ---------------- | ------------------------------------------------------------------------- |
-| Base             | `node:22-alpine`                                                          |
+| Base             | `node:22.23.5-alpine3.25`, pinned by sha256 digest in the Dockerfile      |
 | User             | `node` (uid/gid 1000). Application files are owned by root and read-only. |
 | Workdir          | `/app` (`dist/`, production `node_modules/`, `admin/`)                    |
 | Command          | `node dist/main.js` (exec form; node receives `SIGTERM` directly)         |
@@ -40,6 +49,7 @@ cp orven.env.example orven.env
 chmod 600 orven.env
 # Replace every change-me value (see "Generating secrets" below)
 export COMPOSE_ENV_FILES=orven.env     # or pass --env-file orven.env to every command
+docker compose build                   # builds orven-server:local from this checkout
 docker compose up -d
 docker compose ps
 ```
@@ -106,7 +116,7 @@ of every invalid value, so a mistake never falls back to an insecure default.
 | `ORVEN_HOST`, `ORVEN_PORT`                      | no          | `0.0.0.0`, `3000` (image)   | Listen address inside the container.                                                                       |
 | `ORVEN_MEDIA_DIR`                               | no          | `/var/lib/orven/media`      | Upload directory. Must be a volume.                                                                        |
 | `ORVEN_ADMIN_DIR`                               | no          | `/app/admin`                | Built admin SPA, served at `/admin`. Unset it to run the API without the admin.                            |
-| `ORVEN_IMAGE`                                   | no          | `orvencms/server:latest`    | Image used by `migrate` and `orven` (compose only).                                                        |
+| `ORVEN_IMAGE`                                   | no          | `orven-server:local`        | Local tag of the image that Compose builds for `migrate` and `orven` (compose only; never pulled).         |
 
 ## Health endpoints
 
@@ -146,15 +156,18 @@ rely on it to roll back a release.
 ## Upgrades
 
 1. **Back up** the database and the media volume (next section).
-2. Pull or build the new image: `docker compose pull` (or `docker build … -t orvencms/server:<version>`
-   and set `ORVEN_IMAGE`).
+2. Check out the new release and build it: `git fetch --tags && git checkout <new release tag>`,
+   then `docker compose build`. Tag the previous image first if you want to keep it for a rollback
+   (`docker tag orven-server:local orven-server:<old version>`), or set `ORVEN_IMAGE` to a
+   versioned local tag such as `orven-server:<version>`.
 3. Apply migrations and restart: `docker compose up -d`. Compose runs `migrate` with the new image
-   first and recreates `orven` only after it succeeded.
+   first and recreates `orven` only after it succeeded. There is no `docker compose pull` step: the
+   server image is never pulled.
 4. Check: `docker compose ps`, `curl -fsS http://127.0.0.1:3000/health/ready`.
 
 Rollback: an older image cannot be assumed to work on a database migrated by a newer one, because
 migrations are forward-only. To roll back, restore the backup taken in step 1 and start the older
-image. Pin image tags (`orvencms/server:<version>`, not `latest`) so you know what to roll back to.
+image. Keep versioned local tags (`orven-server:<version>`) so you know what to roll back to.
 
 ## Backup and restore
 

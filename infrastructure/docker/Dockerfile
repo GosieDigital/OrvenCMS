@@ -5,22 +5,29 @@
 #
 # Build from the repository root:
 #
-#   docker build -f infrastructure/docker/Dockerfile -t orvencms/server .
+#   docker build -f infrastructure/docker/Dockerfile -t orven-server:local .
 #
 # Behind a TLS-intercepting proxy, pass its CA bundle as a build secret. It is
 # mounted only into the steps that download packages and never stored in a layer:
 #
 #   docker build --secret id=ca,src=/path/to/ca-bundle.crt \
-#     -f infrastructure/docker/Dockerfile -t orvencms/server .
+#     -f infrastructure/docker/Dockerfile -t orven-server:local .
+#
+# No official OrvenCMS image is published to any registry (see ADR 0016): build
+# it yourself from a checkout of the repository.
 #
 # See docs/development/docker-development.md and ADR 0012.
 
-ARG NODE_VERSION=22
+# Base image pinned by version AND digest (OPS-01): the digest makes builds
+# reproducible and fails the build if the tag is re-pointed. To upgrade, pull
+# the new tag, verify it, and replace both parts; see
+# docs/development/docker-development.md#base-images.
+ARG NODE_IMAGE=node:22.23.5-alpine3.25@sha256:4e5e4d771c83a7427bf92fa7706b43a3bb0e0374ff2583319a4af2e46e05e694
 
 # ---------------------------------------------------------------------------
 # base: Node + pnpm (version pinned by "packageManager" in package.json)
 # ---------------------------------------------------------------------------
-FROM node:${NODE_VERSION}-alpine AS base
+FROM ${NODE_IMAGE} AS base
 ENV PNPM_HOME=/pnpm \
     PATH=/pnpm:$PATH \
     npm_config_store_dir=/pnpm/store \
@@ -78,7 +85,7 @@ RUN --mount=type=cache,id=orven-pnpm-store,target=/pnpm/store \
 # ---------------------------------------------------------------------------
 # runtime: Node on Alpine, non-root, production files only.
 # ---------------------------------------------------------------------------
-FROM node:${NODE_VERSION}-alpine AS runtime
+FROM ${NODE_IMAGE} AS runtime
 LABEL org.opencontainers.image.title="OrvenCMS" \
       org.opencontainers.image.description="API-first, multi-tenant headless CMS for hospitality" \
       org.opencontainers.image.licenses="Apache-2.0"
