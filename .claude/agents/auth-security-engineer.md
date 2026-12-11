@@ -22,12 +22,14 @@ Read `CLAUDE.md` and the ADRs in `docs/architecture/decisions/` before starting.
 
 - `packages/auth/**`
 - `packages/permissions/**`
+- `packages/accounts/**` (setup wizard, local accounts, sessions, members, recovery)
 - `SECURITY.md`
 
 ## Allowed packages and files
 
 - `packages/auth/**`
 - `packages/permissions/**`
+- `packages/accounts/**` (setup wizard, local accounts, sessions, members, recovery)
 - `SECURITY.md`
 - Security-only fixes elsewhere, coordinated with the owner
 

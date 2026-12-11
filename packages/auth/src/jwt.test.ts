@@ -78,6 +78,34 @@ describe('OIDC authenticator', () => {
     });
   });
 
+  it('keeps the email claim only when the provider verified it', async () => {
+    const { publicKey, privateKey } = await generateKeyPair('ES256');
+    const jwk = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'ES256' };
+    const authenticator = createOidcAuthenticator({
+      issuer: 'https://idp.example.com',
+      audience: 'orven-api',
+      keyResolver: createLocalJWKSet({ keys: [jwk] }),
+    });
+    const sign = (claims: Record<string, unknown>) =>
+      new SignJWT(claims)
+        .setProtectedHeader({ alg: 'ES256', kid: 'k1' })
+        .setIssuer('https://idp.example.com')
+        .setAudience('orven-api')
+        .setSubject('carol')
+        .setExpirationTime('5m')
+        .sign(privateKey);
+    const emailOf = async (claims: Record<string, unknown>) =>
+      (await authenticator.authenticate(await sign(claims))).email;
+    expect(await emailOf({ email: 'carol@example.com', email_verified: true })).toBe(
+      'carol@example.com',
+    );
+    expect(await emailOf({ email: 'carol@example.com', email_verified: 'true' })).toBe(
+      'carol@example.com',
+    );
+    expect(await emailOf({ email: 'carol@example.com', email_verified: false })).toBeUndefined();
+    expect(await emailOf({ email: 'carol@example.com' })).toBeUndefined();
+  });
+
   it('does not accept HS256 tokens (algorithm confusion)', async () => {
     const authenticator = createOidcAuthenticator({
       issuer: local.issuer,

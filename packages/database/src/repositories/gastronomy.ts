@@ -12,10 +12,19 @@ import { sql, type Selectable } from 'kysely';
 import type { OrvenKysely } from '../connection.js';
 import { withErrorTranslation } from '../errors.js';
 import type { DishesTable, LocationsTable } from '../schema.js';
-import { paginate } from './shared.js';
+import { paginate, uuidsOnly } from './shared.js';
 
 function toLocation(row: Selectable<LocationsTable>): Location {
   return { ...row };
+}
+
+/** Column values for inserting a location (JSON columns serialized). */
+export function locationColumns(location: Location) {
+  return {
+    ...location,
+    address: JSON.stringify(location.address),
+    openingHours: JSON.stringify(location.openingHours),
+  };
 }
 
 function toDish(row: Selectable<DishesTable>): Dish {
@@ -123,6 +132,17 @@ export function createGastronomyRepositories(db: OrvenKysely): GastronomyReposit
         }
         return paginate(query, 'id', page);
       },
+      findByIds: async (organizationId, ids) => {
+        const validIds = uuidsOnly(ids);
+        if (validIds.length === 0) return [];
+        return db
+          .selectFrom('brands')
+          .selectAll()
+          .where('organizationId', '=', organizationId)
+          .where('id', 'in', validIds)
+          .orderBy('id')
+          .execute();
+      },
     },
 
     locations: {
@@ -131,11 +151,7 @@ export function createGastronomyRepositories(db: OrvenKysely): GastronomyReposit
           toLocation(
             await db
               .insertInto('locations')
-              .values({
-                ...location,
-                address: JSON.stringify(location.address),
-                openingHours: JSON.stringify(location.openingHours),
-              })
+              .values(locationColumns(location))
               .returningAll()
               .executeTakeFirstOrThrow(),
           ),
@@ -167,6 +183,18 @@ export function createGastronomyRepositories(db: OrvenKysely): GastronomyReposit
         }
         const result = await paginate(query, 'id', page);
         return { ...result, items: result.items.map(toLocation) };
+      },
+      findByIds: async (organizationId, ids) => {
+        const validIds = uuidsOnly(ids);
+        if (validIds.length === 0) return [];
+        const rows = await db
+          .selectFrom('locations')
+          .selectAll()
+          .where('organizationId', '=', organizationId)
+          .where('id', 'in', validIds)
+          .orderBy('id')
+          .execute();
+        return rows.map(toLocation);
       },
     },
 
@@ -204,6 +232,18 @@ export function createGastronomyRepositories(db: OrvenKysely): GastronomyReposit
         }
         const result = await paginate(query, 'id', page);
         return { ...result, items: result.items.map(toDish) };
+      },
+      findByIds: async (organizationId, ids) => {
+        const validIds = uuidsOnly(ids);
+        if (validIds.length === 0) return [];
+        const rows = await db
+          .selectFrom('dishes')
+          .selectAll()
+          .where('organizationId', '=', organizationId)
+          .where('id', 'in', validIds)
+          .orderBy('id')
+          .execute();
+        return rows.map(toDish);
       },
       update: (dish: Dish) =>
         withErrorTranslation(async () => {

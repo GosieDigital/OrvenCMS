@@ -1,33 +1,106 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1.7
 #
-# Production image for the OrvenCMS server (apps/server).
+# Production image for OrvenCMS: the server (apps/server) plus the built admin SPA
+# (apps/admin), served by the server under /admin.
+#
 # Build from the repository root:
 #
 #   docker build -f infrastructure/docker/Dockerfile -t orvencms/server .
 #
+# Behind a TLS-intercepting proxy, pass its CA bundle as a build secret. It is
+# mounted only into the steps that download packages and never stored in a layer:
+#
+#   docker build --secret id=ca,src=/path/to/ca-bundle.crt \
+#     -f infrastructure/docker/Dockerfile -t orvencms/server .
+#
+# See docs/development/docker-development.md and ADR 0012.
+
 ARG NODE_VERSION=22
 
-FROM node:${NODE_VERSION}-bookworm-slim AS base
-ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH
-RUN corepack enable
+# ---------------------------------------------------------------------------
+# base: Node + pnpm (version pinned by "packageManager" in package.json)
+# ---------------------------------------------------------------------------
+FROM node:${NODE_VERSION}-alpine AS base
+ENV PNPM_HOME=/pnpm \
+    PATH=/pnpm:$PATH \
+    npm_config_store_dir=/pnpm/store \
+    COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
+    TURBO_TELEMETRY_DISABLED=1 \
+    DO_NOT_TRACK=1 \
+    CI=true
+# `with-build-ca CMD...` trusts the optional `ca` build secret for this one command.
+RUN printf '%s\n' '#!/bin/sh' \
+      'if [ -s /run/secrets/ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/ca; fi' \
+      'exec "$@"' > /usr/local/bin/with-build-ca \
+ && chmod 0755 /usr/local/bin/with-build-ca
 WORKDIR /repo
+COPY package.json ./
+RUN --mount=type=secret,id=ca,required=false \
+    with-build-ca corepack enable \
+ && with-build-ca corepack install
 
-FROM base AS build
+# ---------------------------------------------------------------------------
+# deps: download every package in the lockfile into the pnpm store. Depends
+# only on the lockfile, so source changes do not invalidate it.
+# ---------------------------------------------------------------------------
+FROM base AS deps
+COPY pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+RUN --mount=type=secret,id=ca,required=false \
+    --mount=type=cache,id=orven-pnpm-store,target=/pnpm/store \
+    with-build-ca pnpm fetch --frozen-lockfile
+
+# ---------------------------------------------------------------------------
+# build: offline install from the store, build server + admin, then create a
+# self-contained production bundle with only production dependencies.
+# ---------------------------------------------------------------------------
+FROM deps AS build
 COPY . .
-RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
-RUN pnpm turbo run build --filter=@orven/server...
-# Self-contained production bundle: server + built workspace packages + prod deps.
-RUN pnpm --filter @orven/server deploy --prod --legacy /out \
- && rm -rf /out/src /out/tsconfig*.json /out/vitest.config.ts
+RUN --mount=type=cache,id=orven-pnpm-store,target=/pnpm/store \
+    pnpm install --offline --frozen-lockfile \
+      --filter "@orven/server..." --filter "@orven/admin..."
+RUN --mount=type=cache,id=orven-turbo,target=/repo/.turbo/cache \
+    pnpm turbo run build --filter=@orven/server... --filter=@orven/admin...
+# Lockfile-based deploy (exact versions, `--offline`: only from the store filled by
+# `pnpm fetch`). pnpm 10 requires inject-workspace-packages for it; it is enabled
+# for this command only, so development keeps symlinked workspace packages.
+RUN --mount=type=cache,id=orven-pnpm-store,target=/pnpm/store \
+    pnpm --config.inject-workspace-packages=true \
+      --filter @orven/server deploy --prod --offline /out \
+ && cd /out \
+ && rm -rf src .turbo tsconfig*.json vitest.config.* eslint.config.* \
+ && find . -type f \( -name '*.ts' -o -name '*.tsx' -o -name '*.mts' -o -name '*.cts' \
+      -o -name '*.d.ts.map' -o -name '*.test.js' -o -name '*.tsbuildinfo' \) -delete \
+ && find . -depth -type d \( -name test -o -name tests -o -name __tests__ \) \
+      -path '*/node_modules/*' -exec rm -rf {} + \
+ && mkdir -p /out/admin \
+ && cp -R /repo/apps/admin/dist/. /out/admin/
 
-FROM node:${NODE_VERSION}-bookworm-slim AS runtime
+# ---------------------------------------------------------------------------
+# runtime: Node on Alpine, non-root, production files only.
+# ---------------------------------------------------------------------------
+FROM node:${NODE_VERSION}-alpine AS runtime
+LABEL org.opencontainers.image.title="OrvenCMS" \
+      org.opencontainers.image.description="API-first, multi-tenant headless CMS for hospitality" \
+      org.opencontainers.image.licenses="Apache-2.0"
 ENV NODE_ENV=production \
     ORVEN_HOST=0.0.0.0 \
-    ORVEN_PORT=3000
+    ORVEN_PORT=3000 \
+    ORVEN_MEDIA_DIR=/var/lib/orven/media \
+    ORVEN_ADMIN_DIR=/app/admin
 WORKDIR /app
-COPY --from=build --chown=node:node /out /app
+# Application files stay owned by root (read-only for the app user); only the
+# media directory is writable by `node` (uid 1000).
+RUN mkdir -p /var/lib/orven/media \
+ && chown -R node:node /var/lib/orven \
+ && chmod 0750 /var/lib/orven/media
+COPY --from=build /out /app
 USER node
+VOLUME ["/var/lib/orven/media"]
 EXPOSE 3000
-HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=5 \
-  CMD node -e "fetch('http://127.0.0.1:'+process.env.ORVEN_PORT+'/health/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+# Liveness only: the process answers HTTP. Readiness (database reachable, no
+# pending migrations) is GET /health/ready; the compose template checks that.
+HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.ORVEN_PORT||3000)+'/health',{signal:AbortSignal.timeout(4000)}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+STOPSIGNAL SIGTERM
+# Exec form: node is PID 1 and receives SIGTERM directly (main.ts shuts down gracefully).
 CMD ["node", "dist/main.js"]

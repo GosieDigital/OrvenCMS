@@ -11,7 +11,7 @@ import {
   OrganizationParams,
   UpdateDish,
 } from '../schemas.js';
-import { jsonBody, jsonResponse, security } from './helpers.js';
+import { jsonBody, jsonResponse, security, tenantOf } from './helpers.js';
 
 const tags = ['Dishes'];
 
@@ -78,41 +78,26 @@ const deleteDish = createRoute({
 export function dishRoutes(service: GastronomyService) {
   return new OpenAPIHono<ApiEnv>()
     .openapi(createDish, async (c) => {
-      const { organizationId } = c.req.valid('param');
-      const dish = await service.dishes.create(c.get('actor'), organizationId, c.req.valid('json'));
+      const dish = await service.dishes.create(tenantOf(c), c.req.valid('json'));
       return c.json(toDishDto(dish), 201);
     })
     .openapi(listDishes, async (c) => {
-      const { organizationId } = c.req.valid('param');
       const { brandId, status, ...pageQuery } = c.req.valid('query');
-      const page = await service.dishes.list(
-        c.get('actor'),
-        organizationId,
-        { brandId, status },
-        pageQuery,
-      );
+      const page = await service.dishes.list(tenantOf(c), { brandId, status }, pageQuery);
       return c.json({ data: page.items.map(toDishDto), nextCursor: page.nextCursor }, 200);
     })
     .openapi(getDish, async (c) => {
-      const { organizationId, dishId } = c.req.valid('param');
-      return c.json(
-        toDishDto(await service.dishes.get(c.get('actor'), organizationId, dishId)),
-        200,
-      );
+      const { dishId } = c.req.valid('param');
+      return c.json(toDishDto(await service.dishes.get(tenantOf(c), dishId)), 200);
     })
     .openapi(updateDish, async (c) => {
-      const { organizationId, dishId } = c.req.valid('param');
-      const dish = await service.dishes.update(
-        c.get('actor'),
-        organizationId,
-        dishId,
-        c.req.valid('json'),
-      );
+      const { dishId } = c.req.valid('param');
+      const dish = await service.dishes.update(tenantOf(c), dishId, c.req.valid('json'));
       return c.json(toDishDto(dish), 200);
     })
     .openapi(deleteDish, async (c) => {
-      const { organizationId, dishId } = c.req.valid('param');
-      await service.dishes.delete(c.get('actor'), organizationId, dishId);
+      const { dishId } = c.req.valid('param');
+      await service.dishes.delete(tenantOf(c), dishId);
       return c.body(null, 204);
     });
 }

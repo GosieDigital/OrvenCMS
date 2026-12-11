@@ -11,7 +11,7 @@ import {
   LocationParams,
   OrganizationParams,
 } from '../schemas.js';
-import { jsonBody, jsonResponse, security } from './helpers.js';
+import { jsonBody, jsonResponse, security, tenantOf } from './helpers.js';
 
 const tags = ['Locations'];
 
@@ -52,31 +52,17 @@ const getLocation = createRoute({
 export function locationRoutes(service: GastronomyService) {
   return new OpenAPIHono<ApiEnv>()
     .openapi(createLocation, async (c) => {
-      const { organizationId, brandId } = c.req.valid('param');
-      const location = await service.locations.create(
-        c.get('actor'),
-        organizationId,
-        brandId,
-        c.req.valid('json'),
-      );
+      const { brandId } = c.req.valid('param');
+      const location = await service.locations.create(tenantOf(c), brandId, c.req.valid('json'));
       return c.json(toLocationDto(location), 201);
     })
     .openapi(listLocations, async (c) => {
-      const { organizationId } = c.req.valid('param');
       const { brandId, ...pageQuery } = c.req.valid('query');
-      const page = await service.locations.list(
-        c.get('actor'),
-        organizationId,
-        { brandId },
-        pageQuery,
-      );
+      const page = await service.locations.list(tenantOf(c), { brandId }, pageQuery);
       return c.json({ data: page.items.map(toLocationDto), nextCursor: page.nextCursor }, 200);
     })
     .openapi(getLocation, async (c) => {
-      const { organizationId, locationId } = c.req.valid('param');
-      return c.json(
-        toLocationDto(await service.locations.get(c.get('actor'), organizationId, locationId)),
-        200,
-      );
+      const { locationId } = c.req.valid('param');
+      return c.json(toLocationDto(await service.locations.get(tenantOf(c), locationId)), 200);
     });
 }

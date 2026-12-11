@@ -1,6 +1,10 @@
 export {
+  BRAND_HEADER,
+  CSRF_HEADER,
+  LOCATION_HEADER,
   OrvenApiError,
   createOrvenClient,
+  type FailedRequest,
   type OrvenClient,
   type OrvenClientOptions,
   type Page,
@@ -8,6 +12,7 @@ export {
   type ProblemDocument,
   type TokenProvider,
 } from './client.js';
+export type * from './types.js';
 export type {
   Allergen,
   BrandDto,
@@ -21,4 +26,4 @@ export type {
   OrganizationDto,
   UpdateDishInput,
 } from '@orven/gastronomy';
-export { ALLERGENS, DIETARY_TAGS, PUBLICATION_STATUSES } from './reference-data.js';
+export { ALLERGENS, DIETARY_TAGS, PUBLICATION_STATUSES, ROLES } from './reference-data.js';

@@ -10,7 +10,10 @@ export type * from './ports.js';
 export type * from './events.js';
 export {
   createGastronomyService,
+  parseInput,
   type Actor,
   type GastronomyService,
   type GastronomyServiceOptions,
+  type ResolveTenantOptions,
 } from './service.js';
+export * from './content.js';

@@ -67,3 +67,9 @@ Apps and `tests/*` may depend on any library. Libraries never depend on apps or 
   table, which makes it visible in review.
 - Some duplication is accepted. For example, `sdk` re-exports reference data instead of depending
   on server-only packages, and a drift test keeps them in sync.
+
+## Amendment (2026-12-11)
+
+The layer diagram and dependency table above are superseded by
+[ADR 0013](0013-package-graph-phase-2.md), which records the Phase 2 graph that
+`scripts/check-package-graph.mjs` enforces. The rules and enforcement here still apply.

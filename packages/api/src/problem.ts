@@ -25,6 +25,7 @@ export const ERROR_STATUS: Record<ErrorCode, number> = {
   not_found: 404,
   conflict: 409,
   invalid_state: 409,
+  too_many_requests: 429,
   configuration_invalid: 500,
   internal: 500,
 };
@@ -36,6 +37,7 @@ const TITLES: Record<number, string> = {
   404: 'Not Found',
   409: 'Conflict',
   413: 'Payload Too Large',
+  429: 'Too Many Requests',
   500: 'Internal Server Error',
 };
 
@@ -105,6 +107,13 @@ export const errorResponses = {
   },
   404: {
     description: 'Resource not found',
+    content: { 'application/problem+json': { schema: problemSchema } },
+  },
+} as const;
+
+export const rateLimitResponse = {
+  429: {
+    description: 'Too many requests',
     content: { 'application/problem+json': { schema: problemSchema } },
   },
 } as const;

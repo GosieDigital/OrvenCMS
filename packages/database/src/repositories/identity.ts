@@ -1,9 +1,10 @@
 import type { AuthenticatedIdentity, OrvenUser, UserRepository } from '@orven/auth';
-import { generateId, type ResourceScope } from '@orven/core';
+import { ConflictError, NotFoundError, generateId, type ResourceScope } from '@orven/core';
 import type { RoleAssignment, RoleAssignmentRepository } from '@orven/permissions';
 import type { Selectable } from 'kysely';
 import type { OrvenKysely } from '../connection.js';
 import { withErrorTranslation } from '../errors.js';
+import { isUuid } from './shared.js';
 import type { RoleAssignmentsTable } from '../schema.js';
 
 export function createUserRepository(db: OrvenKysely): UserRepository {
@@ -87,5 +88,71 @@ export function createRoleAssignmentRepository(db: OrvenKysely): RoleAssignmentR
             .executeTakeFirstOrThrow(),
         ),
       ),
+    listForOrganization: async (organizationId) =>
+      (
+        await db
+          .selectFrom('roleAssignments')
+          .selectAll()
+          .where('organizationId', '=', organizationId)
+          .orderBy('id')
+          .execute()
+      ).map(toAssignment),
+    findById: async (organizationId, assignmentId) => {
+      if (!isUuid(assignmentId)) return null;
+      const row = await db
+        .selectFrom('roleAssignments')
+        .selectAll()
+        .where('organizationId', '=', organizationId)
+        .where('id', '=', assignmentId)
+        .executeTakeFirst();
+      return row ? toAssignment(row) : null;
+    },
+    revoke: (organizationId, assignmentId) =>
+      withErrorTranslation(async () => {
+        if (!isUuid(assignmentId)) throw new NotFoundError('Role assignment', assignmentId);
+        await db.transaction().execute(async (trx) => {
+          const target = await trx
+            .selectFrom('roleAssignments')
+            .selectAll()
+            .where('organizationId', '=', organizationId)
+            .where('id', '=', assignmentId)
+            .executeTakeFirst();
+          if (!target) throw new NotFoundError('Role assignment', assignmentId);
+
+          if (target.role === 'owner' && target.brandId === null && target.locationId === null) {
+            // Lock every organization-level owner row (in a stable order, so
+            // concurrent revokes queue instead of deadlocking) and count them.
+            // A concurrent revoke that committed first has removed its row,
+            // which the re-evaluated FOR UPDATE no longer returns.
+            const owners = await trx
+              .selectFrom('roleAssignments')
+              .select('id')
+              .where('organizationId', '=', organizationId)
+              .where('role', '=', 'owner')
+              .where('brandId', 'is', null)
+              .where('locationId', 'is', null)
+              .orderBy('id')
+              .forUpdate()
+              .execute();
+            if (!owners.some((owner) => owner.id === assignmentId)) {
+              throw new NotFoundError('Role assignment', assignmentId);
+            }
+            if (owners.length <= 1) {
+              throw new ConflictError('The last owner of an organization cannot be removed', {
+                details: { organizationId },
+              });
+            }
+          }
+
+          const deleted = await trx
+            .deleteFrom('roleAssignments')
+            .where('organizationId', '=', organizationId)
+            .where('id', '=', assignmentId)
+            .executeTakeFirst();
+          if (deleted.numDeletedRows === 0n) {
+            throw new NotFoundError('Role assignment', assignmentId);
+          }
+        });
+      }),
   };
 }

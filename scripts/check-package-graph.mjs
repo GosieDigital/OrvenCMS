@@ -7,18 +7,29 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
-/** Allowed internal dependencies per library package (dependencies + devDependencies). */
+/**
+ * Allowed internal dependencies per library package (dependencies + devDependencies).
+ * Keep in sync with docs/architecture/decisions/0013-package-graph-phase-2.md.
+ */
 const ALLOWED = {
   '@orven/config': [],
   '@orven/logger': [],
   '@orven/core': ['@orven/logger'],
   '@orven/permissions': ['@orven/core'],
   '@orven/auth': ['@orven/core'],
-  '@orven/content': ['@orven/core'],
+  '@orven/content': ['@orven/core', '@orven/permissions'],
   '@orven/storage': ['@orven/core'],
-  '@orven/plugins': ['@orven/core', '@orven/logger'],
+  '@orven/plugins': ['@orven/core', '@orven/content', '@orven/logger'],
   '@orven/gastronomy': ['@orven/core', '@orven/content', '@orven/permissions', '@orven/logger'],
-  '@orven/database': ['@orven/core', '@orven/auth', '@orven/permissions', '@orven/gastronomy'],
+  '@orven/accounts': ['@orven/core', '@orven/auth', '@orven/permissions', '@orven/gastronomy'],
+  '@orven/database': [
+    '@orven/core',
+    '@orven/auth',
+    '@orven/permissions',
+    '@orven/content',
+    '@orven/gastronomy',
+    '@orven/accounts',
+  ],
   '@orven/api': [
     '@orven/core',
     '@orven/logger',
@@ -26,6 +37,7 @@ const ALLOWED = {
     '@orven/permissions',
     '@orven/content',
     '@orven/gastronomy',
+    '@orven/accounts',
   ],
   '@orven/sdk': ['@orven/gastronomy', '@orven/content'],
   '@orven/testing': ['@orven/auth', '@orven/gastronomy', '@orven/storage'],

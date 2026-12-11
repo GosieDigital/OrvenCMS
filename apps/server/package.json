@@ -23,17 +23,23 @@
     "clean": "node ../../scripts/clean-package.mjs",
     "db:migrate": "tsx --conditions=@orven/source --env-file-if-exists=../../.env src/cli/migrate.ts",
     "db:seed": "tsx --conditions=@orven/source --env-file-if-exists=../../.env src/cli/seed.ts",
-    "token": "tsx --conditions=@orven/source --env-file-if-exists=../../.env src/cli/token.ts"
+    "token": "tsx --conditions=@orven/source --env-file-if-exists=../../.env src/cli/token.ts",
+    "admin": "tsx --conditions=@orven/source --env-file-if-exists=../../.env src/cli/admin.ts",
+    "admin:prod": "node --env-file-if-exists=../../.env dist/cli/admin.js",
+    "db:migrate:prod": "node --env-file-if-exists=../../.env dist/cli/migrate.js"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
+    "@orven/accounts": "workspace:*",
     "@orven/api": "workspace:*",
     "@orven/auth": "workspace:*",
+    "@orven/content": "workspace:*",
     "@orven/core": "workspace:*",
     "@orven/database": "workspace:*",
     "@orven/gastronomy": "workspace:*",
     "@orven/logger": "workspace:*",
     "@orven/plugins": "workspace:*",
+    "@orven/storage": "workspace:*",
     "zod": "^4.6.7"
   },
   "devDependencies": {

@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { InvalidStateError, ValidationError } from '@orven/core';
-import {
-  canTransition,
-  defineContentType,
-  resolveLocalized,
-  transitionPublication,
-  validateEntry,
-} from './index.js';
+import { InvalidStateError } from '@orven/core';
+import { canTransition, resolveLocalized, transitionPublication } from './index.js';
 
 describe('publication workflow', () => {
   const now = new Date('2026-05-01T12:00:00Z');
@@ -32,56 +26,6 @@ describe('publication workflow', () => {
     expect(() =>
       transitionPublication({ status: 'archived', publishedAt: null }, 'published', now),
     ).toThrow(InvalidStateError);
-  });
-});
-
-describe('content types', () => {
-  const article = defineContentType({
-    name: 'newsArticle',
-    label: 'News article',
-    fields: [
-      { name: 'title', type: 'text', required: true, localized: true },
-      { name: 'rating', type: 'number', integer: true, min: 1, max: 5 },
-      { name: 'tags', type: 'select', options: ['seasonal', 'event'], multiple: true },
-      { name: 'cover', type: 'media' },
-    ],
-  });
-
-  it('applies defaults to field definitions', () => {
-    expect(article.fields[1]).toMatchObject({ required: false, localized: false, integer: true });
-  });
-
-  it('validates entries against the compiled schema', () => {
-    expect(
-      validateEntry(article, {
-        title: { en: 'Spring menu', de: 'Frühlingskarte' },
-        tags: ['seasonal'],
-      }),
-    ).toEqual({ title: { en: 'Spring menu', de: 'Frühlingskarte' }, tags: ['seasonal'] });
-  });
-
-  it('rejects unknown fields, wrong types and invalid locales', () => {
-    expect(() => validateEntry(article, { title: { en: 'x' }, unknown: 1 })).toThrow(
-      ValidationError,
-    );
-    expect(() => validateEntry(article, { title: { en: 'x' }, rating: 7 })).toThrow(
-      ValidationError,
-    );
-    expect(() => validateEntry(article, { title: { english: 'x' } })).toThrow(ValidationError);
-    expect(() => validateEntry(article, {})).toThrow(ValidationError);
-  });
-
-  it('rejects duplicate field names', () => {
-    expect(() =>
-      defineContentType({
-        name: 'broken',
-        label: 'Broken',
-        fields: [
-          { name: 'title', type: 'text' },
-          { name: 'title', type: 'boolean' },
-        ],
-      }),
-    ).toThrow(ValidationError);
   });
 });
 

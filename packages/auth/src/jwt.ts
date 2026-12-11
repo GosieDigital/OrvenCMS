@@ -13,6 +13,8 @@ const claimsSchema = z.object({
   iss: z.string().min(1),
   sub: z.string().min(1).max(255),
   email: z.string().optional(),
+  // Some identity providers send the boolean as a string.
+  email_verified: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
   name: z.string().optional(),
 });
 
@@ -25,6 +27,12 @@ interface JwtAuthenticatorOptions {
   audience: string;
   algorithms: string[];
   clockToleranceSeconds?: number;
+  /**
+   * Keep the `email` claim only when `email_verified` is true. Emails are used
+   * to find existing users (adding members), so an unverified address must
+   * never be stored: it would let anyone claim someone else's address.
+   */
+  requireVerifiedEmail: boolean;
 }
 
 function createJwtAuthenticator(options: JwtAuthenticatorOptions): Authenticator {
@@ -59,10 +67,11 @@ function createJwtAuthenticator(options: JwtAuthenticatorOptions): Authenticator
           cause: claims.error,
         });
       }
+      const verified = claims.data.email_verified === true || claims.data.email_verified === 'true';
       return {
         issuer: claims.data.iss,
         subject: claims.data.sub,
-        email: claims.data.email,
+        email: options.requireVerifiedEmail && !verified ? undefined : claims.data.email,
         name: claims.data.name,
       };
     },
@@ -124,6 +133,7 @@ export function createOidcAuthenticator(options: OidcAuthenticatorOptions): Auth
 
   return createJwtAuthenticator({
     kind: 'oidc',
+    requireVerifiedEmail: true,
     key: lazyKey,
     issuer: options.issuer,
     audience: options.audience,
@@ -160,6 +170,8 @@ function secretKey(secret: string): Uint8Array {
 export function createLocalJwtAuthenticator(options: LocalJwtOptions): Authenticator {
   return createJwtAuthenticator({
     kind: 'local',
+    // Local tokens are issued by the operator (token CLI), who sets the email.
+    requireVerifiedEmail: false,
     key: secretKey(options.secret),
     issuer: options.issuer,
     audience: options.audience,

@@ -1,0 +1,138 @@
+# Self-hosted installation and setup
+
+This guide installs OrvenCMS on your own server and walks through the first-run setup wizard. For
+container details (image, compose template, upgrades and backups), see
+[Docker deployment](docker-deployment.md).
+
+## 1. Requirements
+
+- PostgreSQL 16. The application role needs `CREATE` privileges on its own database (for migrations).
+- Node.js ≥ 22.12, or Docker.
+- HTTPS in front of OrvenCMS for anything but local testing. Session cookies are `Secure` in
+  production.
+
+## 2. Configure
+
+Set these environment variables (full list: [Configuration reference](#configuration-reference)):
+
+```bash
+NODE_ENV=production
+ORVEN_DEPLOYMENT_MODE=self-hosted
+DATABASE_URL=postgres://orven:<password>@db:5432/orven
+ORVEN_PREVIEW_SECRET=<random, at least 32 characters>
+ORVEN_PUBLIC_URL=https://cms.example.com
+ORVEN_HOST=0.0.0.0
+# Recommended when the server is reachable before setup is finished:
+ORVEN_SETUP_TOKEN=<random, at least 16 characters>
+```
+
+Generate secrets with a CSPRNG, for example:
+
+```bash
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
+```
+
+OrvenCMS has **no default credentials and no built-in secrets**. Startup fails with a list of all
+problems if a required value is missing or insecure, for example a missing `ORVEN_DEPLOYMENT_MODE`
+or `ORVEN_COOKIE_SECURE=false` in production.
+
+## 3. Migrate and start
+
+```bash
+pnpm --filter @orven/server db:migrate:prod   # or the one-shot "migrate" container
+pnpm --filter @orven/server start
+```
+
+`GET /health/ready` returns 503 until the database is reachable **and** every migration has been
+applied.
+
+## 4. Run the setup wizard
+
+Open `https://cms.example.com/admin/`. While no installation exists, the admin shows the setup
+wizard:
+
+1. **Administrator**: name, email and a password of at least 12 characters. Passphrases are
+   encouraged. Passwords that contain your name or email, or that have fewer than 5 distinct
+   characters, are rejected.
+2. **Organization**: name and URL slug.
+3. **Brand** (optional) and **Location** (optional, with address).
+4. **Default locale** and **time zone**.
+5. **Setup token**, if `ORVEN_SETUP_TOKEN` is configured. In production (`NODE_ENV=production`)
+   setup refuses to run until it is configured.
+
+Submitting the wizard creates everything in **one transaction** and signs you in. Setup is then
+closed permanently. Concurrent submissions cannot create two administrators: one succeeds, the
+others get `409 Conflict`.
+
+You can also complete setup over the API (`POST /v1/setup`; see the OpenAPI document at
+`/openapi.json`).
+
+## 5. Invite your team
+
+Go to **Members** in the admin. Add people with a role at a scope:
+
+| Role      | Typical scope               | Can                                                             |
+| --------- | --------------------------- | --------------------------------------------------------------- |
+| `owner`   | organization                | everything, including deleting the organization                 |
+| `admin`   | organization                | everything except deleting the organization                     |
+| `manager` | brand or location           | manage content, dishes, locations and members below their scope |
+| `editor`  | organization/brand/location | create and edit content and dishes, but not publish             |
+| `viewer`  | any                         | read only                                                       |
+
+Nobody can grant a role with more permissions than they hold themselves.
+
+## 6. Lost access: recovery
+
+Recovery uses the operator CLI on the server, which has database access. It **does not reopen
+setup**:
+
+```bash
+# Inspect installation and organizations
+pnpm --filter @orven/server admin:prod status
+# New password for an existing account; ends all of its sessions
+pnpm --filter @orven/server admin:prod reset-password --email admin@example.com
+# Make someone owner (creates a local account when the email is unknown)
+pnpm --filter @orven/server admin:prod grant-owner --email new@example.com --name "New Admin" \
+  --organization <organization-id>
+```
+
+In a container: `docker compose run --rm orven node dist/cli/admin.js <command> …`. Passwords are
+read from a hidden prompt, or from stdin when piped
+(`printf '%s\n' "$PASSWORD" | … reset-password …`). They are never passed as arguments.
+
+## Configuration reference
+
+| Variable                                                          | Default              | Description                                                                              |
+| ----------------------------------------------------------------- | -------------------- | ---------------------------------------------------------------------------------------- |
+| `ORVEN_DEPLOYMENT_MODE`                                           | — (required)         | `self-hosted` or `cloud`. Never guessed.                                                 |
+| `DATABASE_URL`                                                    | — (required)         | PostgreSQL connection string.                                                            |
+| `ORVEN_PREVIEW_SECRET`                                            | — (required)         | HMAC secret (≥ 32 chars) for preview links.                                              |
+| `ORVEN_PUBLIC_URL`                                                | —                    | Public base URL for preview and media links.                                             |
+| `ORVEN_HOST` / `ORVEN_PORT`                                       | `127.0.0.1` / `3000` | Listen address.                                                                          |
+| `ORVEN_SETUP_TOKEN`                                               | —                    | Token the setup wizard must present (≥ 16 chars). Required for setup in production.      |
+| `ORVEN_COOKIE_SECURE`                                             | `true` in production | `Secure` + `__Host-` session cookie.                                                     |
+| `ORVEN_SESSION_IDLE_MINUTES`                                      | `120`                | Idle timeout.                                                                            |
+| `ORVEN_SESSION_ABSOLUTE_HOURS`                                    | `168`                | Absolute session lifetime.                                                               |
+| `ORVEN_PREVIEW_TTL_MINUTES`                                       | `30`                 | Lifetime of preview links.                                                               |
+| `ORVEN_TRUST_PROXY`                                               | `false`              | Use the right-most `X-Forwarded-For` entry as the client IP (exactly one trusted proxy). |
+| `ORVEN_MEDIA_DIR`                                                 | `./data/media`       | Upload directory (local storage).                                                        |
+| `ORVEN_ADMIN_DIR`                                                 | —                    | Built admin SPA, served at `/admin`. Set in the Docker image.                            |
+| `ORVEN_AUTH_MODE`                                                 | `none` (self-hosted) | Bearer tokens for API clients: `oidc`, `local` (development) or `none`.                  |
+| `ORVEN_OIDC_ISSUER`, `ORVEN_OIDC_JWKS_URI`, `ORVEN_AUTH_AUDIENCE` | —                    | OIDC bearer tokens.                                                                      |
+| `ORVEN_CORS_ORIGINS`                                              | —                    | Comma-separated origins for browser API clients that use bearer tokens.                  |
+| `ORVEN_AUTO_MIGRATE`                                              | `false`              | Migrate on startup. Prefer the one-shot migration job.                                   |
+| `ORVEN_LOG_LEVEL`                                                 | `info`               | `fatal`…`trace`.                                                                         |
+| `ORVEN_DATABASE_POOL_MAX`                                         | `10`                 | Connection pool size.                                                                    |
+
+## Self-hosted vs. cloud
+
+|                     | Self-hosted                            | Cloud                                         |
+| ------------------- | -------------------------------------- | --------------------------------------------- |
+| First administrator | Setup wizard                           | Provisioned by the cloud control plane        |
+| Login               | Email + password, server-side sessions | Cloud identity provider (OIDC)                |
+| `ORVEN_AUTH_MODE`   | `none`, `oidc` or `local` (dev)        | `oidc` (required)                             |
+| Password recovery   | Operator CLI                           | Through the identity provider                 |
+| Organizations       | Created by users                       | Provisioned through the provisioning contract |
+
+See also [Admin authentication](admin-authentication.md) and
+[ADR 0010](../architecture/decisions/0010-setup-and-admin-authentication.md).

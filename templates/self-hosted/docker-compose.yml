@@ -1,36 +1,33 @@
-# Self-hosted OrvenCMS: server + PostgreSQL.
+# Self-hosted OrvenCMS: PostgreSQL 16, a one-shot migration job and the server
+# (API + admin UI under /admin).
 #
-#   cp .env.example .env   # then edit every value marked CHANGE ME
-#   docker compose up -d
+#   cp orven.env.example orven.env     # replace every change-me value, chmod 600
+#   docker compose --env-file orven.env up -d
 #
+# `--env-file orven.env` makes the values available for the ${...} checks below;
+# `env_file` passes them into the containers. To avoid repeating the flag, run
+# `export COMPOSE_ENV_FILES=orven.env` in your shell first.
+#
+# Start order: postgres (healthy) -> migrate (must exit 0) -> orven. A failed
+# migration keeps the server from starting. Guide: docs/guides/docker-deployment.md
 name: orvencms
 
-services:
-  server:
-    image: ${ORVEN_IMAGE:-orvencms/server:latest}
-    # Or build from a checkout of the repository:
-    # build:
-    #   context: ../..
-    #   dockerfile: infrastructure/docker/Dockerfile
-    restart: unless-stopped
-    depends_on:
-      postgres:
-        condition: service_healthy
-    env_file: .env
-    environment:
-      NODE_ENV: production
-      ORVEN_HOST: 0.0.0.0
-      ORVEN_PORT: 3000
-      DATABASE_URL: postgres://${POSTGRES_USER:-orven}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-orven}
-    ports:
-      - '${ORVEN_PUBLISH_PORT:-3000}:3000'
+x-orven-image: &orven-image
+  image: ${ORVEN_IMAGE:-orvencms/server:latest}
+  # Or build from a checkout of the repository:
+  # build:
+  #   context: ../..
+  #   dockerfile: infrastructure/docker/Dockerfile
 
+x-database-url: &database-url postgres://${POSTGRES_USER:-orven}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in orven.env and run with --env-file orven.env}@postgres:5432/${POSTGRES_DB:-orven}
+
+services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-orven}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in orven.env and run with --env-file orven.env}
       POSTGRES_DB: ${POSTGRES_DB:-orven}
     volumes:
       - postgres-data:/var/lib/postgresql/data
@@ -39,6 +36,64 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+      start_period: 10s
+
+  # One-shot job: applies pending migrations, then exits. Runs on every `up`;
+  # with nothing pending it logs "Database is up to date" and exits 0.
+  migrate:
+    <<: *orven-image
+    restart: 'no'
+    command: ['node', 'dist/cli/migrate.js', 'up']
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: *database-url
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+
+  orven:
+    <<: *orven-image
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    env_file:
+      - path: orven.env
+        required: true
+    environment:
+      ORVEN_DEPLOYMENT_MODE: self-hosted
+      # Migrations are the job of the migrate service, never of the server.
+      ORVEN_AUTO_MIGRATE: 'false'
+      DATABASE_URL: *database-url
+      ORVEN_PREVIEW_SECRET: ${ORVEN_PREVIEW_SECRET:?set ORVEN_PREVIEW_SECRET (>= 32 characters) in orven.env}
+      ORVEN_MEDIA_DIR: /var/lib/orven/media
+    volumes:
+      - media:/var/lib/orven/media
+    ports:
+      # Loopback by default: put a TLS-terminating reverse proxy in front.
+      - '${ORVEN_PUBLISH_ADDRESS:-127.0.0.1}:${ORVEN_PUBLISH_PORT:-3000}:3000'
+    # Readiness: database reachable and no pending migrations.
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/health/ready',{signal:AbortSignal.timeout(4000)}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    stop_grace_period: 30s
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
 
 volumes:
   postgres-data:
+  media:

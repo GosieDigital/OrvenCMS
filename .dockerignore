@@ -1,10 +1,47 @@
+# Build context for infrastructure/docker/Dockerfile. Keep it small and secret-free.
+
+# Dependencies and build output (rebuilt inside the image)
 **/node_modules
 **/dist
 **/.turbo
+**/*.tsbuildinfo
+**/.vite
+
+# VCS, editor and agent files
+.git
+.gitignore
+.github
+.claude
+.vscode
+.idea
+**/.DS_Store
+
+# Secrets and local configuration: never send them to the daemon
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+**/*.pem
+**/*.key
+**/*.crt
+
+# Test output and artifacts
 **/coverage
 **/playwright-report
 **/test-results
-.env
-.env.*
-!.env.example
-.git
+**/blob-report
+**/*.log
+
+# Local data written by the server in development
+data
+**/data/media
+
+# Not needed to build the server or the admin
+docs
+examples
+infrastructure
+templates
+*.md
+!apps/**/README.md
+!packages/**/README.md

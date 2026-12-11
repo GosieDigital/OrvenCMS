@@ -1,6 +1,5 @@
 import { transitionPublication } from '@orven/content';
 import {
-  ForbiddenError,
   NotFoundError,
   ValidationError,
   brandScope,
@@ -14,17 +13,17 @@ import {
   type ResourceScope,
 } from '@orven/core';
 import {
-  authorize,
-  isMemberOf,
+  assertTenantContext,
+  createTenantContext,
   organizationIdsOf,
-  resolveAccess,
+  type AuthContext,
   type AuthorizationSubject,
-  type Permission,
+  type TenantContext,
 } from '@orven/permissions';
 import type { z } from 'zod';
 import { normalizeTags } from './allergens.js';
 import { createBrandInputSchema, type Brand, type CreateBrandInput } from './brand.js';
-import { pageQuerySchema, slugify, type Page, type PageQuery } from './common.js';
+import { idSchema, pageQuerySchema, slugify, type Page, type PageQuery } from './common.js';
 import {
   createDishInputSchema,
   dishListFilterSchema,
@@ -41,9 +40,9 @@ import {
   type CreateOrganizationInput,
   type Organization,
 } from './organization.js';
-import type { AccessFilter, GastronomyRepositories } from './ports.js';
+import type { GastronomyRepositories } from './ports.js';
 
-/** The authenticated caller of a use case. */
+/** The authenticated caller before a tenant has been selected. */
 export type Actor = AuthorizationSubject;
 
 export interface GastronomyServiceOptions {
@@ -54,7 +53,15 @@ export interface GastronomyServiceOptions {
   generateId?: () => string;
 }
 
-function parseInput<TSchema extends z.ZodType>(
+export interface ResolveTenantOptions {
+  auth: AuthContext;
+  /** Narrow to a brand; verified to belong to the organization. */
+  brandId?: string | undefined;
+  /** Narrow to a location; verified to belong to the organization (and brand, if given). */
+  locationId?: string | undefined;
+}
+
+export function parseInput<TSchema extends z.ZodType>(
   schema: TSchema,
   input: unknown,
   what: string,
@@ -66,23 +73,6 @@ function parseInput<TSchema extends z.ZodType>(
   return result.data;
 }
 
-/**
- * Callers that hold no role in an organization get "not found" rather than
- * "forbidden", so tenant existence is never disclosed across organizations.
- */
-function requireMembership(actor: Actor, organizationId: string): void {
-  if (!isMemberOf(actor, organizationId)) throw new NotFoundError('Organization', organizationId);
-}
-
-function accessFilter(actor: Actor, permission: Permission, organizationId: string): AccessFilter {
-  const access = resolveAccess(actor, permission, organizationId);
-  if (access.kind === 'none') {
-    throw new ForbiddenError(`Missing permission "${permission}"`, { details: { permission } });
-  }
-  if (access.kind === 'organization') return {};
-  return { brandIds: access.brandIds, locationIds: access.locationIds };
-}
-
 function dishScope(dish: Pick<Dish, 'organizationId' | 'brandId'>): ResourceScope {
   return dish.brandId === null
     ? organizationScope(dish.organizationId)
@@ -92,9 +82,15 @@ function dishScope(dish: Pick<Dish, 'organizationId' | 'brandId'>): ResourceScop
 export type GastronomyService = ReturnType<typeof createGastronomyService>;
 
 /**
- * Use cases of the hospitality domain. Every operation receives the acting
- * user and enforces tenant membership and RBAC permissions server-side, so
- * any transport (REST today, others later) inherits the same guarantees.
+ * Use cases of the hospitality domain.
+ *
+ * Every tenant-scoped use case takes a {@link TenantContext}, which only
+ * {@link GastronomyService.tenancy.resolve} (or `createTenantContext`) can
+ * produce after checking membership. The organization id always comes from
+ * that context, never from a separate argument, so a caller cannot combine a
+ * valid context with a foreign tenant id. Repositories are always called with
+ * `tenant.organizationId` and, for lists, the access filter derived from the
+ * context.
  */
 export function createGastronomyService(options: GastronomyServiceOptions) {
   const { repositories } = options;
@@ -102,20 +98,70 @@ export function createGastronomyService(options: GastronomyServiceOptions) {
   const clock = options.clock ?? systemClock;
   const newId = options.generateId ?? (() => generateId());
 
-  const requireBrand = async (organizationId: string, brandId: string): Promise<Brand> => {
-    const brand = await repositories.brands.findById(organizationId, brandId);
+  const requireBrand = async (tenant: TenantContext, brandId: string): Promise<Brand> => {
+    const brand = idSchema.safeParse(brandId).success
+      ? await repositories.brands.findById(tenant.organizationId, brandId)
+      : null;
     if (!brand) throw new NotFoundError('Brand', brandId);
     return brand;
   };
 
-  const requireDish = async (organizationId: string, dishId: string): Promise<Dish> => {
-    const dish = await repositories.dishes.findById(organizationId, dishId);
+  const requireLocation = async (tenant: TenantContext, locationId: string): Promise<Location> => {
+    const location = idSchema.safeParse(locationId).success
+      ? await repositories.locations.findById(tenant.organizationId, locationId)
+      : null;
+    if (!location) throw new NotFoundError('Location', locationId);
+    return location;
+  };
+
+  const requireDish = async (tenant: TenantContext, dishId: string): Promise<Dish> => {
+    const dish = idSchema.safeParse(dishId).success
+      ? await repositories.dishes.findById(tenant.organizationId, dishId)
+      : null;
     if (!dish) throw new NotFoundError('Dish', dishId);
     return dish;
   };
 
   const page = (query: Partial<PageQuery> | undefined): PageQuery =>
     parseInput(pageQuerySchema, query ?? {}, 'pagination');
+
+  /**
+   * Central factory for tenant contexts: membership from the caller's
+   * server-side role assignments, brand and location verified against the
+   * database. Used by the HTTP middleware and by any other entry point.
+   */
+  const tenancy = {
+    async resolve(
+      actor: Actor,
+      organizationId: string,
+      resolveOptions: ResolveTenantOptions,
+    ): Promise<TenantContext> {
+      if (!idSchema.safeParse(organizationId).success) {
+        throw new NotFoundError('Organization', organizationId);
+      }
+      // Membership first: non-members learn nothing about brands or locations.
+      const base = createTenantContext(actor, organizationId, { auth: resolveOptions.auth });
+      const { brandId, locationId } = resolveOptions;
+      if (locationId !== undefined) {
+        const location = await requireLocation(base, locationId);
+        if (brandId !== undefined && location.brandId !== brandId) {
+          throw new NotFoundError('Location', locationId);
+        }
+        return createTenantContext(actor, organizationId, {
+          auth: resolveOptions.auth,
+          scope: locationScope(organizationId, location.brandId, location.id),
+        });
+      }
+      if (brandId !== undefined) {
+        const brand = await requireBrand(base, brandId);
+        return createTenantContext(actor, organizationId, {
+          auth: resolveOptions.auth,
+          scope: brandScope(organizationId, brand.id),
+        });
+      }
+      return base;
+    },
+  };
 
   const organizations = {
     async create(actor: Actor, input: CreateOrganizationInput): Promise<Organization> {
@@ -142,71 +188,67 @@ export function createGastronomyService(options: GastronomyServiceOptions) {
       return repositories.organizations.listByIds(organizationIdsOf(actor));
     },
 
-    async get(actor: Actor, organizationId: string): Promise<Organization> {
-      requireMembership(actor, organizationId);
-      const organization = await repositories.organizations.findById(organizationId);
-      if (!organization) throw new NotFoundError('Organization', organizationId);
+    async get(tenant: TenantContext): Promise<Organization> {
+      assertTenantContext(tenant);
+      tenant.require('organization:read', organizationScope(tenant.organizationId));
+      const organization = await repositories.organizations.findById(tenant.organizationId);
+      if (!organization) throw new NotFoundError('Organization', tenant.organizationId);
       return organization;
     },
   };
 
   const brands = {
-    async create(actor: Actor, organizationId: string, input: CreateBrandInput): Promise<Brand> {
-      requireMembership(actor, organizationId);
-      authorize(actor, 'brand:create', organizationScope(organizationId));
+    async create(tenant: TenantContext, input: CreateBrandInput): Promise<Brand> {
+      assertTenantContext(tenant);
+      tenant.require('brand:create', organizationScope(tenant.organizationId));
       const data = parseInput(createBrandInputSchema, input, 'brand');
       const now = clock.now();
       const brand = await repositories.brands.create({
         id: newId(),
-        organizationId,
+        organizationId: tenant.organizationId,
         name: data.name,
         slug: data.slug ?? slugify(data.name),
         description: data.description ?? null,
         createdAt: now,
         updatedAt: now,
       });
-      await events?.emit('brand.created', { brand, actorUserId: actor.userId });
+      await events?.emit('brand.created', { brand, actorUserId: tenant.userId });
       return brand;
     },
 
-    async list(
-      actor: Actor,
-      organizationId: string,
-      query?: Partial<PageQuery>,
-    ): Promise<Page<Brand>> {
-      requireMembership(actor, organizationId);
-      const access = accessFilter(actor, 'brand:read', organizationId);
+    async list(tenant: TenantContext, query?: Partial<PageQuery>): Promise<Page<Brand>> {
+      assertTenantContext(tenant);
+      const access = tenant.accessFilter('brand:read');
       // Location-scoped roles do not grant access to the brand record itself.
       return repositories.brands.list(
-        organizationId,
+        tenant.organizationId,
         access.brandIds === undefined ? {} : { brandIds: access.brandIds },
         page(query),
       );
     },
 
-    async get(actor: Actor, organizationId: string, brandId: string): Promise<Brand> {
-      requireMembership(actor, organizationId);
-      const brand = await requireBrand(organizationId, brandId);
-      authorize(actor, 'brand:read', brandScope(organizationId, brand.id));
+    async get(tenant: TenantContext, brandId: string): Promise<Brand> {
+      assertTenantContext(tenant);
+      const brand = await requireBrand(tenant, brandId);
+      tenant.require('brand:read', brandScope(tenant.organizationId, brand.id));
       return brand;
     },
   };
 
   const locations = {
     async create(
-      actor: Actor,
-      organizationId: string,
+      tenant: TenantContext,
       brandId: string,
       input: CreateLocationInput,
     ): Promise<Location> {
-      requireMembership(actor, organizationId);
-      const brand = await requireBrand(organizationId, brandId);
-      authorize(actor, 'location:create', brandScope(organizationId, brand.id));
+      assertTenantContext(tenant);
+      const brand = await requireBrand(tenant, brandId);
+      tenant.require('location:create', brandScope(tenant.organizationId, brand.id));
       const data = parseInput(createLocationInputSchema, input, 'location');
       const now = clock.now();
       const location = await repositories.locations.create({
         id: newId(),
-        organizationId,
+        organizationId: tenant.organizationId,
         brandId: brand.id,
         name: data.name,
         slug: data.slug ?? slugify(data.name),
@@ -216,44 +258,44 @@ export function createGastronomyService(options: GastronomyServiceOptions) {
         createdAt: now,
         updatedAt: now,
       });
-      await events?.emit('location.created', { location, actorUserId: actor.userId });
+      await events?.emit('location.created', { location, actorUserId: tenant.userId });
       return location;
     },
 
     async list(
-      actor: Actor,
-      organizationId: string,
+      tenant: TenantContext,
       filter: { brandId?: string | undefined } = {},
       query?: Partial<PageQuery>,
     ): Promise<Page<Location>> {
-      requireMembership(actor, organizationId);
-      const access = accessFilter(actor, 'location:read', organizationId);
-      return repositories.locations.list(organizationId, filter, access, page(query));
+      assertTenantContext(tenant);
+      const access = tenant.accessFilter('location:read');
+      return repositories.locations.list(tenant.organizationId, filter, access, page(query));
     },
 
-    async get(actor: Actor, organizationId: string, locationId: string): Promise<Location> {
-      requireMembership(actor, organizationId);
-      const location = await repositories.locations.findById(organizationId, locationId);
-      if (!location) throw new NotFoundError('Location', locationId);
-      authorize(
-        actor,
+    async get(tenant: TenantContext, locationId: string): Promise<Location> {
+      assertTenantContext(tenant);
+      const location = await requireLocation(tenant, locationId);
+      tenant.require(
         'location:read',
-        locationScope(organizationId, location.brandId, location.id),
+        locationScope(tenant.organizationId, location.brandId, location.id),
       );
       return location;
     },
   };
 
   const dishes = {
-    async create(actor: Actor, organizationId: string, input: CreateDishInput): Promise<Dish> {
-      requireMembership(actor, organizationId);
+    async create(tenant: TenantContext, input: CreateDishInput): Promise<Dish> {
+      assertTenantContext(tenant);
       const data = parseInput(createDishInputSchema, input, 'dish');
-      if (data.brandId !== null) await requireBrand(organizationId, data.brandId);
-      authorize(actor, 'dish:create', dishScope({ organizationId, brandId: data.brandId }));
+      if (data.brandId !== null) await requireBrand(tenant, data.brandId);
+      tenant.require(
+        'dish:create',
+        dishScope({ organizationId: tenant.organizationId, brandId: data.brandId }),
+      );
       const now = clock.now();
       const dish = await repositories.dishes.create({
         id: newId(),
-        organizationId,
+        organizationId: tenant.organizationId,
         brandId: data.brandId,
         name: data.name,
         slug: data.slug ?? slugify(data.name),
@@ -266,50 +308,47 @@ export function createGastronomyService(options: GastronomyServiceOptions) {
         createdAt: now,
         updatedAt: now,
       });
-      await events?.emit('dish.created', { dish, actorUserId: actor.userId });
+      await events?.emit('dish.created', { dish, actorUserId: tenant.userId });
       return dish;
     },
 
     async list(
-      actor: Actor,
-      organizationId: string,
+      tenant: TenantContext,
       filter: Partial<DishListFilter> = {},
       query?: Partial<PageQuery>,
     ): Promise<Page<Dish>> {
-      requireMembership(actor, organizationId);
+      assertTenantContext(tenant);
       const parsedFilter = parseInput(dishListFilterSchema, filter, 'dish filter');
-      const access = accessFilter(actor, 'dish:read', organizationId);
+      const access = tenant.accessFilter('dish:read');
       // Dishes live at organization or brand level; location roles do not widen access.
       return repositories.dishes.list(
-        organizationId,
+        tenant.organizationId,
         parsedFilter,
         access.brandIds === undefined ? {} : { brandIds: access.brandIds },
         page(query),
       );
     },
 
-    async get(actor: Actor, organizationId: string, dishId: string): Promise<Dish> {
-      requireMembership(actor, organizationId);
-      const dish = await requireDish(organizationId, dishId);
-      authorize(actor, 'dish:read', dishScope(dish));
+    async get(tenant: TenantContext, dishId: string): Promise<Dish> {
+      assertTenantContext(tenant);
+      const dish = await requireDish(tenant, dishId);
+      tenant.require('dish:read', dishScope(dish));
       return dish;
     },
 
-    async update(
-      actor: Actor,
-      organizationId: string,
-      dishId: string,
-      input: UpdateDishInput,
-    ): Promise<Dish> {
-      requireMembership(actor, organizationId);
+    async update(tenant: TenantContext, dishId: string, input: UpdateDishInput): Promise<Dish> {
+      assertTenantContext(tenant);
       const patch = parseInput(updateDishInputSchema, input, 'dish update');
-      const previous = await requireDish(organizationId, dishId);
-      authorize(actor, 'dish:update', dishScope(previous));
+      const previous = await requireDish(tenant, dishId);
+      tenant.require('dish:update', dishScope(previous));
 
       const brandId = patch.brandId === undefined ? previous.brandId : patch.brandId;
       if (brandId !== previous.brandId) {
-        if (brandId !== null) await requireBrand(organizationId, brandId);
-        authorize(actor, 'dish:update', dishScope({ organizationId, brandId }));
+        if (brandId !== null) await requireBrand(tenant, brandId);
+        tenant.require(
+          'dish:update',
+          dishScope({ organizationId: tenant.organizationId, brandId }),
+        );
       }
 
       const now = clock.now();
@@ -330,18 +369,18 @@ export function createGastronomyService(options: GastronomyServiceOptions) {
         ...publication,
         updatedAt: now,
       });
-      await events?.emit('dish.updated', { dish, previous, actorUserId: actor.userId });
+      await events?.emit('dish.updated', { dish, previous, actorUserId: tenant.userId });
       return dish;
     },
 
-    async delete(actor: Actor, organizationId: string, dishId: string): Promise<void> {
-      requireMembership(actor, organizationId);
-      const dish = await requireDish(organizationId, dishId);
-      authorize(actor, 'dish:delete', dishScope(dish));
-      await repositories.dishes.delete(organizationId, dishId);
-      await events?.emit('dish.deleted', { dish, actorUserId: actor.userId });
+    async delete(tenant: TenantContext, dishId: string): Promise<void> {
+      assertTenantContext(tenant);
+      const dish = await requireDish(tenant, dishId);
+      tenant.require('dish:delete', dishScope(dish));
+      await repositories.dishes.delete(tenant.organizationId, dishId);
+      await events?.emit('dish.deleted', { dish, actorUserId: tenant.userId });
     },
   };
 
-  return { organizations, brands, locations, dishes };
+  return { tenancy, organizations, brands, locations, dishes };
 }

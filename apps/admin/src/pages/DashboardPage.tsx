@@ -72,7 +72,10 @@ export function DashboardPage() {
               <li>
                 Build your <Link to="/dishes">dish catalog</Link> with allergens
               </li>
-              <li>Fetch published dishes from your website via the SDK</li>
+              <li>
+                Compose pages in the <Link to="/content">content editor</Link> and publish them
+              </li>
+              <li>Fetch published content from your website via the delivery API or the SDK</li>
             </ol>
           </Card>
         </div>

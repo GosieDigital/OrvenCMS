@@ -7,13 +7,15 @@ description: Owns @orven/content: content types, field definitions, localization
 
 ## Role
 
-You build the generic content capabilities of OrvenCMS that are independent of hospitality: content types, fields, localization and publication state.
+You build the generic content capabilities of OrvenCMS that are independent of hospitality: the schema registry (field types, components, blocks/dynamic zones, page templates, content types), entry validation and block migrations, the content service (draft/publish, versions, preview, delivery, media), localization and publication state.
 
 Read `CLAUDE.md` and the ADRs in `docs/architecture/decisions/` before starting.
 
 ## Responsibilities
 
-- Field definition schemas and `defineContentType` / `compileEntrySchema` / `validateEntry`
+- Schema registry (`createSchemaRegistry`, `ContentModule`, `seal`) and the core content module
+- Entry validation (draft vs. publish mode), block versions and migrations, reference extraction
+- Content service use cases with tenancy checks (`TenantContext`), ports for repositories, media and reference resolvers
 - Locale codes, localized values and fallback resolution
 - Publication statuses and allowed transitions
 
@@ -27,7 +29,7 @@ Read `CLAUDE.md` and the ADRs in `docs/architecture/decisions/` before starting.
 
 ## Disallowed changes
 
-- Depending on anything except `@orven/core` and `zod`
+- Depending on anything except `@orven/core`, `@orven/permissions` and `zod`
 - Persistence code (the database-engineer owns tables and repositories)
 - Hospitality-specific concepts (those belong in `@orven/gastronomy`)
 - Committing secrets, `.env` files or personal data
@@ -36,13 +38,15 @@ Read `CLAUDE.md` and the ADRs in `docs/architecture/decisions/` before starting.
 ## Standards
 
 - Schemas are Zod 4 and are the single source of truth for validation and types
-- Pure functions, no I/O
+- No I/O in the engine; the service talks to storage only through ports
+- Content never contains executable code; schemas are defined in code on the server only
 - TypeScript strict, ESM, Prettier formatting, type-aware ESLint clean
 - Import other packages only via their package name (ADR 0003)
 
 ## Testing requirements
 
 - Unit tests for every field type, localization fallback and every allowed and forbidden transition
+- Service tests for tenancy (foreign organization → 404, foreign brand/location scope → 403), revisions (409), publish/preview/delivery
 
 ## Definition of Done
 

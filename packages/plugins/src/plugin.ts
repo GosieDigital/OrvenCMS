@@ -8,9 +8,11 @@ import {
   type EventMap,
   type OrvenModule,
 } from '@orven/core';
+import type { ContentModule } from '@orven/content';
 import type { Logger } from '@orven/logger';
 import semver from 'semver';
 import {
+  AVAILABLE_PLUGIN_CAPABILITIES,
   pluginManifestSchema,
   type PluginCapability,
   type PluginManifest,
@@ -18,8 +20,10 @@ import {
 } from './manifest.js';
 
 /** Capability-gated view of the host offered to a plugin. */
-export interface PluginContext<TEvents extends EventMap = EventMap> {
+export interface PluginContext<TEvents extends EventMap = EventMap, TConfig = unknown> {
   manifest: PluginManifest;
+  /** Validated plugin configuration (see `OrvenPlugin.config`). */
+  config: TConfig;
   logger: Logger;
   events: {
     on: EventBus<TEvents>['on'];
@@ -32,23 +36,72 @@ export interface PluginLifecycle {
   stop?(): void | Promise<void>;
 }
 
+/** Minimal schema contract for plugin configuration (satisfied by Zod schemas). */
+export interface PluginConfigSchema<TConfig = unknown> {
+  safeParse(
+    input: unknown,
+  ):
+    | { success: true; data: TConfig }
+    | { success: false; error: { issues: Parameters<typeof toValidationIssues>[0] } };
+}
+
 export interface OrvenPlugin<TEvents extends EventMap = EventMap> {
   manifest: PluginManifest;
+  /**
+   * Configuration schema. The operator's configuration for this plugin is
+   * validated before `setup` runs; invalid configuration aborts startup.
+   */
+  config?: PluginConfigSchema;
+  /**
+   * Declarative content schema contribution (custom fields, components,
+   * blocks, templates, content types). Requires the `content:schema`
+   * capability. Registered at composition time, before the registry is
+   * sealed, so the schema is known before any request is served.
+   */
+  content?: ContentModule;
   setup(
     context: PluginContext<TEvents>,
   ): PluginLifecycle | undefined | Promise<PluginLifecycle | undefined>;
 }
 
 /** Validates the manifest eagerly so broken plugins fail at import time. */
-export function definePlugin<TEvents extends EventMap = EventMap>(definition: {
+export function definePlugin<TEvents extends EventMap = EventMap, TConfig = unknown>(definition: {
   manifest: PluginManifestInput;
-  setup: OrvenPlugin<TEvents>['setup'];
+  config?: PluginConfigSchema<TConfig>;
+  content?: ContentModule;
+  setup: (
+    context: PluginContext<TEvents, TConfig>,
+  ) => PluginLifecycle | undefined | Promise<PluginLifecycle | undefined>;
 }): OrvenPlugin<TEvents> {
   const result = pluginManifestSchema.safeParse(definition.manifest);
   if (!result.success) {
     throw new ValidationError('Invalid plugin manifest', toValidationIssues(result.error.issues));
   }
-  return { manifest: result.data, setup: definition.setup };
+  const manifest = result.data;
+  if (definition.content) gate(manifest, 'content:schema');
+  return {
+    manifest,
+    ...(definition.config && { config: definition.config }),
+    ...(definition.content && { content: definition.content }),
+    setup: definition.setup,
+  };
+}
+
+/** Stable identifier of a plugin (`manifest.id`, falling back to the name). */
+export const pluginId = (manifest: PluginManifest): string => manifest.id ?? manifest.name;
+
+/**
+ * Content modules contributed by plugins, for the central schema registry.
+ * Fails when a plugin provides content without the `content:schema` capability.
+ */
+export function collectPluginContentModules(
+  plugins: readonly Pick<OrvenPlugin, 'manifest' | 'content'>[],
+): ContentModule[] {
+  return plugins.flatMap((plugin) => {
+    if (!plugin.content) return [];
+    gate(plugin.manifest, 'content:schema');
+    return [plugin.content];
+  });
 }
 
 export interface PluginHostOptions<TEvents extends EventMap> {
@@ -56,6 +109,8 @@ export interface PluginHostOptions<TEvents extends EventMap> {
   orvenVersion: string;
   logger: Logger;
   events: EventBus<TEvents>;
+  /** Operator configuration per plugin id. */
+  config?: Readonly<Record<string, unknown>>;
 }
 
 export const pluginModuleName = (name: string): string => `plugin:${name}`;
@@ -86,7 +141,35 @@ export function createPluginModules<TEvents extends EventMap>(
         `Plugin "${manifest.name}" requires OrvenCMS ${manifest.orven}, running ${options.orvenVersion}`,
       );
     }
+    const unavailable = manifest.capabilities.filter(
+      (capability) => !AVAILABLE_PLUGIN_CAPABILITIES.includes(capability),
+    );
+    if (unavailable.length > 0) {
+      throw new ConfigurationError(
+        `Plugin "${manifest.name}" requires capabilities this OrvenCMS version does not provide: ${unavailable.join(', ')}`,
+      );
+    }
     byName.set(manifest.name, manifest);
+  }
+
+  const configs = new Map<string, unknown>();
+  for (const plugin of plugins) {
+    const id = pluginId(plugin.manifest);
+    const raw = options.config?.[id];
+    if (!plugin.config) {
+      if (raw !== undefined) {
+        throw new ConfigurationError(`Plugin "${id}" does not accept configuration`);
+      }
+      continue;
+    }
+    const parsed = plugin.config.safeParse(raw ?? {});
+    if (!parsed.success) {
+      throw new ConfigurationError(
+        `Invalid configuration for plugin "${id}"`,
+        toValidationIssues(parsed.error.issues),
+      );
+    }
+    configs.set(plugin.manifest.name, parsed.data);
   }
 
   for (const manifest of byName.values()) {
@@ -124,6 +207,7 @@ export function createPluginModules<TEvents extends EventMap>(
         lifecycle =
           (await plugin.setup({
             manifest,
+            config: configs.get(manifest.name),
             logger,
             events: {
               on: (type, handler) => {

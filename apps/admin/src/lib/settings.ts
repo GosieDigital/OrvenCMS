@@ -1,30 +1,46 @@
 import { useSyncExternalStore } from 'react';
 
 /**
- * Connection settings persisted in localStorage. The admin never stores
- * business data locally – only how to reach the API and which tenant is open.
+ * Connection preferences persisted in localStorage. The admin never stores
+ * credentials or business data locally: authentication is an HttpOnly session
+ * cookie set by the server, and only the API location and the open
+ * organization are remembered here.
  */
 export interface AdminSettings {
+  /** Base URL of the API. "" = same origin (production), "/api" = Vite dev proxy. */
   apiUrl: string;
-  token: string;
   organizationId: string | null;
 }
 
-const STORAGE_KEY = 'orven.admin.settings';
-const DEFAULTS: AdminSettings = {
-  apiUrl: (import.meta.env.VITE_ORVEN_API_URL as string | undefined) ?? '/api',
-  token: '',
-  organizationId: null,
-};
+const STORAGE_KEY = 'orven.admin.settings.v2';
+/** Earlier versions stored a pasted bearer token here; it is removed on load. */
+const LEGACY_STORAGE_KEY = 'orven.admin.settings';
+
+export function defaultApiUrl(): string {
+  const configured = import.meta.env.VITE_ORVEN_API_URL as string | undefined;
+  if (configured !== undefined) return configured;
+  return import.meta.env.DEV ? '/api' : '';
+}
+
+const DEFAULTS: AdminSettings = { apiUrl: defaultApiUrl(), organizationId: null };
 
 const listeners = new Set<() => void>();
 let current: AdminSettings = read();
 
+function storage(): Storage | undefined {
+  return (globalThis as { localStorage?: Storage }).localStorage;
+}
+
 function read(): AdminSettings {
   try {
-    const raw = globalThis.localStorage.getItem(STORAGE_KEY);
+    storage()?.removeItem(LEGACY_STORAGE_KEY);
+    const raw = storage()?.getItem(STORAGE_KEY);
     if (!raw) return DEFAULTS;
-    return { ...DEFAULTS, ...(JSON.parse(raw) as Partial<AdminSettings>) };
+    const parsed = JSON.parse(raw) as Partial<AdminSettings>;
+    return {
+      apiUrl: typeof parsed.apiUrl === 'string' ? parsed.apiUrl : DEFAULTS.apiUrl,
+      organizationId: typeof parsed.organizationId === 'string' ? parsed.organizationId : null,
+    };
   } catch (error) {
     // Corrupt or inaccessible storage: start from defaults, but make it visible.
     // eslint-disable-next-line no-console -- browser-only diagnostic; settings are non-critical
@@ -39,7 +55,11 @@ export function getSettings(): AdminSettings {
 
 export function updateSettings(patch: Partial<AdminSettings>): void {
   current = { ...current, ...patch };
-  globalThis.localStorage.setItem(STORAGE_KEY, JSON.stringify(current));
+  try {
+    storage()?.setItem(STORAGE_KEY, JSON.stringify(current));
+  } catch {
+    // Storage may be unavailable (private mode); settings then last for this tab only.
+  }
   for (const listener of listeners) listener();
 }
 

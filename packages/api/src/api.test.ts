@@ -1,15 +1,28 @@
 import { describe, expect, it } from 'vitest';
+import { createAccountsService } from '@orven/accounts';
+import { createInMemoryIdentityStore } from '@orven/accounts/testing';
+import { createLocalJwtAuthenticator, signLocalToken } from '@orven/auth';
 import {
-  createLocalJwtAuthenticator,
-  signLocalToken,
-  type OrvenUser,
-  type UserRepository,
-} from '@orven/auth';
-import { generateId, organizationScope } from '@orven/core';
-import { createGastronomyService, type DishDto, type OrganizationDto } from '@orven/gastronomy';
+  coreContentModule,
+  createContentReferenceResolvers,
+  createContentService,
+  createSchemaRegistry,
+} from '@orven/content';
+import {
+  createInMemoryContentEntryRepository,
+  createInMemoryMediaRepository,
+  createInMemoryMediaStore,
+} from '@orven/content/testing';
+import {
+  createGastronomyReferenceResolvers,
+  createGastronomyScopeResolver,
+  createGastronomyService,
+  gastronomyContentModule,
+  type DishDto,
+  type OrganizationDto,
+} from '@orven/gastronomy';
 import { createInMemoryGastronomyRepositories } from '@orven/gastronomy/testing';
 import { createNoopLogger } from '@orven/logger';
-import type { RoleAssignment, RoleAssignmentRepository } from '@orven/permissions';
 import { createApi, generateOpenApiDocument, type Problem } from './index.js';
 
 const auth = {
@@ -18,62 +31,81 @@ const auth = {
   audience: 'orven-api',
 };
 
-function setup(options: { readinessCheck?: () => Promise<void> } = {}) {
+const FAST_HASH = { logN: 10, blockSize: 8, parallelization: 1, keyLength: 32, saltLength: 16 };
+
+function setup(
+  options: {
+    readinessCheck?: () => Promise<void>;
+    mode?: 'self-hosted' | 'cloud';
+    rateLimits?: { login?: { limit: number; windowMs: number } };
+  } = {},
+) {
   const store = createInMemoryGastronomyRepositories();
-  const users = new Map<string, OrvenUser>();
-  const extraAssignments: RoleAssignment[] = [];
-  const userRepository: UserRepository = {
-    upsertFromIdentity: (identity) => {
-      const key = `${identity.issuer}|${identity.subject}`;
-      const existing = users.get(key);
-      if (existing) return Promise.resolve(existing);
-      const user: OrvenUser = {
-        id: generateId(),
-        issuer: identity.issuer,
-        subject: identity.subject,
-        email: identity.email ?? null,
-        displayName: identity.name ?? null,
-      };
-      users.set(key, user);
-      return Promise.resolve(user);
-    },
-  };
-  const roleAssignments: RoleAssignmentRepository = {
-    listForUser: (userId) =>
-      Promise.resolve([
-        ...store.ownerGrants
-          .filter((grant) => grant.userId === userId)
-          .map((grant): RoleAssignment => ({
-            id: generateId(),
-            userId,
-            role: 'owner',
-            scope: organizationScope(grant.organizationId),
-          })),
-        ...extraAssignments.filter((assignment) => assignment.userId === userId),
-      ]),
-    assign: () => Promise.reject(new Error('not used')),
-  };
+  const identity = createInMemoryIdentityStore(store);
+  const registry = createSchemaRegistry()
+    .use(coreContentModule)
+    .use(gastronomyContentModule)
+    .seal();
+  const entries = createInMemoryContentEntryRepository();
+  const mediaStore = createInMemoryMediaStore();
+  const media = { repository: createInMemoryMediaRepository(), store: mediaStore };
+  const content = createContentService({
+    registry,
+    entries,
+    media,
+    resolvers: [
+      ...createGastronomyReferenceResolvers(store),
+      ...createContentReferenceResolvers({ entries, media }),
+    ],
+    resolveScope: createGastronomyScopeResolver(store),
+  });
+  const accounts = createAccountsService({
+    deploymentMode: options.mode ?? 'self-hosted',
+    accounts: identity.accounts,
+    sessions: identity.sessions,
+    roleAssignments: identity.roleAssignments,
+    passwordParameters: FAST_HASH,
+  });
   const app = createApi({
     gastronomy: createGastronomyService({ repositories: store }),
+    content,
+    accounts,
     authenticator: createLocalJwtAuthenticator(auth),
-    users: userRepository,
-    roleAssignments,
+    users: identity.users,
+    roleAssignments: identity.roleAssignments,
     logger: createNoopLogger(),
+    previewSecret: 'preview-secret-for-tests-32-chars-long',
+    publicUrl: 'http://cms.test',
+    secureCookies: false,
+    mediaFiles: {
+      get: async (key) => {
+        const data = await mediaStore.get(key);
+        return data ? { data, contentType: mediaStore.files.get(key)?.contentType ?? '' } : null;
+      },
+    },
+    clientIp: () => '203.0.113.7',
+    ...(options.rateLimits && { rateLimits: options.rateLimits }),
     ...(options.readinessCheck && { readinessCheck: options.readinessCheck }),
   });
 
-  const request = async (method: string, path: string, subject?: string, body?: unknown) => {
-    const headers: Record<string, string> = {};
+  const request = async (
+    method: string,
+    path: string,
+    subject?: string,
+    body?: unknown,
+    headers: Record<string, string> = {},
+  ) => {
+    const allHeaders: Record<string, string> = { ...headers };
     if (subject !== undefined)
-      headers.authorization = `Bearer ${await signLocalToken({ ...auth, subject })}`;
-    if (body !== undefined) headers['content-type'] = 'application/json';
+      allHeaders.authorization = `Bearer ${await signLocalToken({ ...auth, subject })}`;
+    if (body !== undefined) allHeaders['content-type'] = 'application/json';
     return app.request(path, {
       method,
-      headers,
+      headers: allHeaders,
       ...(body !== undefined && { body: JSON.stringify(body) }),
     });
   };
-  return { app, request };
+  return { app, request, identity, store, accounts };
 }
 
 const locationBody = {
@@ -227,7 +259,7 @@ describe('validation and errors', () => {
     });
     expect(malformed.status).toBe(400);
     expect((await request('POST', '/v1/organizations', 'alice')).status).toBe(400);
-    expect((await request('GET', '/v1/organizations/not-a-uuid', 'alice')).status).toBe(400);
+    expect((await request('GET', '/v1/organizations/not-a-uuid', 'alice')).status).toBe(404);
   });
 
   it('returns 409 for duplicate slugs', async () => {
@@ -276,5 +308,464 @@ describe('tenant isolation over HTTP', () => {
     expect(
       (await request('GET', `/v1/organizations/${orgB.id}/dishes/${dishB.id}`, 'bob')).status,
     ).toBe(200);
+  });
+});
+
+const setupBody = {
+  admin: {
+    name: 'Maria Rossi',
+    email: 'maria@example.com',
+    password: 'a long and unique passphrase',
+  },
+  organization: { name: 'Trattoria Group' },
+  brand: { name: 'Trattoria' },
+  location: {
+    name: 'Berlin Mitte',
+    address: { line1: 'Torstraße 1', postalCode: '10119', city: 'Berlin', countryCode: 'DE' },
+  },
+  defaultLocale: 'en',
+  timeZone: 'Europe/Berlin',
+};
+
+function cookieFrom(response: Response): string {
+  const header = response.headers.get('set-cookie') ?? '';
+  return header.split(';')[0] ?? '';
+}
+
+describe('setup wizard and cookie sessions over HTTP', () => {
+  it('runs setup once, signs the admin in and enforces CSRF on unsafe requests', async () => {
+    const { app } = setup();
+    const status = await app.request('/v1/setup/status');
+    expect(await status.json()).toMatchObject({ installed: false, setupAvailable: true });
+
+    const response = await app.request('/v1/setup', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(setupBody),
+    });
+    expect(response.status).toBe(201);
+    const setCookie = response.headers.get('set-cookie') ?? '';
+    expect(setCookie).toMatch(/HttpOnly/i);
+    expect(setCookie).toMatch(/SameSite=Strict/i);
+    const session = (await response.json()) as {
+      csrfToken: string;
+      memberships: { organizationId: string; role: string }[];
+    };
+    expect(session.memberships).toHaveLength(1);
+    expect(JSON.stringify(session)).not.toContain('passphrase');
+    const cookie = cookieFrom(response);
+    const organizationId = session.memberships[0]?.organizationId ?? '';
+
+    // Second setup attempt is refused; recovery never reopens it.
+    const again = await app.request('/v1/setup', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        ...setupBody,
+        admin: { ...setupBody.admin, email: 'evil@example.com' },
+      }),
+    });
+    expect(again.status).toBe(409);
+
+    // Reads work with the cookie alone.
+    const access = await app.request(`/v1/organizations/${organizationId}/access`, {
+      headers: { cookie },
+    });
+    expect(access.status).toBe(200);
+    expect(((await access.json()) as { permissions: string[] }).permissions).toContain(
+      'content:publish',
+    );
+
+    // Unsafe requests without the CSRF header are rejected.
+    const body = JSON.stringify({ name: 'Second brand' });
+    const withoutCsrf = await app.request(`/v1/organizations/${organizationId}/brands`, {
+      method: 'POST',
+      headers: { cookie, 'content-type': 'application/json' },
+      body,
+    });
+    expect(withoutCsrf.status).toBe(403);
+    const withCsrf = await app.request(`/v1/organizations/${organizationId}/brands`, {
+      method: 'POST',
+      headers: { cookie, 'content-type': 'application/json', 'x-orven-csrf': session.csrfToken },
+      body,
+    });
+    expect(withCsrf.status).toBe(201);
+
+    // Logout ends the session.
+    const logout = await app.request('/v1/auth/logout', {
+      method: 'POST',
+      headers: { cookie, 'x-orven-csrf': session.csrfToken },
+    });
+    expect(logout.status).toBe(204);
+    expect((await app.request('/v1/auth/session', { headers: { cookie } })).status).toBe(401);
+  });
+
+  it('rate-limits login attempts and hides whether an account exists', async () => {
+    const { app } = setup({ rateLimits: { login: { limit: 3, windowMs: 60_000 } } });
+    const attempt = (email: string) =>
+      app.request('/v1/auth/login', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email, password: 'wrong password!!' }),
+      });
+    const first = await attempt('nobody@example.com');
+    expect(first.status).toBe(401);
+    expect(((await first.json()) as Problem).detail).toBe('Invalid email or password');
+    await attempt('nobody2@example.com');
+    await attempt('nobody3@example.com');
+    const limited = await attempt('nobody4@example.com');
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get('retry-after')).toMatch(/^\d+$/);
+  });
+
+  it('has no setup or password login in cloud mode', async () => {
+    const { app } = setup({ mode: 'cloud' });
+    expect(await (await app.request('/v1/setup/status')).json()).toMatchObject({
+      deploymentMode: 'cloud',
+      setupAvailable: false,
+      passwordLogin: false,
+    });
+    const response = await app.request('/v1/setup', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(setupBody),
+    });
+    expect(response.status).toBe(409);
+  });
+});
+
+describe('tenant middleware', () => {
+  it('rejects forged organization, brand and location ids', async () => {
+    const { request } = setup();
+    const orgA = (await (
+      await request('POST', '/v1/organizations', 'alice', { name: 'A' })
+    ).json()) as OrganizationDto;
+    const orgB = (await (
+      await request('POST', '/v1/organizations', 'bob', { name: 'B' })
+    ).json()) as OrganizationDto;
+    const brandB = (await (
+      await request('POST', `/v1/organizations/${orgB.id}/brands`, 'bob', { name: 'Brand B' })
+    ).json()) as { id: string };
+    // Active brand header pointing into another organization.
+    const forgedBrand = await request(
+      'GET',
+      `/v1/organizations/${orgA.id}/access`,
+      'alice',
+      undefined,
+      {
+        'x-orven-brand': brandB.id,
+      },
+    );
+    expect(forgedBrand.status).toBe(404);
+    const garbage = await request(
+      'GET',
+      `/v1/organizations/${orgA.id}/access`,
+      'alice',
+      undefined,
+      {
+        'x-orven-location': 'not-an-id',
+      },
+    );
+    expect(garbage.status).toBe(404);
+    // Membership check before anything else.
+    expect((await request('GET', `/v1/organizations/${orgB.id}/members`, 'alice')).status).toBe(
+      404,
+    );
+  });
+});
+
+describe('content over HTTP', () => {
+  async function installedWithDish() {
+    const context = setup();
+    const { request } = context;
+    const organization = (await (
+      await request('POST', '/v1/organizations', 'alice', { name: 'Trattoria Group' })
+    ).json()) as OrganizationDto;
+    const base = `/v1/organizations/${organization.id}`;
+    const brand = (await (
+      await request('POST', `${base}/brands`, 'alice', { name: 'Trattoria' })
+    ).json()) as {
+      id: string;
+    };
+    const location = (await (
+      await request('POST', `${base}/brands/${brand.id}/locations`, 'alice', locationBody)
+    ).json()) as { id: string };
+    const dish = (await (
+      await request('POST', `${base}/dishes`, 'alice', {
+        brandId: brand.id,
+        name: 'Tagliatelle',
+        status: 'published',
+        basePrice: { amountMinor: 1450, currency: 'EUR' },
+      })
+    ).json()) as DishDto;
+    const draftDish = (await (
+      await request('POST', `${base}/dishes`, 'alice', {
+        brandId: brand.id,
+        name: 'Secret special',
+      })
+    ).json()) as DishDto;
+    return { ...context, organization, base, brand, location, dish, draftDish };
+  }
+
+  it('builds, previews, publishes and delivers a dynamic page with resolved references', async () => {
+    const { request, organization, base, brand, location, dish, draftDish, app } =
+      await installedWithDish();
+    const schema = (await (await request('GET', '/v1/content/schema', 'alice')).json()) as {
+      blocks: { type: string }[];
+    };
+    expect(schema.blocks.map((block) => block.type)).toEqual(
+      expect.arrayContaining([
+        'hero',
+        'rich-text',
+        'image-gallery',
+        'featured-dishes',
+        'opening-hours',
+      ]),
+    );
+
+    const paragraph = (text: string) => ({
+      type: 'doc',
+      content: [{ type: 'paragraph', children: [{ text }] }],
+    });
+    const created = await request('POST', `${base}/content/entries`, 'alice', {
+      contentType: 'page',
+      locale: 'en',
+      title: 'Berlin',
+      slug: 'berlin',
+      template: 'standard',
+      brandId: brand.id,
+      locationId: location.id,
+      data: {
+        layout: [
+          { id: 'hero-1', type: 'hero', version: 2, data: { heading: 'Welcome to Trattoria' } },
+          {
+            id: 'intro-1',
+            type: 'rich-text',
+            version: 1,
+            data: { body: paragraph('Fresh pasta daily') },
+          },
+          {
+            id: 'dishes-1',
+            type: 'featured-dishes',
+            version: 1,
+            data: { dishes: [{ id: dish.id }, { id: draftDish.id }] },
+          },
+          {
+            id: 'hours-1',
+            type: 'opening-hours',
+            version: 1,
+            data: { location: { id: location.id } },
+          },
+        ],
+      },
+    });
+    expect(created.status).toBe(201);
+    const entry = (await created.json()) as { id: string; revision: number; status: string };
+
+    // Reorder (drag and drop) and save the draft.
+    const reordered = await request('PATCH', `${base}/content/entries/${entry.id}`, 'alice', {
+      revision: entry.revision,
+      data: {
+        layout: [
+          { id: 'hero-1', type: 'hero', version: 2, data: { heading: 'Welcome to Trattoria' } },
+          {
+            id: 'dishes-1',
+            type: 'featured-dishes',
+            version: 1,
+            data: { dishes: [{ id: dish.id }, { id: draftDish.id }] },
+          },
+          {
+            id: 'intro-1',
+            type: 'rich-text',
+            version: 1,
+            data: { body: paragraph('Fresh pasta daily') },
+          },
+          {
+            id: 'hours-1',
+            type: 'opening-hours',
+            version: 1,
+            data: { location: { id: location.id } },
+          },
+        ],
+      },
+    });
+    expect(reordered.status).toBe(200);
+    // Stale revision → 409.
+    const stale = await request('PATCH', `${base}/content/entries/${entry.id}`, 'alice', {
+      revision: entry.revision,
+      title: 'Stale',
+    });
+    expect(stale.status).toBe(409);
+
+    // Not delivered before publishing.
+    const deliveryPath = `/delivery/v1/${organization.id}/page/berlin?locale=en&brandId=${brand.id}&locationId=${location.id}`;
+    expect((await app.request(deliveryPath)).status).toBe(404);
+
+    // Preview link works without a session and shows the draft.
+    const tokenResponse = await request(
+      'POST',
+      `${base}/content/entries/${entry.id}/preview-token`,
+      'alice',
+    );
+    const { url } = (await tokenResponse.json()) as { url: string };
+    const preview = await app.request(url.replace('http://cms.test', ''));
+    expect(preview.status).toBe(200);
+    expect(preview.headers.get('cache-control')).toBe('no-store');
+    expect(
+      Object.keys(((await preview.json()) as { included: { dish: object } }).included.dish),
+    ).toHaveLength(2);
+    expect((await app.request('/preview?token=forged.token-value')).status).toBe(401);
+
+    expect(
+      (await request('POST', `${base}/content/entries/${entry.id}/publish`, 'alice')).status,
+    ).toBe(200);
+    const delivered = await app.request(deliveryPath);
+    expect(delivered.status).toBe(200);
+    const body = (await delivered.json()) as {
+      data: { layout: { id: string }[] };
+      included: {
+        dish: Record<string, { name: string }>;
+        location: Record<string, { openingHours: unknown[] }>;
+      };
+    };
+    expect(body.data.layout.map((block) => block.id)).toEqual([
+      'hero-1',
+      'dishes-1',
+      'intro-1',
+      'hours-1',
+    ]);
+    expect(body.included.dish[dish.id]?.name).toBe('Tagliatelle');
+    expect(body.included.dish[draftDish.id]).toBeUndefined();
+    expect(body.included.location[location.id]?.openingHours).toEqual([]);
+
+    const versions = (await (
+      await request('GET', `${base}/content/entries/${entry.id}/versions`, 'alice')
+    ).json()) as { data: { revision: number }[] };
+    expect(versions.data).toHaveLength(1);
+  });
+
+  it('isolates content between organizations', async () => {
+    const { request, base, organization } = await installedWithDish();
+    const entry = (await (
+      await request('POST', `${base}/content/entries`, 'alice', {
+        contentType: 'page',
+        locale: 'en',
+        title: 'Private',
+        slug: 'private',
+        template: 'standard',
+      })
+    ).json()) as { id: string };
+    await request('POST', '/v1/organizations', 'mallory', { name: 'Mallory Inc' });
+    for (const [method, path] of [
+      ['GET', `${base}/content/entries/${entry.id}`],
+      ['GET', `${base}/content/entries?contentType=page`],
+      ['POST', `${base}/content/entries/${entry.id}/publish`],
+      ['POST', `${base}/content/entries/${entry.id}/preview-token`],
+    ] as const) {
+      expect((await request(method, path, 'mallory')).status, `${method} ${path}`).toBe(404);
+    }
+    expect(organization.id).toBeDefined();
+  });
+
+  it('uploads media with signature checks and serves it with safe headers', async () => {
+    const { app, base } = await installedWithDish();
+    const token = await signLocalToken({ ...auth, subject: 'alice' });
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+    const form = new FormData();
+    form.set('file', new File([png], 'pasta.png', { type: 'image/png' }));
+    form.set('alt', 'Pasta');
+    const upload = await app.request(`${base}/media`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}` },
+      body: form,
+    });
+    expect(upload.status).toBe(201);
+    const asset = (await upload.json()) as { url: string };
+    const file = await app.request(asset.url);
+    expect(file.status).toBe(200);
+    expect(file.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(file.headers.get('content-security-policy')).toContain("default-src 'none'");
+
+    const html = new FormData();
+    html.set('file', new File(['<script>alert(1)</script>'], 'x.png', { type: 'image/png' }));
+    const rejected = await app.request(`${base}/media`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}` },
+      body: html,
+    });
+    expect(rejected.status).toBe(400);
+    expect((await app.request('/media/../../etc/passwd')).status).toBe(404);
+  });
+
+  it('serves media files publicly by URL, whatever the asset scope (documented boundary)', async () => {
+    // Characterization test: scopes protect discovery and management through
+    // the API, not the file URL. See docs/development/media-security.md.
+    const { app, base, brand } = await installedWithDish();
+    const token = await signLocalToken({ ...auth, subject: 'alice' });
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+    const form = new FormData();
+    form.set('file', new File([png], 'secret.png', { type: 'image/png' }));
+    form.set('brandId', brand.id);
+    const upload = await app.request(`${base}/media`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}` },
+      body: form,
+    });
+    const asset = (await upload.json()) as { id: string; url: string };
+
+    // No credentials at all: the file is served, cacheable for a year.
+    const anonymous = await app.request(asset.url);
+    expect(anonymous.status).toBe(200);
+    expect(anonymous.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+    // The API itself still requires authentication.
+    expect((await app.request(`${base}/media`)).status).toBe(401);
+
+    // Deleting the asset removes the stored file at the origin (caches may keep copies).
+    const removed = await app.request(`${base}/media/${asset.id}`, {
+      method: 'DELETE',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(removed.status).toBe(204);
+    expect((await app.request(asset.url)).status).toBe(404);
+    // Malformed percent-encoding is a missing file, not a server error.
+    expect((await app.request('/media/%E0')).status).toBe(404);
+  });
+
+  it('uploads media at brand and location scope and rejects foreign scope ids', async () => {
+    const { app, base, brand, location } = await installedWithDish();
+    const token = await signLocalToken({ ...auth, subject: 'alice' });
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+    const upload = (fields: Record<string, string>) => {
+      const form = new FormData();
+      form.set('file', new File([png], 'logo.png', { type: 'image/png' }));
+      for (const [name, value] of Object.entries(fields)) form.set(name, value);
+      return app.request(`${base}/media`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}` },
+        body: form,
+      });
+    };
+    const organizationWide = await upload({});
+    expect(await organizationWide.json()).toMatchObject({ brandId: null, locationId: null });
+    const brandAsset = await upload({ brandId: brand.id });
+    expect(brandAsset.status).toBe(201);
+    expect(await brandAsset.json()).toMatchObject({ brandId: brand.id, locationId: null });
+    const locationAsset = await upload({ brandId: brand.id, locationId: location.id });
+    expect(await locationAsset.json()).toMatchObject({
+      brandId: brand.id,
+      locationId: location.id,
+    });
+    // Unknown brand, location without its brand, malformed id.
+    expect((await upload({ brandId: '0190a0a0-0000-7000-8000-000000000000' })).status).toBe(404);
+    expect((await upload({ locationId: location.id })).status).toBe(404);
+    expect((await upload({ brandId: 'nope' })).status).toBe(400);
+
+    const list = await app.request(`${base}/media`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    const page = (await list.json()) as { data: { brandId: string | null }[] };
+    expect(page.data.map((asset) => asset.brandId).sort()).toEqual(
+      [brand.id, brand.id, null].sort(),
+    );
   });
 });

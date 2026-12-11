@@ -6,6 +6,9 @@ import {
   type MigrationResultSet,
 } from 'kysely/migration';
 import * as m0001 from './0001_initial.js';
+import * as m0002 from './0002_setup_auth_content.js';
+import * as m0003 from './0003_published_slug.js';
+import * as m0004 from './0004_media_scope.js';
 
 /**
  * Static migration registry. Migrations are imported explicitly (instead of
@@ -14,6 +17,9 @@ import * as m0001 from './0001_initial.js';
  */
 export const migrations: Record<string, Migration> = {
   '0001_initial': m0001,
+  '0002_setup_auth_content': m0002,
+  '0003_published_slug': m0003,
+  '0004_media_scope': m0004,
 };
 
 const provider: MigrationProvider = {
@@ -46,8 +52,11 @@ function unwrap(resultSet: MigrationResultSet): string[] {
   const { error, results = [] } = resultSet;
   if (error !== undefined) {
     const failed = results.find((result) => result.status === 'Error');
+    const reason = error instanceof Error ? error.message : 'unknown error';
     throw new MigrationFailedError(
-      `Migration ${failed?.migrationName ?? '(unknown)'} failed`,
+      failed
+        ? `Migration ${failed.migrationName} failed: ${reason}`
+        : `Migrations could not run: ${reason}`,
       results,
       error,
     );

@@ -24,10 +24,11 @@
     "clean": "node ../../scripts/clean-package.mjs"
   },
   "dependencies": {
+    "@orven/content": "workspace:*",
     "@orven/core": "workspace:*",
+    "@orven/logger": "workspace:*",
     "semver": "^7.8.6",
-    "zod": "^4.6.7",
-    "@orven/logger": "workspace:*"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@orven/config": "workspace:*",

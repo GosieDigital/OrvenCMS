@@ -70,16 +70,37 @@ function dish(organizationId: string, brandId: string | null, slug: string): Dis
 }
 
 describe('migrations', () => {
+  const tableCount = async (table: string) => {
+    const result = await sql<{ count: string }>`
+      select count(*)::text as count from information_schema.tables
+      where table_schema = current_schema() and table_name = ${table}`.execute(database.db);
+    return result.rows[0]?.count;
+  };
+
   it('are applied and reversible', async () => {
     const status = await migrationStatus(database.db);
+    expect(status.map((migration) => migration.name)).toEqual([
+      '0001_initial',
+      '0002_setup_auth_content',
+      '0003_published_slug',
+      '0004_media_scope',
+    ]);
     expect(status.every((migration) => migration.executedAt instanceof Date)).toBe(true);
-    await migrateDown(database.db);
-    const tables = await sql<{ count: string }>`
-      select count(*)::text as count from information_schema.tables where table_name = 'dishes'`.execute(
-      database.db,
-    );
-    expect(tables.rows[0]?.count).toBe('0');
-    expect(await migrateToLatest(database.db)).toEqual(['Up 0001_initial']);
+
+    expect(await migrateDown(database.db)).toEqual(['Down 0004_media_scope']);
+    expect(await migrateDown(database.db)).toEqual(['Down 0003_published_slug']);
+    expect(await migrateDown(database.db)).toEqual(['Down 0002_setup_auth_content']);
+    expect(await tableCount('content_entries')).toBe('0');
+    expect(await tableCount('dishes')).toBe('1');
+    expect(await migrateDown(database.db)).toEqual(['Down 0001_initial']);
+    expect(await tableCount('dishes')).toBe('0');
+
+    expect(await migrateToLatest(database.db)).toEqual([
+      'Up 0001_initial',
+      'Up 0002_setup_auth_content',
+      'Up 0003_published_slug',
+      'Up 0004_media_scope',
+    ]);
     expect(await migrateToLatest(database.db)).toEqual([]);
   });
 });

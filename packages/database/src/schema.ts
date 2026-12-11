@@ -1,3 +1,4 @@
+import type { JsonObject } from '@orven/content';
 import type { ColumnType } from 'kysely';
 
 /**
@@ -8,6 +9,10 @@ import type { ColumnType } from 'kysely';
 
 /** JSONB columns: read as parsed objects, written as serialized JSON strings. */
 type Jsonb<T> = ColumnType<T, string, string>;
+/** Nullable JSONB column. */
+type NullableJsonb<T> = ColumnType<T | null, string | null, string | null>;
+/** Column with a database default: optional on insert. */
+type WithDefault<T> = ColumnType<T, T | undefined, T>;
 
 export interface UsersTable {
   id: string;
@@ -87,11 +92,101 @@ export interface DishesTable {
 export interface RoleAssignmentsTable {
   id: string;
   userId: string;
-  role: 'owner' | 'admin' | 'editor' | 'viewer';
+  role: 'owner' | 'admin' | 'manager' | 'editor' | 'viewer';
   organizationId: string;
   brandId: string | null;
   locationId: string | null;
   createdAt: ColumnType<Date, Date | undefined, never>;
+}
+
+export interface InstallationTable {
+  /** Singleton key; always true. */
+  id: ColumnType<boolean, boolean | undefined, never>;
+  deploymentMode: 'self-hosted' | 'cloud';
+  settings: ColumnType<Record<string, unknown>, string | undefined, string>;
+  completedBy: string | null;
+  completedAt: WithDefault<Date>;
+}
+
+export interface LocalAccountsTable {
+  userId: string;
+  /** Unique case-insensitively (index on lower(email)). */
+  email: string;
+  passwordHash: string;
+  passwordChangedAt: WithDefault<Date>;
+  failedLoginCount: WithDefault<number>;
+  lockedUntil: Date | null;
+  createdAt: WithDefault<Date>;
+  updatedAt: WithDefault<Date>;
+}
+
+export interface SessionsTable {
+  id: string;
+  userId: string;
+  tokenHash: string;
+  csrfToken: string;
+  createdAt: WithDefault<Date>;
+  lastSeenAt: WithDefault<Date>;
+  idleExpiresAt: Date;
+  expiresAt: Date;
+  userAgent: string | null;
+}
+
+export interface ContentEntriesTable {
+  id: string;
+  organizationId: string;
+  brandId: string | null;
+  locationId: string | null;
+  contentType: string;
+  documentId: string;
+  locale: string;
+  template: string | null;
+  title: string;
+  slug: string | null;
+  data: Jsonb<JsonObject>;
+  schemaVersion: number;
+  revision: WithDefault<number>;
+  status: 'draft' | 'published' | 'archived';
+  publishedData: NullableJsonb<JsonObject>;
+  publishedTitle: string | null;
+  publishedSlug: string | null;
+  publishedTemplate: string | null;
+  publishedRevision: number | null;
+  publishedAt: Date | null;
+  createdBy: string | null;
+  updatedBy: string | null;
+  createdAt: WithDefault<Date>;
+  updatedAt: WithDefault<Date>;
+}
+
+export interface ContentEntryVersionsTable {
+  id: string;
+  organizationId: string;
+  entryId: string;
+  revision: number;
+  schemaVersion: number;
+  template: string | null;
+  title: string;
+  slug: string | null;
+  data: Jsonb<JsonObject>;
+  publishedBy: string | null;
+  publishedAt: WithDefault<Date>;
+}
+
+export interface MediaAssetsTable {
+  id: string;
+  organizationId: string;
+  /** Owning brand; null for organization-wide assets. */
+  brandId: string | null;
+  /** Owning location (requires `brandId`). */
+  locationId: string | null;
+  storageKey: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  alt: string | null;
+  createdBy: string | null;
+  createdAt: WithDefault<Date>;
 }
 
 export interface OrvenDatabase {
@@ -101,4 +196,10 @@ export interface OrvenDatabase {
   locations: LocationsTable;
   dishes: DishesTable;
   roleAssignments: RoleAssignmentsTable;
+  installation: InstallationTable;
+  localAccounts: LocalAccountsTable;
+  sessions: SessionsTable;
+  contentEntries: ContentEntriesTable;
+  contentEntryVersions: ContentEntryVersionsTable;
+  mediaAssets: MediaAssetsTable;
 }

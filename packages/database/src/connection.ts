@@ -31,7 +31,9 @@ export function createDatabase(options: DatabaseOptions): DatabaseHandle {
   });
   const db = new Kysely<OrvenDatabase>({
     dialect: new PostgresDialect({ pool }),
-    plugins: [new CamelCasePlugin()],
+    // Column names are mapped, but keys inside JSONB values are user data and
+    // must be returned exactly as stored (e.g. `{ "image_url": … }`).
+    plugins: [new CamelCasePlugin({ maintainNestedObjectKeys: true })],
   });
   let destroyed = false;
   return {

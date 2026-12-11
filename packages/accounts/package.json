@@ -1,0 +1,41 @@
+{
+  "name": "@orven/accounts",
+  "version": "0.0.1",
+  "description": "Installation setup, local accounts, sessions, membership management and account recovery.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "@orven/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "@orven/source": "./src/testing/index.ts",
+      "types": "./dist/testing/index.d.ts",
+      "default": "./dist/testing/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "clean": "node ../../scripts/clean-package.mjs"
+  },
+  "dependencies": {
+    "@orven/auth": "workspace:*",
+    "@orven/core": "workspace:*",
+    "@orven/gastronomy": "workspace:*",
+    "@orven/permissions": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@orven/config": "workspace:*"
+  }
+}

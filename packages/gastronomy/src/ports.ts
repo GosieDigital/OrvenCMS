@@ -1,4 +1,5 @@
 import type { PublicationStatus } from '@orven/content';
+import type { AccessFilter } from '@orven/permissions';
 import type { Page } from './common.js';
 import type { Brand } from './brand.js';
 import type { Dish } from './dish.js';
@@ -16,11 +17,7 @@ export interface PageRequest {
   cursor?: string | undefined;
 }
 
-/** Restricts results to records the caller may see; `undefined` = no restriction. */
-export interface AccessFilter {
-  brandIds?: readonly string[] | undefined;
-  locationIds?: readonly string[] | undefined;
-}
+export type { AccessFilter };
 
 export interface OrganizationRepository {
   /** Persists the organization and grants `ownerUserId` the owner role atomically. */
@@ -33,6 +30,8 @@ export interface BrandRepository {
   create(brand: Brand): Promise<Brand>;
   findById(organizationId: string, brandId: string): Promise<Brand | null>;
   list(organizationId: string, access: AccessFilter, page: PageRequest): Promise<Page<Brand>>;
+  /** Batch lookup inside one organization (unknown ids are simply absent). */
+  findByIds(organizationId: string, ids: readonly string[]): Promise<Brand[]>;
 }
 
 export interface LocationRepository {
@@ -44,6 +43,7 @@ export interface LocationRepository {
     access: AccessFilter,
     page: PageRequest,
   ): Promise<Page<Location>>;
+  findByIds(organizationId: string, ids: readonly string[]): Promise<Location[]>;
 }
 
 export interface DishRepository {
@@ -55,6 +55,7 @@ export interface DishRepository {
     access: AccessFilter,
     page: PageRequest,
   ): Promise<Page<Dish>>;
+  findByIds(organizationId: string, ids: readonly string[]): Promise<Dish[]>;
   update(dish: Dish): Promise<Dish>;
   delete(organizationId: string, dishId: string): Promise<void>;
 }

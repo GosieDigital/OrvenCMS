@@ -13,7 +13,7 @@ import {
   OrganizationParams,
   PageQuery,
 } from '../schemas.js';
-import { jsonBody, jsonResponse, security } from './helpers.js';
+import { jsonBody, jsonResponse, security, tenantOf } from './helpers.js';
 
 const tags = ['Organizations'];
 
@@ -96,31 +96,18 @@ export function organizationRoutes(service: GastronomyService) {
       return c.json({ data: organizations.map(toOrganizationDto), nextCursor: null }, 200);
     })
     .openapi(getOrganization, async (c) => {
-      const { organizationId } = c.req.valid('param');
-      return c.json(
-        toOrganizationDto(await service.organizations.get(c.get('actor'), organizationId)),
-        200,
-      );
+      return c.json(toOrganizationDto(await service.organizations.get(tenantOf(c))), 200);
     })
     .openapi(createBrand, async (c) => {
-      const { organizationId } = c.req.valid('param');
-      const brand = await service.brands.create(
-        c.get('actor'),
-        organizationId,
-        c.req.valid('json'),
-      );
+      const brand = await service.brands.create(tenantOf(c), c.req.valid('json'));
       return c.json(toBrandDto(brand), 201);
     })
     .openapi(listBrands, async (c) => {
-      const { organizationId } = c.req.valid('param');
-      const page = await service.brands.list(c.get('actor'), organizationId, c.req.valid('query'));
+      const page = await service.brands.list(tenantOf(c), c.req.valid('query'));
       return c.json({ data: page.items.map(toBrandDto), nextCursor: page.nextCursor }, 200);
     })
     .openapi(getBrand, async (c) => {
-      const { organizationId, brandId } = c.req.valid('param');
-      return c.json(
-        toBrandDto(await service.brands.get(c.get('actor'), organizationId, brandId)),
-        200,
-      );
+      const { brandId } = c.req.valid('param');
+      return c.json(toBrandDto(await service.brands.get(tenantOf(c), brandId)), 200);
     });
 }

@@ -1,5 +1,6 @@
 export {
   createOrvenApplication,
+  ADMIN_BASE_PATH,
   ORVEN_VERSION,
   type CreateApplicationOptions,
   type OrvenApplication,

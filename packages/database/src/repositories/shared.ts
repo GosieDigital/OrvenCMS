@@ -17,3 +17,18 @@ export async function paginate<DB, TB extends keyof DB, O extends { id: string }
   const items = hasMore ? rows.slice(0, page.limit) : rows;
   return { items, nextCursor: hasMore ? (items.at(-1)?.id ?? null) : null };
 }
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** True when `value` can be cast to a PostgreSQL uuid. */
+export function isUuid(value: string): boolean {
+  return UUID_PATTERN.test(value);
+}
+
+/**
+ * Keeps the ids that can exist in a uuid column (deduplicated). Batch lookups
+ * treat malformed ids like unknown ones instead of failing the whole query.
+ */
+export function uuidsOnly(ids: readonly string[]): string[] {
+  return [...new Set(ids.filter(isUuid))];
+}

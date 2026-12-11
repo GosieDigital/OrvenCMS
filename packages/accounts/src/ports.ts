@@ -1,0 +1,139 @@
+import type { OrvenUser } from '@orven/auth';
+import type { Brand, Location, Organization } from '@orven/gastronomy';
+
+export const DEPLOYMENT_MODES = ['self-hosted', 'cloud'] as const;
+export type DeploymentMode = (typeof DEPLOYMENT_MODES)[number];
+
+/** Issuer of users that sign in with a local password (self-hosted). */
+export const LOCAL_ISSUER = 'orven:local';
+
+export interface InstallationSettings {
+  defaultLocale: string;
+  timeZone: string;
+  organizationId: string;
+}
+
+/** The singleton installation record, written once by the setup wizard. */
+export interface Installation {
+  deploymentMode: DeploymentMode;
+  settings: InstallationSettings;
+  completedBy: string | null;
+  completedAt: Date;
+}
+
+export interface LocalAccount {
+  userId: string;
+  email: string;
+  displayName: string | null;
+  passwordHash: string;
+  failedLoginCount: number;
+  lockedUntil: Date | null;
+}
+
+export interface NewLocalUser {
+  id: string;
+  email: string;
+  displayName: string;
+}
+
+/** Everything the setup wizard creates, persisted in one transaction. */
+export interface InitialSetupRecord {
+  user: NewLocalUser;
+  passwordHash: string;
+  organization: Organization;
+  brand: Brand | null;
+  location: Location | null;
+  installation: Installation;
+}
+
+export interface LoginFailurePolicy {
+  now: Date;
+  maxFailures: number;
+  lockMs: number;
+}
+
+/**
+ * Persistence port for accounts. @orven/database implements it with
+ * PostgreSQL; `completeSetup` must be atomic and serialized (advisory lock +
+ * singleton installation row) so concurrent setup requests cannot create two
+ * initial administrators.
+ */
+export interface AccountRepository {
+  getInstallation(): Promise<Installation | null>;
+  /**
+   * Whether any organization exists. An installation with organizations but no
+   * installation row (upgraded from Phase 1, or set up without the wizard)
+   * counts as set up, so the wizard never opens on live data.
+   */
+  hasOrganizations(): Promise<boolean>;
+  /**
+   * Creates user, local account, organization, owner role, optional brand and
+   * location and the installation row in one transaction. Throws
+   * `ConflictError` when the installation is already complete or any
+   * organization already exists (checked under the same lock).
+   */
+  completeSetup(record: InitialSetupRecord): Promise<void>;
+  findLocalAccountByEmail(email: string): Promise<LocalAccount | null>;
+  findLocalAccountByUserId(userId: string): Promise<LocalAccount | null>;
+  /**
+   * Records a failed login atomically (no read-modify-write): increments the
+   * failure counter, or restarts it at 1 when an earlier lock has expired, and
+   * locks the account until `now + lockMs` once the counter reaches
+   * `maxFailures`. An expired lock is cleared; an active lock is kept.
+   */
+  recordLoginFailure(userId: string, policy: LoginFailurePolicy): Promise<void>;
+  /** Resets the failure counter and lock. */
+  recordLoginSuccess(userId: string): Promise<void>;
+  /** Replaces the password hash (also clears lockout). */
+  setPassword(userId: string, passwordHash: string): Promise<void>;
+  /** Creates a user with a local password. `ConflictError` if the email is taken. */
+  createLocalUser(user: NewLocalUser, passwordHash: string): Promise<OrvenUser>;
+  findUserById(id: string): Promise<OrvenUser | null>;
+  findUserByEmail(email: string): Promise<OrvenUser | null>;
+  findUsersByIds(ids: readonly string[]): Promise<OrvenUser[]>;
+}
+
+/** Server-side session; the cookie carries a random token, only its hash is stored. */
+export interface AccountSession {
+  id: string;
+  userId: string;
+  tokenHash: string;
+  csrfToken: string;
+  createdAt: Date;
+  lastSeenAt: Date;
+  idleExpiresAt: Date;
+  expiresAt: Date;
+  userAgent: string | null;
+}
+
+export interface SessionRepository {
+  create(session: AccountSession): Promise<AccountSession>;
+  findByTokenHash(tokenHash: string): Promise<AccountSession | null>;
+  touch(id: string, lastSeenAt: Date, idleExpiresAt: Date): Promise<void>;
+  delete(id: string): Promise<void>;
+  /** Removes all sessions of a user, optionally keeping one. */
+  deleteForUser(userId: string, exceptSessionId?: string): Promise<void>;
+  deleteExpired(now: Date): Promise<number>;
+}
+
+/**
+ * Provisioning contract for Orven Cloud (architecture defined, no provider
+ * implemented). The cloud control plane creates organizations and memberships
+ * through this interface; identities come from the cloud identity provider via
+ * OIDC. There is no setup wizard and no local password in cloud mode.
+ */
+export interface CloudProvisioningContract {
+  provisionOrganization(request: {
+    externalTenantId: string;
+    name: string;
+    slug: string;
+    defaultLocale: string;
+    owner: { issuer: string; subject: string; email: string; name?: string };
+  }): Promise<{ organizationId: string }>;
+  grantMembership(request: {
+    organizationId: string;
+    identity: { issuer: string; subject: string; email?: string };
+    role: string;
+  }): Promise<void>;
+  suspendOrganization(request: { organizationId: string; reason: string }): Promise<void>;
+}

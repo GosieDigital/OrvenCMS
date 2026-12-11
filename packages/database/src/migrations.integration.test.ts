@@ -1,0 +1,227 @@
+import { generateId } from '@orven/core';
+import { sql, type Kysely } from 'kysely';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createPostgresRepositories } from './index.js';
+import { createMigrator, migrateDown, migrateToLatest } from './migrations/index.js';
+import { createTestDatabase, type TestDatabase } from './testing/index.js';
+
+/**
+ * Upgrade paths (the handle uses Kysely's CamelCasePlugin, so raw result
+ * columns come back camelCased): databases created by an older release must migrate to the
+ * latest schema with their data intact. Each test starts from an empty
+ * database, migrates to an older version, writes data the way that version
+ * stored it (raw SQL, since today's repositories expect the latest schema),
+ * and migrates up.
+ */
+
+let database: TestDatabase | undefined;
+
+afterEach(async () => {
+  await database?.dispose();
+  database = undefined;
+});
+
+async function databaseAt(migration: string): Promise<Kysely<unknown>> {
+  database = await createTestDatabase({ migrate: false });
+  const result = await createMigrator(database.db).migrateTo(migration);
+  if (result.error !== undefined) {
+    throw result.error instanceof Error
+      ? result.error
+      : new Error(`Migration to ${migration} failed`, { cause: result.error });
+  }
+  return database.db as unknown as Kysely<unknown>;
+}
+
+/** Representative Phase 1 (0001) data: users, an organization, brands, a location, dishes, roles. */
+async function seedPhaseOne(db: Kysely<unknown>) {
+  const ids = {
+    owner: generateId(),
+    editor: generateId(),
+    organization: generateId(),
+    brand: generateId(),
+    otherBrand: generateId(),
+    location: generateId(),
+    dish: generateId(),
+    orgDish: generateId(),
+  };
+  await sql`
+    INSERT INTO users (id, issuer, subject, email, display_name) VALUES
+      (${ids.owner}, 'https://idp.example', 'owner', 'owner@example.test', 'Owner'),
+      (${ids.editor}, 'https://idp.example', 'editor', null, null)`.execute(db);
+  await sql`
+    INSERT INTO organizations (id, name, slug, default_locale, default_currency)
+    VALUES (${ids.organization}, 'Trattoria Group', 'trattoria', 'de', 'EUR')`.execute(db);
+  await sql`
+    INSERT INTO brands (id, organization_id, name, slug) VALUES
+      (${ids.brand}, ${ids.organization}, 'Trattoria', 'trattoria'),
+      (${ids.otherBrand}, ${ids.organization}, 'Sushi', 'sushi')`.execute(db);
+  await sql`
+    INSERT INTO locations (id, organization_id, brand_id, name, slug, time_zone, address, opening_hours)
+    VALUES (${ids.location}, ${ids.organization}, ${ids.brand}, 'Mitte', 'mitte', 'Europe/Berlin',
+      '{"line1":"Kastanienallee 7","line2":null,"postalCode":"10435","city":"Berlin","region":null,"countryCode":"DE"}'::jsonb,
+      '[]'::jsonb)`.execute(db);
+  await sql`
+    INSERT INTO dishes (id, organization_id, brand_id, name, slug, allergens, dietary_tags,
+      base_price_amount_minor, base_price_currency, status, published_at)
+    VALUES
+      (${ids.dish}, ${ids.organization}, ${ids.brand}, 'Tagliatelle', 'tagliatelle',
+        ARRAY['gluten','eggs'], ARRAY['vegetarian'], 1450, 'EUR', 'published', now()),
+      (${ids.orgDish}, ${ids.organization}, null, 'Tiramisu', 'tiramisu',
+        ARRAY['milk'], ARRAY[]::text[], null, null, 'draft', null)`.execute(db);
+  await sql`
+    INSERT INTO role_assignments (id, user_id, role, organization_id, brand_id, location_id) VALUES
+      (${generateId()}, ${ids.owner}, 'owner', ${ids.organization}, null, null),
+      (${generateId()}, ${ids.editor}, 'editor', ${ids.organization}, ${ids.brand}, ${ids.location})`.execute(
+    db,
+  );
+  return ids;
+}
+
+const count = async (db: Kysely<unknown>, table: string) =>
+  (await sql<{ n: number }>`SELECT count(*)::int AS n FROM ${sql.table(table)}`.execute(db)).rows[0]
+    ?.n;
+
+describe('migration upgrade paths', () => {
+  it('upgrades a Phase 1 database (0001) with data to the latest schema', async () => {
+    const db = await databaseAt('0001_initial');
+    const ids = await seedPhaseOne(db);
+
+    expect(await migrateToLatest(db)).toEqual([
+      'Up 0002_setup_auth_content',
+      'Up 0003_published_slug',
+      'Up 0004_media_scope',
+    ]);
+
+    // Phase 1 data is intact and readable through today's repositories.
+    for (const [table, rows] of [
+      ['users', 2],
+      ['organizations', 1],
+      ['brands', 2],
+      ['locations', 1],
+      ['dishes', 2],
+      ['role_assignments', 2],
+    ] as const) {
+      expect(await count(db, table), table).toBe(rows);
+    }
+    const repos = createPostgresRepositories(database?.db as never);
+    expect(await repos.gastronomy.dishes.findById(ids.organization, ids.dish)).toMatchObject({
+      name: 'Tagliatelle',
+      allergens: ['gluten', 'eggs'],
+      basePrice: { amountMinor: 1450, currency: 'EUR' },
+    });
+    expect(await repos.gastronomy.locations.findById(ids.organization, ids.location)).toMatchObject(
+      { brandId: ids.brand, timeZone: 'Europe/Berlin' },
+    );
+
+    // New Phase 2 capabilities work on the upgraded data.
+    await sql`
+      INSERT INTO role_assignments (id, user_id, role, organization_id, brand_id)
+      VALUES (${generateId()}, ${ids.editor}, 'manager', ${ids.organization}, ${ids.brand})`.execute(
+      db,
+    );
+    // No installation row is created, but the existing organizations mark the
+    // upgraded database as set up, so the setup wizard can never run on it.
+    expect(await count(db, 'installation')).toBe(0);
+    expect(await repos.accounts.hasOrganizations()).toBe(true);
+    await sql`
+      INSERT INTO media_assets (id, organization_id, brand_id, location_id, storage_key, file_name,
+        content_type, size_bytes)
+      VALUES (${generateId()}, ${ids.organization}, ${ids.brand}, ${ids.location}, 'media/x.png',
+        'x.png', 'image/png', 1)`.execute(db);
+  });
+
+  it('backfills published slugs from Phase 2 content without changing public URLs', async () => {
+    const db = await databaseAt('0002_setup_auth_content');
+    const ids = await seedPhaseOne(db);
+    const entry = async (values: {
+      slug: string | null;
+      contentType?: string;
+      brandId?: string | null;
+      published?: { revision: number; slug: string | null } | undefined;
+    }) => {
+      const id = generateId();
+      const published = values.published;
+      await sql`
+        INSERT INTO content_entries (id, organization_id, brand_id, content_type, document_id, locale,
+          title, slug, data, schema_version, revision, status, published_data, published_title,
+          published_revision, published_at)
+        VALUES (${id}, ${ids.organization}, ${values.brandId ?? null}, ${values.contentType ?? 'page'},
+          ${generateId()}, 'en', 'Title', ${values.slug}, '{}'::jsonb, 1, 3,
+          ${published ? 'published' : 'draft'}, ${published ? sql`'{}'::jsonb` : null},
+          ${published ? 'Title' : null}, ${published?.revision ?? null},
+          ${published ? sql`now()` : null})`.execute(db);
+      if (published) {
+        await sql`
+          INSERT INTO content_entry_versions (id, organization_id, entry_id, revision, schema_version,
+            title, slug, data)
+          VALUES (${generateId()}, ${ids.organization}, ${id}, ${published.revision}, 1, 'Title',
+            ${published.slug}, '{}'::jsonb)`.execute(db);
+      }
+      return id;
+    };
+    // Before 0003, delivery looked entries up by the draft slug. So a published
+    // entry renamed in its draft was already served under the new slug, and
+    // another entry could take over and publish the old one.
+    const renamed = await entry({ slug: 'speisekarte', published: { revision: 1, slug: 'menu' } });
+    const takeover = await entry({ slug: 'menu', published: { revision: 2, slug: 'menu' } });
+    const draftOnly = await entry({ slug: 'about' });
+    const single = await entry({
+      slug: null,
+      contentType: 'siteSettings',
+      published: { revision: 1, slug: null },
+    });
+    const otherScope = await entry({
+      slug: 'menu',
+      brandId: ids.brand,
+      published: { revision: 1, slug: 'menu' },
+    });
+
+    expect(await migrateToLatest(db)).toEqual(['Up 0003_published_slug', 'Up 0004_media_scope']);
+
+    const rows = await sql<{ id: string; publishedSlug: string | null }>`
+      SELECT id, published_slug FROM content_entries`.execute(db);
+    const slugOf = new Map(rows.rows.map((row) => [row.id, row.publishedSlug]));
+    // Public URLs stay what they were right before the upgrade.
+    expect(slugOf.get(renamed)).toBe('speisekarte');
+    expect(slugOf.get(takeover)).toBe('menu');
+    expect(slugOf.get(draftOnly)).toBeNull();
+    expect(slugOf.get(single)).toBeNull();
+    expect(slugOf.get(otherScope)).toBe('menu');
+
+    const repos = createPostgresRepositories(database?.db as never);
+    const lookup = (slug: string | null, contentType = 'page', brandId: string | null = null) =>
+      repos.contentEntries.findPublished(ids.organization, {
+        contentType,
+        locale: 'en',
+        slug,
+        brandId,
+        locationId: null,
+      });
+    expect((await lookup('menu'))?.id).toBe(takeover);
+    expect((await lookup('speisekarte'))?.id).toBe(renamed);
+    expect((await lookup('menu', 'page', ids.brand))?.id).toBe(otherScope);
+    expect((await lookup(null, 'siteSettings'))?.id).toBe(single);
+  });
+
+  it('rolls back 0004 and 0003 with data, and migrates up again', async () => {
+    const db = await databaseAt('0002_setup_auth_content');
+    const ids = await seedPhaseOne(db);
+    await migrateToLatest(db);
+    const asset = generateId();
+    await sql`
+      INSERT INTO media_assets (id, organization_id, brand_id, storage_key, file_name, content_type,
+        size_bytes)
+      VALUES (${asset}, ${ids.organization}, ${ids.brand}, 'media/a.png', 'a.png', 'image/png', 1)`.execute(
+      db,
+    );
+
+    expect(await migrateDown(db)).toEqual(['Down 0004_media_scope']);
+    // The asset survives the rollback but loses its scope (organization-wide).
+    expect(await count(db, 'media_assets')).toBe(1);
+    expect(await migrateDown(db)).toEqual(['Down 0003_published_slug']);
+    expect(await migrateToLatest(db)).toEqual(['Up 0003_published_slug', 'Up 0004_media_scope']);
+    const scope = await sql<{ brandId: string | null }>`
+      SELECT brand_id FROM media_assets WHERE id = ${asset}`.execute(db);
+    expect(scope.rows[0]?.brandId).toBeNull();
+  });
+});

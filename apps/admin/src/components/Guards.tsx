@@ -2,26 +2,15 @@ import type { OrganizationDto } from '@orven/sdk';
 import type { ReactNode } from 'react';
 import { describeError } from '../lib/api';
 import { useOrganizations } from '../lib/organization';
-import { useSettings } from '../lib/settings';
-import { Alert, Card, EmptyState, Link } from './ui';
+import { Alert, Card, EmptyState, Link, Loading } from './ui';
 
-/** Renders children only when connected and an organization is selected. */
+/** Renders children only when an organization is selected. */
 export function RequireOrganization(props: {
   children: (organization: OrganizationDto) => ReactNode;
 }) {
-  const { token } = useSettings();
   const { current, loading, error } = useOrganizations();
-  if (!token) {
-    return (
-      <Card>
-        <EmptyState title="Not connected">
-          Add an access token in <Link to="/settings">Settings</Link> to load your data.
-        </EmptyState>
-      </Card>
-    );
-  }
   if (error) return <Alert tone="error">{describeError(error)}</Alert>;
-  if (loading && !current) return <p className="muted">Loading…</p>;
+  if (loading && !current) return <Loading />;
   if (!current) {
     return (
       <Card>
@@ -32,4 +21,23 @@ export function RequireOrganization(props: {
     );
   }
   return <>{props.children(current)}</>;
+}
+
+/**
+ * Shows a notice instead of the children when the server did not grant
+ * `permission`. This only adapts the UI; the server enforces access.
+ */
+export function RequirePermission(props: { permission: string; children: ReactNode }) {
+  const { can, access } = useOrganizations();
+  if (access === undefined) return <Loading label="Checking access…" />;
+  if (!can(props.permission)) {
+    return (
+      <Card>
+        <EmptyState title="No access">
+          Your role in this organization does not include this area ({props.permission}).
+        </EmptyState>
+      </Card>
+    );
+  }
+  return <>{props.children}</>;
 }
