@@ -36,12 +36,17 @@ export interface CreateLoggerOptions {
   bindings?: LogFields;
   /** Destination for serialized records. Defaults to stdout. */
   sink?: LogSink;
-  /** Keys whose values are replaced by "[REDACTED]" at any depth. */
+  /**
+   * Additional keys (case-insensitive, exact match) whose values are replaced by
+   * "[REDACTED]" at any depth. They extend the built-in rules; the built-in
+   * keys and patterns cannot be switched off.
+   */
   redactKeys?: readonly string[];
   /** Clock override for deterministic tests. */
   now?: () => Date;
 }
 
+/** Exact keys (compared case-insensitively) that are always redacted. */
 const DEFAULT_REDACT_KEYS = [
   'password',
   'secret',
@@ -53,6 +58,32 @@ const DEFAULT_REDACT_KEYS = [
   'apiKey',
   'secretAccessKey',
 ];
+
+/**
+ * Key names that always mark a secret, wherever they occur in the key
+ * (`csrfToken`, `sessionToken`, `sessionId`, `passwordHash`, `set-cookie`,
+ * `connectionString`, `databaseUrl`, `x-api-key`, ...). Matched
+ * case-insensitively against the whole key.
+ */
+const SENSITIVE_KEY =
+  /passw(?:or)?d|passphrase|secret|token|cookie|session|authori[sz]ation|api[-_]?key|private[-_]?key|credential|csrf|connection[-_]?string|database[-_]?url|^dsn$/i;
+
+/**
+ * `scheme://user:password@host` in any string value becomes `scheme://***@host`.
+ * Only the URL userinfo is masked (a `/` in the password or `key=value` text is
+ * not). The password runs to the last `@` before the host, so an unencoded `@`
+ * in it does not leak the rest. Every repetition is bounded (scheme length, and
+ * `/` or whitespace for the userinfo) so the scan stays linear: values such as
+ * the request path come from unauthenticated clients.
+ */
+const URL_CREDENTIALS = /\b([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/:@]*:[^\s/]*@/gi;
+
+const REDACTED = '[REDACTED]';
+
+function maskUrlCredentials(value: string): string {
+  if (!value.includes('://')) return value;
+  return value.replace(URL_CREDENTIALS, '$1***@');
+}
 
 const LEVEL_WEIGHT: Record<LogLevel, number> = {
   trace: 10,
@@ -71,21 +102,35 @@ const defaultSink: LogSink = (line) => {
   process.stdout.write(`${line}\n`);
 };
 
-function serializeError(error: Error, seen: WeakSet<object>): Record<string, unknown> {
+function serializeError(
+  error: Error,
+  seen: WeakSet<object>,
+  redact: ReadonlySet<string>,
+): Record<string, unknown> {
   const serialized: Record<string, unknown> = {
     name: error.name,
-    message: error.message,
-    stack: error.stack,
+    message: maskUrlCredentials(error.message),
+    stack: error.stack === undefined ? undefined : maskUrlCredentials(error.stack),
   };
   const withCode = error as Error & { code?: unknown };
-  if (withCode.code !== undefined) serialized.code = withCode.code;
-  if (error.cause !== undefined) serialized.cause = normalize(error.cause, seen, new Set());
+  if (withCode.code !== undefined) serialized.code = normalize(withCode.code, seen, redact);
+  // Causes get the same redaction as every other field (OPS-09).
+  if (error.cause !== undefined) serialized.cause = normalize(error.cause, seen, redact);
   return serialized;
 }
 
+function isRedactedKey(key: string, redact: ReadonlySet<string>): boolean {
+  return redact.has(key.toLowerCase()) || SENSITIVE_KEY.test(key);
+}
+
 function normalize(value: unknown, seen: WeakSet<object>, redact: ReadonlySet<string>): unknown {
-  if (value instanceof Error) return serializeError(value, seen);
+  if (value instanceof Error) {
+    if (seen.has(value)) return '[Circular]';
+    seen.add(value);
+    return serializeError(value, seen, redact);
+  }
   if (typeof value === 'bigint') return value.toString();
+  if (typeof value === 'string') return maskUrlCredentials(value);
   if (value === null || typeof value !== 'object') return value;
   if (value instanceof Date) return value.toISOString();
   if (seen.has(value)) return '[Circular]';
@@ -93,7 +138,7 @@ function normalize(value: unknown, seen: WeakSet<object>, redact: ReadonlySet<st
   if (Array.isArray(value)) return value.map((item) => normalize(item, seen, redact));
   const output: Record<string, unknown> = {};
   for (const [key, entry] of Object.entries(value)) {
-    output[key] = redact.has(key.toLowerCase()) ? '[REDACTED]' : normalize(entry, seen, redact);
+    output[key] = isRedactedKey(key, redact) ? REDACTED : normalize(entry, seen, redact);
   }
   return output;
 }
@@ -102,8 +147,9 @@ export function createLogger(options: CreateLoggerOptions = {}): Logger {
   const level = options.level ?? 'info';
   const sink = options.sink ?? defaultSink;
   const now = options.now ?? (() => new Date());
+  // Custom keys extend the defaults; they never replace them (OPS-09).
   const redact = new Set(
-    (options.redactKeys ?? DEFAULT_REDACT_KEYS).map((key) => key.toLowerCase()),
+    [...DEFAULT_REDACT_KEYS, ...(options.redactKeys ?? [])].map((key) => key.toLowerCase()),
   );
   const threshold = LEVEL_WEIGHT[level];
 
@@ -114,7 +160,7 @@ export function createLogger(options: CreateLoggerOptions = {}): Logger {
       const record: LogRecord = {
         level: recordLevel,
         time: now().toISOString(),
-        msg: message,
+        msg: maskUrlCredentials(message),
         ...merged,
       };
       sink(JSON.stringify(record), record);

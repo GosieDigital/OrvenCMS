@@ -22,6 +22,13 @@ All notable changes to this project are documented here. The format follows
   all in the bundled npm). The files still exist in the base image layer, so the image size is
   unchanged and all-layer scanners may still report them. Results:
   `docs/development/docker-validation-report.md`.
+- **OPS-09, log redaction**: secrets inside `error.cause` are now redacted like every other field
+  (they were printed in clear). A custom `redactKeys` list extends the built-in keys instead of
+  replacing them. Keys are also matched by pattern (`csrfToken`, `sessionToken`, `sessionId`,
+  `passwordHash`, `set-cookie`, `connectionString`, `databaseUrl`, `x-api-key`, …), and credentials
+  in URLs (`postgres://user:pass@host`) are masked to `postgres://***@host` in messages, values and
+  error text. Behaviour change: fields with these names, which were printed before, now show
+  `[REDACTED]`.
 
 ### Security and reliability (production hardening Phase 2)
 
