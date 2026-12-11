@@ -3,7 +3,7 @@ import { verifySignedToken } from '@orven/auth';
 import type { ContentService } from '@orven/content';
 import { AuthenticationError, NotFoundError } from '@orven/core';
 import type { GastronomyService } from '@orven/gastronomy';
-import type { RoleAssignmentRepository } from '@orven/permissions';
+import { createAuthorizationSubject, type RoleAssignmentRepository } from '@orven/permissions';
 import type { ApiEnv } from '../env.js';
 import { errorResponses } from '../problem.js';
 import { jsonResponse } from './helpers.js';
@@ -137,7 +137,8 @@ export function publicRoutes(options: PublicRouteOptions) {
         // The issuing user's access is checked again now (roles may have changed).
         const assignments = await options.roleAssignments.listForUser(userId);
         const tenant = await options.gastronomy.tenancy.resolve(
-          { userId, assignments },
+          // Preview carries no platform grants (SEC-06: deep-frozen server data only).
+          createAuthorizationSubject({ userId, assignments, platformPermissions: [] }),
           organizationId,
           {
             auth: { method: 'system' },

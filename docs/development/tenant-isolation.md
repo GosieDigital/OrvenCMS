@@ -21,6 +21,11 @@ HTTP request
              └─ PostgreSQL  composite FKs (organization_id, brand_id[, location_id])
 ```
 
+Authorization data is immutable once it has been loaded (SEC-06): the request's `actor` is created
+with `createAuthorizationSubject` and the `TenantContext` keeps its own deep, frozen copy. Never
+build an actor from request input, and never try to add a role or permission to an existing actor or
+context; load assignments from the database and create a new one instead.
+
 ## Checklist for a new use case
 
 1. Accept a `TenantContext`, never a bare `organizationId` from the caller. Start with
