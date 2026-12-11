@@ -83,7 +83,8 @@ test shows that the original behaviour is no longer possible; each record has th
 | SEC-09 | Fixed (by the SEC-01 work; status recorded in Phase 3)         | `941c376` |
 | OPS-03 | Partially fixed (P3-02: actions SHA-pinned, Dependabot)        | `2d5e076` |
 | OPS-07 | Partially fixed (P3-03a: package managers removed)             | `952d583` |
-| OPS-09 | Fixed (P3-04: causes redacted, key patterns, URL credentials)  | P3-04     |
+| OPS-09 | Fixed (P3-04: causes redacted, key patterns, URL credentials)  | `856792c` |
+| DB-01  | Fixed (P3-05a: publish advances the revision)                  | P3-05a    |
 
 Owner decisions D1, D2 and D6 are recorded as ADR 0014, 0015 and 0016.
 
@@ -411,6 +412,15 @@ controlled scope headers never widen a scoped role`, plus the existing forged-he
   publish and saves after it. The window is the update's validation and reference-resolution time,
   milliseconds to tens of milliseconds. The effect is serious but rare, so the finding is Medium.
 - **Blocker**: No. It stays in Phase 1 because the fix is trivial. · **Prior**: —.
+- **Status (Phase 3, P3-05a)**: **Fixed**. `publish` stores the entry with `revision + 1` (and
+  `publishedRevision` and the version row at that revision) in the existing compare-and-set update
+  on the old revision, inside the same transaction as the version insert. A save or publish that
+  loaded the entry before the publish now fails with 409 instead of overwriting it; of two
+  concurrent publishes exactly one succeeds. Unpublish already advanced the revision. The API
+  contract is unchanged (the response carries the new `revision`, as after a save). Regression
+  tests: `content/src/service/service.test.ts` ("publish concurrency (DB-01)") and PostgreSQL
+  `database/src/repositories/content-publish.integration.test.ts` (stale save, concurrent
+  publishes, 50 publish/save races). P3-05b (making `revision` required) is not part of this.
 
 #### DB-02 · High · database
 
@@ -1257,9 +1267,10 @@ CONCURRENTLY` or retry strategy.
   session, authorization, api key, private key, credential, csrf, connection string, database url,
   dsn); `scheme://user:password@host` in messages, string values, error messages and stacks becomes
   `scheme://***@host` (URL userinfo only: a `/` in the password or `password=…` text in a message is
-  not masked; the pattern is bounded so it runs in linear time on request paths). Regression tests in `logger.test.ts` (`redaction (OPS-09)`) cover every key
-  from assessment 5.2, two-level causes, circular causes, URL masking and fields that must stay
-  readable (`requestId`, `status`, `path`, …). Call sites are unchanged.
+  not masked; the pattern is bounded so it runs in linear time on request paths). Regression tests
+  in `logger.test.ts` (`redaction (OPS-09)`) cover every key from assessment 5.2, two-level causes,
+  circular causes, URL masking and fields that must stay readable (`requestId`, `status`, `path`,
+  …). Call sites are unchanged.
 
 #### OPS-10 · Medium · observability
 

@@ -29,6 +29,15 @@ All notable changes to this project are documented here. The format follows
   in URLs (`postgres://user:pass@host`) are masked to `postgres://***@host` in messages, values and
   error text. Behaviour change: fields with these names, which were printed before, now show
   `[REDACTED]`.
+- **DB-01, publish revision**: publishing an entry now advances its `revision` (the published
+  revision and the stored version use the new number) in the same compare-and-set statement and
+  transaction that stores the version. A save that loaded the entry before a concurrent publish
+  now gets 409 instead of silently reverting the publication, and two concurrent publishes give
+  one success and one 409 instead of a unique-constraint error. Request and response shapes
+  are unchanged. Visible difference: the publish response carries `revision` + 1, and a client must
+  use that value (not the one it sent) for its next save or publish, as the admin already does; a
+  client that reuses the old value gets 409 and can reload. A version is now numbered with the
+  revision the publish created, so version numbers are no longer equal to a draft revision.
 
 ### Security and reliability (production hardening Phase 2)
 
