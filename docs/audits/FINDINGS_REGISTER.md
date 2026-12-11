@@ -75,6 +75,7 @@ test shows that the original behaviour is no longer possible; each record has th
 | OPS-04 | Fixed (with DB-02)                                             | `fef4119` |
 | OPS-01 | Fixed except one file the session could not edit (see record)  | `d3bcf45` |
 | SEC-07 | Open (impact reduced by SEC-01)                                | –         |
+| SEC-06 | Fixed (PR #3)                                                  | PR #3     |
 
 Owner decisions D1, D2 and D6 are recorded as ADR 0014, 0015 and 0016. All other findings are
 unchanged.
@@ -232,6 +233,24 @@ organizations (bearer and session)`, gastronomy service test). Provisioning, quo
 - **Remediation**: deep-copy and deep-freeze assignments, scopes and grants; expose permissions as
   a frozen array or read-only view.
 - **Blocker**: No. · **Prior**: L1.
+- **Status (2026-12-11)**: **Fixed** in PR #3 (branch `claude/sec-06-immutable-authorization`),
+  pending independent review and CI at the time of writing; the PR merge records the outcome.
+  - _Fix_: `createAuthorizationSubject` (`@orven/permissions`) builds a deep, frozen copy of a
+    subject: the assignment list, every assignment and scope, and the platform permissions. Unknown
+    roles, unknown platform permissions and malformed scopes are rejected (`TypeError`). The API
+    creates every request actor with it; `createTenantContext` makes its own copy of the subject
+    and of the active scope and freezes its grants, so neither the caller's objects nor the
+    context's can change a decision after verification. `permissions` and `platformPermissions`
+    are read-only views (PR #2).
+  - _Regression tests_: `packages/permissions/src/tenant-context.test.ts` (`SEC-06: …`: the
+    original push reproduction now throws and `can` stays false; in-place changes to roles, scopes,
+    grants, the active scope and `subject` throw; later changes to the source objects do not
+    reach the context; malformed input is rejected); `packages/permissions/src/rbac.test.ts`
+    (`createAuthorizationSubject`); `tests/integration/src/tenancy.test.ts` (`SEC-06: request-
+controlled scope headers never widen a scoped role`, plus the existing forged-header tests).
+  - _Remaining limitations_: in-process code (plugins) is trusted (ADR 0008) and can still call
+    `createTenantContext` or `createAuthorizationSubject` with arbitrary data; this is a guard
+    against bugs and post-verification tampering, not a sandbox.
 
 #### SEC-07 · Low · auth / database
 

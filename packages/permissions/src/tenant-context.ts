@@ -10,6 +10,8 @@ import {
 import {
   PERMISSIONS,
   can,
+  createAuthorizationSubject,
+  freezeScope,
   resolveAccess,
   roleHasPermission,
   type AuthorizationSubject,
@@ -153,12 +155,15 @@ export function createTenantContext(
   organizationId: string,
   options: CreateTenantContextOptions,
 ): TenantContext {
-  const assignments = subject.assignments.filter(
+  // Work on a deep, frozen copy (SEC-06): nothing the caller still holds can
+  // change the context's decisions after it was created.
+  const trusted = createAuthorizationSubject(subject);
+  const assignments = trusted.assignments.filter(
     (assignment) => assignment.scope.organizationId === organizationId,
   );
   if (assignments.length === 0) throw new NotFoundError('Organization', organizationId);
 
-  const scope = options.scope ?? organizationScope(organizationId);
+  const scope = freezeScope(options.scope ?? organizationScope(organizationId));
   if (scope.organizationId !== organizationId) {
     throw new ForbiddenError('Scope does not belong to the organization');
   }
@@ -170,12 +175,12 @@ export function createTenantContext(
     throw new ForbiddenError('No access to this part of the organization');
   }
 
-  const platformPermissions = Object.freeze([...(subject.platformPermissions ?? [])]);
-  const scoped: AuthorizationSubject = {
-    userId: subject.userId,
-    assignments,
+  const platformPermissions = trusted.platformPermissions ?? [];
+  const scoped: AuthorizationSubject = Object.freeze({
+    userId: trusted.userId,
+    assignments: Object.freeze(assignments),
     platformPermissions,
-  };
+  });
   const ensureInOrganization = (target: ResourceScope): void => {
     if (target.organizationId !== organizationId) {
       throw new NotFoundError('Organization', target.organizationId);
@@ -189,12 +194,12 @@ export function createTenantContext(
     locationId: scope.level === 'location' ? scope.locationId : null,
     scope,
     grants: Object.freeze(
-      assignments.map(({ role, scope: grantScope }) => ({ role, scope: grantScope })),
+      assignments.map(({ role, scope: grantScope }) => Object.freeze({ role, scope: grantScope })),
     ),
     roles: Object.freeze([...new Set(assignments.map((assignment) => assignment.role))]),
     permissions: readonlySet(permissionsAt(scoped, scope)),
     auth: Object.freeze({ ...options.auth }),
-    subject: Object.freeze(scoped),
+    subject: scoped,
     platformPermissions: readonlySet(platformPermissions),
     can(permission: Permission, target: ResourceScope = scope): boolean {
       return target.organizationId === organizationId && can(scoped, permission, target);

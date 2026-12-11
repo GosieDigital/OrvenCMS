@@ -180,3 +180,115 @@ describe('tenant context permission sets', () => {
     expect([...tenant.permissions]).toContain('organization:read');
   });
 });
+
+describe('SEC-06: the authorization context cannot be changed after verification', () => {
+  const viewer = () => ({
+    ...subject({ role: 'viewer', scope: brandScope(ORG, BRAND) }),
+    platformPermissions: [] as const,
+  });
+
+  it('rejects pushing an assignment into the context (original reproduction)', () => {
+    const tenant = createTenantContext(viewer(), ORG, { auth });
+    expect(tenant.can('member:manage', organizationScope(ORG))).toBe(false);
+    const assignments = tenant.subject.assignments as RoleAssignment[];
+    expect(() =>
+      assignments.push({
+        id: 'x',
+        userId: 'user-1',
+        role: 'owner',
+        scope: organizationScope(ORG),
+      }),
+    ).toThrow(TypeError);
+    expect(tenant.can('member:manage', organizationScope(ORG))).toBe(false);
+  });
+
+  it('rejects changing roles, scopes, grants and the active scope in place', () => {
+    const tenant = createTenantContext(viewer(), ORG, { auth, scope: brandScope(ORG, BRAND) });
+    const [assignment] = tenant.subject.assignments as RoleAssignment[];
+    const [grant] = tenant.grants as unknown as { role: string }[];
+    expect(assignment).toBeDefined();
+    expect(grant).toBeDefined();
+    expect(() => {
+      if (assignment) assignment.role = 'owner';
+    }).toThrow(TypeError);
+    expect(() => {
+      if (assignment) (assignment.scope as { level: string }).level = 'organization';
+    }).toThrow(TypeError);
+    expect(() => {
+      if (grant) grant.role = 'owner';
+    }).toThrow(TypeError);
+    expect(() => {
+      (tenant.scope as { brandId: string }).brandId = OTHER_BRAND;
+    }).toThrow(TypeError);
+    expect(() => {
+      (tenant as { subject: unknown }).subject = { userId: 'user-1', assignments: [] };
+    }).toThrow(TypeError);
+    expect(tenant.can('content:update', organizationScope(ORG))).toBe(false);
+    expect(tenant.can('organization:read', brandScope(ORG, OTHER_BRAND))).toBe(false);
+    expect(tenant.accessFilter('organization:read')).toEqual({
+      brandIds: [BRAND],
+      locationIds: [],
+    });
+  });
+
+  it('is not affected by later changes to the objects it was created from', () => {
+    const source = viewer();
+    const activeScope = brandScope(ORG, BRAND);
+    const tenant = createTenantContext(source, ORG, { auth, scope: activeScope });
+    const [original] = source.assignments;
+    if (original) {
+      original.role = 'owner';
+      original.scope = organizationScope(ORG);
+    }
+    source.assignments.push({
+      id: 'x',
+      userId: 'user-1',
+      role: 'owner',
+      scope: organizationScope(ORG),
+    });
+    (activeScope as { brandId: string }).brandId = OTHER_BRAND;
+    expect(tenant.roles).toEqual(['viewer']);
+    expect(tenant.scope).toEqual(brandScope(ORG, BRAND));
+    expect(tenant.can('member:manage', organizationScope(ORG))).toBe(false);
+    expect(tenant.permissionsAt(organizationScope(ORG))).toEqual([]);
+    expect(tenant.accessFilter('organization:read')).toEqual({
+      brandIds: [BRAND],
+      locationIds: [],
+    });
+  });
+
+  it('rejects unknown roles, malformed scopes and unknown platform permissions', () => {
+    const malformed = (assignment: unknown, platformPermissions: unknown[] = []) =>
+      ({
+        userId: 'user-1',
+        assignments: [{ id: 'a', userId: 'user-1', ...(assignment as object) }],
+        platformPermissions,
+      }) as unknown as Parameters<typeof createTenantContext>[0];
+    expect(() =>
+      createTenantContext(malformed({ role: 'superuser', scope: organizationScope(ORG) }), ORG, {
+        auth,
+      }),
+    ).toThrow(TypeError);
+    expect(() =>
+      createTenantContext(
+        malformed({ role: 'owner', scope: { level: 'galaxy', organizationId: ORG } }),
+        ORG,
+        { auth },
+      ),
+    ).toThrow(TypeError);
+    expect(() =>
+      createTenantContext(
+        malformed({ role: 'owner', scope: { level: 'brand', organizationId: ORG } }),
+        ORG,
+        { auth },
+      ),
+    ).toThrow(TypeError);
+    expect(() =>
+      createTenantContext(
+        malformed({ role: 'viewer', scope: organizationScope(ORG) }, ['platform:everything']),
+        ORG,
+        { auth },
+      ),
+    ).toThrow(TypeError);
+  });
+});
