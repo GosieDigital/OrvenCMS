@@ -81,6 +81,7 @@ test shows that the original behaviour is no longer possible; each record has th
 | ADM-01 | Fixed (PR #5)                                                  | `7dfe315` |
 | GAS-01 | Fixed (PR #6, ADR 0017; archive instead of delete)             | `4798f17` |
 | SEC-09 | Fixed (by the SEC-01 work; status recorded in Phase 3)         | `941c376` |
+| OPS-03 | Partially fixed (P3-02: actions SHA-pinned, Dependabot)        | `2d5e076` |
 | OPS-07 | Partially fixed (P3-03a: package managers removed, 0 CVEs)     | P3-03a    |
 
 Owner decisions D1, D2 and D6 are recorded as ADR 0014, 0015 and 0016.
@@ -1158,6 +1159,14 @@ over HTTP`); `tests/integration/src/tenancy.test.ts` (`GAS-02: …`, real server
 - **Remediation**: SHA-pin actions with Dependabot; CodeQL; audit gate at `high`; required checks and
   review on `main`; coverage thresholds.
 - **Blocker**: Public. · **Prior**: —.
+- **Status (Phase 3, P3-02)**: **Partially fixed**. Every action in `.github/workflows/ci.yml` is
+  pinned to a full commit SHA with the release tag as a comment; `pnpm check:actions`
+  (`scripts/check-actions-pinned.mjs`, run by `pnpm check` and CI) fails on any tag- or
+  branch-pinned `uses:`. `.github/dependabot.yml` proposes weekly updates for GitHub Actions and
+  npm, so pins do not go stale; its Docker entry is unverified until the first run (the Dockerfile
+  uses `FROM ${NODE_IMAGE}`), and the compose template's PostgreSQL image is not covered. Still
+  open: CodeQL, a `pnpm audit` gate, SBOM in CI, coverage, `CODEOWNERS`, release automation, and
+  required checks/review on `main` (repository settings: owner decision, not changed here).
 
 #### OPS-04 · Medium · database (reliability)
 
