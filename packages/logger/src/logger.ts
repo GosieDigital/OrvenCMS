@@ -61,15 +61,15 @@ const DEFAULT_REDACT_KEYS = [
 
 /**
  * Key names that always mark a secret, wherever they occur in the key
- * (`csrfToken`, `sessionToken`, `passwordHash`, `set-cookie`,
+ * (`csrfToken`, `sessionToken`, `sessionId`, `passwordHash`, `set-cookie`,
  * `connectionString`, `databaseUrl`, `x-api-key`, ...). Matched
  * case-insensitively against the whole key.
  */
 const SENSITIVE_KEY =
-  /passw(?:or)?d|passphrase|secret|token|cookie|authori[sz]ation|api[-_]?key|private[-_]?key|credential|csrf|connection[-_]?string|database[-_]?url|^dsn$/i;
+  /passw(?:or)?d|passphrase|secret|token|cookie|session|authori[sz]ation|api[-_]?key|private[-_]?key|credential|csrf|connection[-_]?string|database[-_]?url|^dsn$/i;
 
-/** `scheme://user:password@host` in any string value: the password is masked. */
-const URL_CREDENTIALS = /\b([a-z][a-z0-9+.-]*:\/\/[^\s/:@]*:)[^\s/@]+@/gi;
+/** `scheme://user:password@host` in any string value becomes `scheme://***@host`. */
+const URL_CREDENTIALS = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/:@]*:[^\s/@]+@/gi;
 
 const REDACTED = '[REDACTED]';
 

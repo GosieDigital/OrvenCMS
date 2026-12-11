@@ -70,6 +70,8 @@ describe('createLogger', () => {
         clientSecret: 'm',
         credentials: { user: 'n' },
         dsn: 'o',
+        sessionId: 'p',
+        session: { id: 'q' },
       };
       logger.info('fields', fields);
       const record = records[0] as Record<string, unknown>;
@@ -158,8 +160,9 @@ describe('createLogger', () => {
       const line = JSON.stringify(records[0]);
       expect(line).not.toContain('s3cr3t');
       expect(line).not.toContain(':pw@');
-      expect(records[0]?.msg).toBe('cannot reach postgres://orven:***@db.internal:5432/orven');
-      expect(records[0]?.target).toBe('postgres://orven:***@db.internal:5432/orven');
+      expect(records[0]?.msg).toBe('cannot reach postgres://***@db.internal:5432/orven');
+      expect(records[0]?.target).toBe('postgres://***@db.internal:5432/orven');
+      expect(line).toContain('https://***@example.com/path');
       expect(records[0]?.plain).toBe('https://example.com/a@b');
     });
 
