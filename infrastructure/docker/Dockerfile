@@ -95,9 +95,18 @@ ENV NODE_ENV=production \
     ORVEN_MEDIA_DIR=/var/lib/orven/media \
     ORVEN_ADMIN_DIR=/app/admin
 WORKDIR /app
+# The server and the migrate CLI need only `node`. The package managers bundled
+# with the base image (npm, npx, corepack, yarn) are removed: they are never used
+# at runtime, they would help an attacker after a compromise, and they carried
+# every vulnerability scanners reported for this image (OPS-07). Their files stay
+# in the base image's lower layer, so this does not shrink the image; it removes
+# them from the container filesystem.
 # Application files stay owned by root (read-only for the app user); only the
 # media directory is writable by `node` (uid 1000).
-RUN mkdir -p /var/lib/orven/media \
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* \
+      /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+      /usr/local/bin/yarn /usr/local/bin/yarnpkg \
+ && mkdir -p /var/lib/orven/media \
  && chown -R node:node /var/lib/orven \
  && chmod 0750 /var/lib/orven/media
 COPY --from=build /out /app
