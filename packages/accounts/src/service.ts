@@ -547,10 +547,24 @@ export function createAccountsService(deps: AccountsServiceDependencies) {
   };
 
   const members = {
+    /**
+     * Organization-wide readers see every member. Anyone else sees only the
+     * assignments whose scope they may manage (`member:manage` there), e.g. a
+     * brand manager sees the roles of their brand and its locations, never
+     * those of other brands or the organization (ADM-01, least privilege).
+     */
     async list(tenant: TenantContext): Promise<MemberView[]> {
       assertTenantContext(tenant);
-      tenant.require('organization:read', organizationScope(tenant.organizationId));
-      return toMembers(await deps.roleAssignments.listForOrganization(tenant.organizationId));
+      const assignments = await deps.roleAssignments.listForOrganization(tenant.organizationId);
+      if (tenant.can('organization:read', organizationScope(tenant.organizationId))) {
+        return toMembers(assignments);
+      }
+      if (!tenant.grants.some((grant) => tenant.can('member:manage', grant.scope))) {
+        tenant.require('organization:read', organizationScope(tenant.organizationId));
+      }
+      return toMembers(
+        assignments.filter((assignment) => tenant.can('member:manage', assignment.scope)),
+      );
     },
 
     /**

@@ -272,3 +272,45 @@ export function assertCanManageRole(tenant: TenantContext, role: Role, scope: Re
     });
   }
 }
+
+/** Effective permissions at one scope of the organization. */
+export interface ScopedPermissions {
+  scope: ResourceScope;
+  permissions: Permission[];
+}
+
+/**
+ * The caller's effective permissions per scope, for clients that adapt their
+ * UI (ADM-01). The list holds the organization scope and every scope the
+ * caller has a grant at; each entry is `permissionsAt(scope)`, so it already
+ * includes what grants at enclosing scopes give there. To find what the
+ * caller may do with a resource, a client takes the entry of the resource's
+ * location, else of its brand, else of the organization. No permission is
+ * widened: brand and location entries never leak to other brands or the
+ * organization. The server still authorizes every request.
+ */
+export function describeAccessByScope(tenant: TenantContext): {
+  scopes: ScopedPermissions[];
+  permissionsAnywhere: Permission[];
+} {
+  assertTenantContext(tenant);
+  const seen = new Set<string>();
+  const scopes: ScopedPermissions[] = [];
+  for (const scope of [
+    organizationScope(tenant.organizationId),
+    ...tenant.grants.map((grant) => grant.scope),
+  ]) {
+    const key =
+      scope.level === 'organization'
+        ? scope.level
+        : `${scope.level}:${scope.brandId}:${scope.level === 'location' ? scope.locationId : ''}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    scopes.push({ scope, permissions: tenant.permissionsAt(scope) });
+  }
+  const anywhere = new Set(scopes.flatMap((entry) => entry.permissions));
+  return {
+    scopes,
+    permissionsAnywhere: PERMISSIONS.filter((permission) => anywhere.has(permission)),
+  };
+}

@@ -270,3 +270,94 @@ test('Scenario C: build, preview and publish a page with live gastronomy data', 
     expect.objectContaining({ alt: 'Fresh pasta' }),
   ]);
 });
+
+const MANAGER = {
+  email: 'luca@trattoria.example',
+  password: 'brand manager passphrase 42',
+};
+
+test('Scenario D: a brand manager works in the admin within the brand only (ADM-01)', async ({
+  page,
+}) => {
+  const consoleErrors = collectConsoleErrors(page);
+  await signIn(page);
+  const organizations = await json<{ data: { id: string }[] }>(
+    await page.request.get('/v1/organizations'),
+  );
+  const organizationId = organizations.data[0]?.id ?? '';
+
+  // A second brand the manager must not reach.
+  await page.getByRole('link', { name: 'Locations', exact: true }).click();
+  await page.getByLabel('Brand name').fill('Sushi Bar');
+  await page.getByRole('button', { name: 'Add brand' }).click();
+  await expect(page.getByLabel('Brand name')).toHaveValue('');
+
+  // The administrator adds a brand manager for "Trattoria".
+  await page.getByRole('link', { name: 'Members', exact: true }).click();
+  await page.getByLabel('Email').fill(MANAGER.email);
+  await page.getByLabel('Role', { exact: true }).selectOption('manager');
+  await page.getByLabel('Scope', { exact: true }).selectOption('brand');
+  await page.getByLabel('Brand', { exact: true }).selectOption({ label: 'Trattoria' });
+  await page.getByText('New user without an account?').click();
+  await page.getByLabel('Display name').fill('Luca');
+  await page.getByLabel('Initial password').fill(MANAGER.password);
+  await page.getByRole('button', { name: 'Add member' }).click();
+  await expect(page.getByRole('row', { name: new RegExp(MANAGER.email) })).toBeVisible();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('status')).toContainText('You have been signed out');
+
+  // The brand manager signs in: the areas of the role are available (before ADM-01 they
+  // were hidden because permissions were read at organization scope only).
+  await page.getByLabel('Email').fill(MANAGER.email);
+  await page.getByLabel('Password').fill(MANAGER.password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  const navigation = page.getByRole('navigation', { name: 'Main navigation' });
+  for (const area of ['Content', 'Media', 'Members']) {
+    await expect(navigation.getByRole('link', { name: area, exact: true })).toBeVisible();
+  }
+
+  // Members lists only the roles the manager may manage: their own brand, not the owner.
+  await navigation.getByRole('link', { name: 'Members', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Members', level: 1 })).toBeVisible();
+  await expect(page.getByRole('row', { name: new RegExp(MANAGER.email) })).toBeVisible();
+  await expect(page.getByRole('row', { name: new RegExp(ADMIN.email) })).toHaveCount(0);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+
+  // The server describes access per scope, naming only the manager's own brand.
+  const access = await json<{
+    permissions: string[];
+    scopes: { scope: { level: string; brandId?: string }; permissions: string[] }[];
+  }>(await page.request.get(`/v1/organizations/${organizationId}/access`));
+  expect(access.permissions).not.toContain('content:create');
+  const brandScopes = access.scopes.filter((entry) => entry.scope.level === 'brand');
+  expect(brandScopes).toHaveLength(1);
+  expect(brandScopes[0]?.permissions).toContain('content:publish');
+
+  // Creating a page offers only the brand (and its locations), never the whole organization.
+  await navigation.getByRole('link', { name: 'Content', exact: true }).click();
+  await page.getByRole('link', { name: /Pages/ }).click();
+  const appliesTo = page.getByLabel('Applies to');
+  await expect(appliesTo.locator('option')).toHaveText(['One brand', 'One location']);
+  await appliesTo.selectOption('brand');
+  await expect(page.getByLabel('Brand', { exact: true }).locator('option')).toHaveText([
+    'Choose a brand…',
+    'Trattoria',
+  ]);
+  await page.getByLabel('Brand', { exact: true }).selectOption({ label: 'Trattoria' });
+  await page.getByLabel('Title', { exact: true }).fill('Trattoria news');
+  await page.getByLabel('Template', { exact: true }).selectOption({ label: 'Standard page' });
+  await page.getByRole('button', { name: 'Create page' }).click();
+  await expect(page.getByRole('heading', { name: 'Trattoria news' })).toBeVisible();
+
+  // The editor is editable and publishable at the brand's scope.
+  await page
+    .locator('.block-list > li[data-block-type="rich-text"]')
+    .getByLabel('Text: paragraph 1')
+    .fill('Truffle season has started.');
+  await page.getByRole('button', { name: 'Save draft' }).click();
+  await expect(page.getByText('Draft saved.')).toBeVisible();
+  await page.getByRole('button', { name: 'Publish' }).click();
+  await expect(page.getByText(/^Published\. The page is now delivered/)).toBeVisible();
+
+  expect(consoleErrors).toEqual([]);
+});
