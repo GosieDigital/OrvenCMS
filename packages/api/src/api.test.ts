@@ -23,6 +23,7 @@ import {
 } from '@orven/gastronomy';
 import { createInMemoryGastronomyRepositories } from '@orven/gastronomy/testing';
 import { createNoopLogger } from '@orven/logger';
+import { PLATFORM_PERMISSIONS, type PlatformGrantRepository } from '@orven/permissions';
 import { createApi, generateOpenApiDocument, type Problem } from './index.js';
 
 const auth = {
@@ -38,10 +39,25 @@ function setup(
     readinessCheck?: () => Promise<void>;
     mode?: 'self-hosted' | 'cloud';
     rateLimits?: { login?: { limit: number; windowMs: number } };
+    /** Token subjects holding both platform grants (ADR 0014). */
+    platformOperators?: readonly string[];
   } = {},
 ) {
   const store = createInMemoryGastronomyRepositories();
   const identity = createInMemoryIdentityStore(store);
+  const operators = new Set(options.platformOperators ?? ['alice', 'bob']);
+  // Grants for the bearer test users, resolved by token subject; everyone else
+  // (setup administrators included) goes through the in-memory grant store.
+  const platformGrants: PlatformGrantRepository = {
+    ...identity.platformGrants,
+    listForUser: async (userId) => {
+      const user = identity.state.users.get(userId);
+      if (user?.issuer === auth.issuer && operators.has(user.subject)) {
+        return [...PLATFORM_PERMISSIONS];
+      }
+      return identity.platformGrants.listForUser(userId);
+    },
+  };
   const registry = createSchemaRegistry()
     .use(coreContentModule)
     .use(gastronomyContentModule)
@@ -64,6 +80,7 @@ function setup(
     accounts: identity.accounts,
     sessions: identity.sessions,
     roleAssignments: identity.roleAssignments,
+    platformGrants,
     passwordParameters: FAST_HASH,
   });
   const app = createApi({
@@ -73,6 +90,7 @@ function setup(
     authenticator: createLocalJwtAuthenticator(auth),
     users: identity.users,
     roleAssignments: identity.roleAssignments,
+    platformGrants,
     logger: createNoopLogger(),
     previewSecret: 'preview-secret-for-tests-32-chars-long',
     publicUrl: 'http://cms.test',
@@ -231,6 +249,54 @@ describe('vertical slice over HTTP', () => {
       (await request('DELETE', `/v1/organizations/${organization.id}/dishes/${dish.id}`, 'alice'))
         .status,
     ).toBe(204);
+  });
+});
+
+describe('platform grants (ADR 0014, SEC-01)', () => {
+  it('lets only explicitly granted users create organizations', async () => {
+    const { request } = setup({ platformOperators: ['alice'] });
+    const denied = await request('POST', '/v1/organizations', 'carol', { name: 'Carol Inc' });
+    expect(denied.status).toBe(403);
+    expect(((await denied.json()) as Problem).detail).toContain('platform:create-organization');
+    expect((await request('GET', '/v1/organizations', 'carol')).status).toBe(200);
+    expect(
+      (await request('POST', '/v1/organizations', 'alice', { name: 'Alice Inc' })).status,
+    ).toBe(201);
+  });
+
+  it('never adds a non-member by email or user id without the provisioning grant', async () => {
+    const { request, identity } = setup({ platformOperators: ['alice', 'bob'] });
+    const orgA = (await (
+      await request('POST', '/v1/organizations', 'alice', { name: 'A' })
+    ).json()) as OrganizationDto;
+    await request('POST', '/v1/organizations', 'bob', { name: 'B' });
+    const bobUser = [...identity.state.users.values()].find((user) => user.subject === 'bob');
+    // alice holds the provisioning grant in this fixture; carol (no grants) is
+    // made an admin of A to show that organization roles are not enough.
+    await request('GET', '/v1/organizations', 'carol');
+    const carol = [...identity.state.users.values()].find((user) => user.subject === 'carol');
+    const added = await request('POST', `/v1/organizations/${orgA.id}/members`, 'alice', {
+      userId: carol?.id,
+      role: 'admin',
+    });
+    expect(added.status).toBe(201);
+    expect(await added.json()).not.toHaveProperty('provisioned');
+    for (const body of [
+      { userId: bobUser?.id, role: 'viewer' },
+      { email: 'bob@example.test', role: 'viewer' },
+      { userId: '0190f1c2-7a8b-7c3d-8e9f-0a1b2c3d4e5f', role: 'viewer' },
+    ]) {
+      const response = await request('POST', `/v1/organizations/${orgA.id}/members`, 'carol', body);
+      expect(response.status, JSON.stringify(body)).toBe(404);
+    }
+    // Exactly one of email / userId.
+    expect(
+      (
+        await request('POST', `/v1/organizations/${orgA.id}/members`, 'carol', {
+          role: 'viewer',
+        })
+      ).status,
+    ).toBe(400);
   });
 });
 

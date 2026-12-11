@@ -14,6 +14,7 @@ import {
   roleHasPermission,
   type AuthorizationSubject,
   type Permission,
+  type PlatformPermission,
   type Role,
   type RoleAssignment,
 } from './rbac.js';
@@ -77,8 +78,10 @@ export interface TenantContext {
   /** Permissions effective at the active scope (inherited from parent scopes). */
   readonly permissions: ReadonlySet<Permission>;
   readonly auth: AuthContext;
-  /** The authorization subject restricted to this organization. */
+  /** The authorization subject restricted to this organization (platform grants included). */
   readonly subject: AuthorizationSubject;
+  /** Explicit platform grants of the caller (never derived from organization roles). */
+  readonly platformPermissions: ReadonlySet<PlatformPermission>;
   /** True when the caller holds `permission` at `scope` (which must be in this organization). */
   can(permission: Permission, scope?: ResourceScope): boolean;
   /** Throws `ForbiddenError` unless `can(permission, scope)`; scopes of other organizations are `NotFoundError`. */
@@ -143,7 +146,12 @@ export function createTenantContext(
     throw new ForbiddenError('No access to this part of the organization');
   }
 
-  const scoped: AuthorizationSubject = { userId: subject.userId, assignments };
+  const platformPermissions = Object.freeze([...(subject.platformPermissions ?? [])]);
+  const scoped: AuthorizationSubject = {
+    userId: subject.userId,
+    assignments,
+    platformPermissions,
+  };
   const ensureInOrganization = (target: ResourceScope): void => {
     if (target.organizationId !== organizationId) {
       throw new NotFoundError('Organization', target.organizationId);
@@ -163,6 +171,7 @@ export function createTenantContext(
     permissions: new Set(permissionsAt(scoped, scope)),
     auth: Object.freeze({ ...options.auth }),
     subject: Object.freeze(scoped),
+    platformPermissions: new Set(platformPermissions),
     can(permission: Permission, target: ResourceScope = scope): boolean {
       return target.organizationId === organizationId && can(scoped, permission, target);
     },

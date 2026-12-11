@@ -44,6 +44,7 @@ function setup(
     accounts: identity.accounts,
     sessions: identity.sessions,
     roleAssignments: identity.roleAssignments,
+    platformGrants: identity.platformGrants,
     passwordParameters: FAST,
     setupToken: options.setupToken,
     ...(options.requireSetupToken !== undefined && {
@@ -51,13 +52,16 @@ function setup(
     }),
     ...(options.now && { clock: options.now }),
   });
+  const actorFor = async (userId: string) => ({
+    userId,
+    assignments: await identity.roleAssignments.listForUser(userId),
+    platformPermissions: await identity.platformGrants.listForUser(userId),
+  });
   const tenantFor = async (userId: string, organizationId: string) =>
-    gastronomy.tenancy.resolve(
-      { userId, assignments: await identity.roleAssignments.listForUser(userId) },
-      organizationId,
-      { auth: { method: 'session' } },
-    );
-  return { accounts, identity, gastronomy, tenantFor, gastronomyRepositories };
+    gastronomy.tenancy.resolve(await actorFor(userId), organizationId, {
+      auth: { method: 'session' },
+    });
+  return { accounts, identity, gastronomy, tenantFor, actorFor, gastronomyRepositories };
 }
 
 describe('setup wizard', () => {
@@ -79,7 +83,11 @@ describe('setup wizard', () => {
     const { accounts, gastronomy } = setup();
     // e.g. a Phase 1 database: organizations and users, but no installation row.
     await gastronomy.organizations.create(
-      { userId: 'legacy-owner', assignments: [] },
+      {
+        userId: 'legacy-owner',
+        assignments: [],
+        platformPermissions: ['platform:create-organization'],
+      },
       { name: 'Legacy Group' },
     );
     expect(await accounts.setup.status()).toMatchObject({ installed: true, setupAvailable: false });
@@ -330,62 +338,6 @@ describe('members and escalation guard', () => {
     );
   });
 
-  it('does not hand a local account created in another organization to a new organization', async () => {
-    const { accounts, gastronomy, owner, result, tenantFor, identity } = await installed();
-    // A viewer of the setup organization founds an organization of their own…
-    const mallory = await accounts.members.add(
-      owner,
-      { email: 'mallory@example.com', role: 'viewer', displayName: 'M', password: PASSWORD + 'm' },
-      () => Promise.resolve(),
-    );
-    const own = await gastronomy.organizations.create(
-      {
-        userId: mallory.userId,
-        assignments: await identity.roleAssignments.listForUser(mallory.userId),
-      },
-      { name: 'Mallory Ltd' },
-    );
-    const malloryOwner = await tenantFor(mallory.userId, own.id);
-    // …and pre-creates an account for someone else's address with a password they know.
-    await accounts.members.add(
-      malloryOwner,
-      { email: 'newhire@example.com', role: 'viewer', displayName: 'N', password: PASSWORD + 'n' },
-      () => Promise.resolve(),
-    );
-    // The setup organization's owner later adds that address: refused, not silently linked.
-    await expect(
-      accounts.members.add(owner, { email: 'newhire@example.com', role: 'admin' }, () =>
-        Promise.resolve(),
-      ),
-    ).rejects.toThrow(ForbiddenError);
-    // A password for an existing account is never silently ignored.
-    await expect(
-      accounts.members.add(
-        owner,
-        { email: 'newhire@example.com', role: 'admin', password: PASSWORD + 'x' },
-        () => Promise.resolve(),
-      ),
-    ).rejects.toThrow(ConflictError);
-    expect(
-      (await accounts.members.list(owner)).some((member) => member.email === 'newhire@example.com'),
-    ).toBe(false);
-
-    // Someone who manages the account's organization may add it to another one.
-    const second = await gastronomy.organizations.create(
-      {
-        userId: result.userId,
-        assignments: await identity.roleAssignments.listForUser(result.userId),
-      },
-      { name: 'Second Group' },
-    );
-    const secondOwner = await tenantFor(result.userId, second.id);
-    await expect(
-      accounts.members.add(secondOwner, { email: 'mallory@example.com', role: 'viewer' }, () =>
-        Promise.resolve(),
-      ),
-    ).resolves.toMatchObject({ role: 'viewer' });
-  });
-
   it('never removes the last owner', async () => {
     const { accounts, owner } = await installed();
     const ownerAssignment = (await accounts.members.list(owner)).find(
@@ -414,5 +366,300 @@ describe('recovery', () => {
       }),
     ).resolves.toBeDefined();
     expect((await accounts.setup.status()).setupAvailable).toBe(false);
+  });
+});
+
+/**
+ * SEC-01 (cross-tenant account takeover) regression tests at the use-case
+ * level. The HTTP, CLI and PostgreSQL paths are covered by
+ * tests/integration/src/account-takeover.test.ts.
+ */
+describe('SEC-01: membership never follows an email address', () => {
+  const noVerify = () => Promise.resolve();
+
+  async function twoOrganizations() {
+    const context = setup();
+    const { accounts, gastronomy, identity, tenantFor, actorFor } = context;
+    // Victim organization: the setup administrator (a platform operator) and an
+    // admin without any platform grant.
+    const victim = await accounts.setup.complete(setupInput);
+    const victimOwner = await tenantFor(victim.userId, victim.organization.id);
+    const boss = await accounts.members.add(
+      victimOwner,
+      { email: 'boss@victim.test', role: 'admin', displayName: 'B', password: PASSWORD + 'b' },
+      noVerify,
+    );
+    const victimAdmin = await tenantFor(boss.userId, victim.organization.id);
+    // Attacker organization: founded by another operator who may only create
+    // organizations, administered by Mallory.
+    const operator = await identity.users.upsertFromIdentity({ issuer: 'idp', subject: 'op' });
+    await accounts.recovery.grantPlatform(operator.id, 'platform:create-organization');
+    const attackerOrg = await gastronomy.organizations.create(await actorFor(operator.id), {
+      name: 'Mallory Ltd',
+    });
+    const operatorTenant = await tenantFor(operator.id, attackerOrg.id);
+    const mallory = await accounts.members.add(
+      operatorTenant,
+      { email: 'mallory@evil.test', role: 'admin', displayName: 'M', password: PASSWORD + 'm' },
+      noVerify,
+    );
+    const malloryAdmin = await tenantFor(mallory.userId, attackerOrg.id);
+    return {
+      ...context,
+      victim,
+      victimOwner,
+      victimAdmin,
+      boss,
+      attackerOrg,
+      mallory,
+      malloryAdmin,
+    };
+  }
+
+  it('an account squatting the victim’s unverified address never joins the victim organization', async () => {
+    const { accounts, victimAdmin, malloryAdmin } = await twoOrganizations();
+    // Mallory creates a local account for an address she does not own, with a password she knows.
+    const squatted = await accounts.members.add(
+      malloryAdmin,
+      { email: 'ceo@victim.test', role: 'viewer', displayName: 'CEO', password: PASSWORD + 'c' },
+      noVerify,
+    );
+    // The victim's owner adds "ceo@victim.test": no account is linked by address.
+    await expect(
+      accounts.members.add(victimAdmin, { email: 'ceo@victim.test', role: 'admin' }, noVerify),
+    ).rejects.toThrow(NotFoundError);
+    // A new local account for that address is a conflict, never a link.
+    await expect(
+      accounts.members.add(
+        victimAdmin,
+        { email: 'ceo@victim.test', role: 'admin', displayName: 'CEO', password: PASSWORD + 'v' },
+        noVerify,
+      ),
+    ).rejects.toThrow(ConflictError);
+    expect(
+      (await accounts.members.list(victimAdmin)).some((m) => m.userId === squatted.userId),
+    ).toBe(false);
+  });
+
+  it('answers the same for unknown addresses, foreign accounts and forged user ids', async () => {
+    const { accounts, victimAdmin, mallory } = await twoOrganizations();
+    const attempts = [
+      { email: 'nobody@nowhere.test', role: 'viewer' },
+      { email: 'mallory@evil.test', role: 'viewer' },
+      { userId: mallory.userId, role: 'viewer' },
+      { userId: '0190f1c2-7a8b-7c3d-8e9f-0a1b2c3d4e5f', role: 'viewer' },
+    ];
+    const messages = new Set<string>();
+    for (const attempt of attempts) {
+      const error = await accounts.members.add(victimAdmin, attempt, noVerify).then(
+        () => null,
+        (caught: unknown) => caught,
+      );
+      expect(error, JSON.stringify(attempt)).toBeInstanceOf(NotFoundError);
+      messages.add(
+        JSON.stringify([(error as NotFoundError).message, (error as NotFoundError).details]),
+      );
+    }
+    // Indistinguishable: no account-existence oracle.
+    expect(messages.size).toBe(1);
+  });
+
+  it('does not let an admin pull an existing account of another organization into theirs', async () => {
+    // The original chain: Mallory adds Bob (an owner elsewhere) without his consent.
+    const { accounts, malloryAdmin, victim, boss } = await twoOrganizations();
+    for (const email of ['maria@example.com', 'boss@victim.test']) {
+      await expect(
+        accounts.members.add(malloryAdmin, { email, role: 'viewer' }, noVerify),
+      ).rejects.toThrow(NotFoundError);
+    }
+    await expect(
+      accounts.members.add(malloryAdmin, { userId: boss.userId, role: 'viewer' }, noVerify),
+    ).rejects.toThrow(NotFoundError);
+    await expect(
+      accounts.members.add(malloryAdmin, { userId: victim.userId, role: 'viewer' }, noVerify),
+    ).rejects.toThrow(NotFoundError);
+  });
+
+  it('organization roles never imply platform provisioning or organization creation', async () => {
+    const { accounts, gastronomy, actorFor, malloryAdmin, mallory, victim } =
+      await twoOrganizations();
+    // Owner/admin of an organization, but no platform grant.
+    await expect(
+      gastronomy.organizations.create(await actorFor(mallory.userId), { name: 'Another' }),
+    ).rejects.toThrow(ForbiddenError);
+    expect(malloryAdmin.platformPermissions.size).toBe(0);
+    await expect(
+      accounts.members.add(malloryAdmin, { userId: victim.userId, role: 'viewer' }, noVerify),
+    ).rejects.toThrow(NotFoundError);
+  });
+
+  it('existing members get further roles by email or user id', async () => {
+    const { accounts, victimOwner, victim } = await twoOrganizations();
+    const luca = await accounts.members.add(
+      victimOwner,
+      { email: 'luca@example.com', role: 'viewer', displayName: 'Luca', password: PASSWORD + 'l' },
+      noVerify,
+    );
+    await expect(
+      accounts.members.add(victimOwner, { email: 'LUCA@example.com', role: 'editor' }, noVerify),
+    ).resolves.toMatchObject({ userId: luca.userId, role: 'editor', provisioned: false });
+    await expect(
+      accounts.members.add(
+        victimOwner,
+        { userId: luca.userId, role: 'viewer', brandId: victim.brand?.id },
+        noVerify,
+      ),
+    ).resolves.toMatchObject({ userId: luca.userId, provisioned: false });
+  });
+
+  it('provisions an existing account by user id only with the explicit platform grant', async () => {
+    const { accounts, victimOwner, victim, mallory, malloryAdmin, tenantFor } =
+      await twoOrganizations();
+    // The setup administrator holds platform:provision-membership.
+    expect(victimOwner.platformPermissions.has('platform:provision-membership')).toBe(true);
+    await expect(
+      accounts.members.add(victimOwner, { userId: mallory.userId, role: 'viewer' }, noVerify),
+    ).resolves.toMatchObject({ userId: mallory.userId, provisioned: true });
+    // Still never by address, even for a provisioner.
+    await expect(
+      accounts.members.add(victimOwner, { email: 'nobody@nowhere.test', role: 'viewer' }, noVerify),
+    ).rejects.toThrow(NotFoundError);
+    // The escalation guard still applies to provisioners: an admin who holds
+    // the platform grant cannot hand out the owner role.
+    await accounts.recovery.grantPlatform(mallory.userId, 'platform:provision-membership');
+    const provisioningAdmin = await tenantFor(mallory.userId, malloryAdmin.organizationId);
+    expect(provisioningAdmin.platformPermissions.has('platform:provision-membership')).toBe(true);
+    await expect(
+      accounts.members.add(provisioningAdmin, { userId: victim.userId, role: 'owner' }, noVerify),
+    ).rejects.toThrow(ForbiddenError);
+    await expect(
+      accounts.members.add(provisioningAdmin, { userId: victim.userId, role: 'viewer' }, noVerify),
+    ).resolves.toMatchObject({ provisioned: true });
+  });
+
+  it('creates a local account and its first role atomically', async () => {
+    const { accounts, victimOwner, identity } = await twoOrganizations();
+    const before = identity.state.users.size;
+    // Weak password: nothing is created at all.
+    await expect(
+      accounts.members.add(
+        victimOwner,
+        { email: 'weak@example.com', role: 'viewer', displayName: 'W', password: 'short' },
+        noVerify,
+      ),
+    ).rejects.toThrow(ValidationError);
+    expect(identity.state.users.size).toBe(before);
+    // Concurrent creation of the same address: exactly one account, one membership.
+    const results = await Promise.allSettled(
+      [1, 2].map((n) =>
+        accounts.members.add(
+          victimOwner,
+          {
+            email: 'race@example.com',
+            role: 'viewer',
+            displayName: 'R',
+            password: `${PASSWORD}${String(n)}`,
+          },
+          noVerify,
+        ),
+      ),
+    );
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    const raced = [...identity.state.users.values()].filter((u) => u.email === 'race@example.com');
+    expect(raced).toHaveLength(1);
+    expect(identity.state.assignments.filter((a) => a.userId === raced[0]?.id)).toHaveLength(1);
+  });
+
+  it('cloud mode never creates local accounts through members', async () => {
+    const { accounts, gastronomy, tenantFor, identity } = setup({ mode: 'cloud' });
+    const user = await identity.users.upsertFromIdentity({ issuer: 'idp', subject: 's1' });
+    await identity.platformGrants.grant({
+      userId: user.id,
+      permission: 'platform:create-organization',
+      grantedBy: null,
+      source: 'test',
+    });
+    const organization = await gastronomy.organizations.create(
+      { userId: user.id, assignments: [], platformPermissions: ['platform:create-organization'] },
+      { name: 'Cloud Org' },
+    );
+    const tenant = await tenantFor(user.id, organization.id);
+    await expect(
+      accounts.members.add(
+        tenant,
+        { email: 'new@example.com', role: 'viewer', displayName: 'N', password: PASSWORD },
+        noVerify,
+      ),
+    ).rejects.toThrow(InvalidStateError);
+  });
+});
+
+describe('recovery: grant-owner never resolves an email to an existing account', () => {
+  it('names existing accounts by user id and creates new ones only for unused addresses', async () => {
+    const { accounts, gastronomy, actorFor, identity } = setup();
+    const victim = await accounts.setup.complete(setupInput);
+    const second = await gastronomy.organizations.create(await actorFor(victim.userId), {
+      name: 'Second',
+    });
+    // An address already in use is never resolved to that account.
+    await expect(
+      accounts.recovery.grantOwner({
+        organizationId: second.id,
+        email: 'maria@example.com',
+        displayName: 'Maria',
+        password: PASSWORD + '2',
+      }),
+    ).rejects.toThrow(ConflictError);
+    // Explicit user id: idempotent owner grant.
+    await accounts.recovery.grantOwner({ organizationId: second.id, userId: victim.userId });
+    await accounts.recovery.grantOwner({ organizationId: second.id, userId: victim.userId });
+    expect(
+      (await identity.roleAssignments.listForUser(victim.userId)).filter(
+        (a) => a.scope.organizationId === second.id && a.role === 'owner',
+      ),
+    ).toHaveLength(1);
+    await expect(
+      accounts.recovery.grantOwner({
+        organizationId: second.id,
+        userId: '0190f1c2-7a8b-7c3d-8e9f-0a1b2c3d4e5f',
+      }),
+    ).rejects.toThrow(NotFoundError);
+    // New address: account and owner role together.
+    const created = await accounts.recovery.grantOwner({
+      organizationId: second.id,
+      email: 'new-owner@example.com',
+      displayName: 'New',
+      password: PASSWORD + '3',
+    });
+    expect(await identity.roleAssignments.listForUser(created.id)).toEqual([
+      expect.objectContaining({ role: 'owner' }),
+    ]);
+  });
+
+  it('manages explicit platform grants', async () => {
+    const { accounts, identity } = setup();
+    const victim = await accounts.setup.complete(setupInput);
+    const other = await identity.users.upsertFromIdentity({ issuer: 'idp', subject: 'x' });
+    await accounts.recovery.grantPlatform(other.id, 'platform:create-organization');
+    expect(await identity.platformGrants.listForUser(other.id)).toEqual([
+      'platform:create-organization',
+    ]);
+    expect(await accounts.recovery.revokePlatform(other.id, 'platform:create-organization')).toBe(
+      true,
+    );
+    expect(await accounts.recovery.revokePlatform(other.id, 'platform:create-organization')).toBe(
+      false,
+    );
+    expect((await accounts.recovery.listPlatformGrants()).map((g) => g.source)).toEqual([
+      'setup',
+      'setup',
+    ]);
+    expect((await accounts.recovery.listPlatformGrants())[0]?.userId).toBe(victim.userId);
+    await expect(
+      accounts.recovery.grantPlatform(
+        '0190f1c2-7a8b-7c3d-8e9f-0a1b2c3d4e5f',
+        'platform:create-organization',
+      ),
+    ).rejects.toThrow(NotFoundError);
   });
 });

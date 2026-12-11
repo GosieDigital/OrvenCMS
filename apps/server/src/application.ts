@@ -169,6 +169,7 @@ export function createOrvenApplication(
     accounts: repositories.accounts,
     sessions: repositories.sessions,
     roleAssignments: repositories.roleAssignments,
+    platformGrants: repositories.platformGrants,
     setupToken: config.setupToken,
     requireSetupToken: config.environment === 'production',
     sessionPolicy: {
@@ -198,6 +199,7 @@ export function createOrvenApplication(
     authenticator: createAuthenticator(config.auth),
     users: repositories.users,
     roleAssignments: repositories.roleAssignments,
+    platformGrants: repositories.platformGrants,
     logger: logger.child({ component: 'http' }),
     previewSecret: config.preview.secret,
     previewTtlSeconds: config.preview.ttlSeconds,

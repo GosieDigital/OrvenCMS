@@ -257,3 +257,90 @@ describe('role assignments', () => {
     expect(owners).toHaveLength(1);
   });
 });
+
+describe('SEC-01: platform grants and atomic local members', () => {
+  it('stores explicit platform grants idempotently and revokes them', async () => {
+    const user = await createUser('operator');
+    expect(await repos.platformGrants.listForUser(user.id)).toEqual([]);
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await repos.platformGrants.grant({
+        userId: user.id,
+        permission: 'platform:create-organization',
+        grantedBy: null,
+        source: 'test',
+      });
+    }
+    expect(await repos.platformGrants.listForUser(user.id)).toEqual([
+      'platform:create-organization',
+    ]);
+    expect(await repos.platformGrants.list()).toEqual([
+      expect.objectContaining({ userId: user.id, source: 'test', grantedBy: null }),
+    ]);
+    expect(await repos.platformGrants.revoke(user.id, 'platform:create-organization')).toBe(true);
+    expect(await repos.platformGrants.revoke(user.id, 'platform:create-organization')).toBe(false);
+    expect(await repos.platformGrants.listForUser('not-a-uuid')).toEqual([]);
+    await expect(
+      repos.platformGrants.grant({
+        userId: generateId(),
+        permission: 'platform:create-organization',
+        grantedBy: null,
+        source: 'test',
+      }),
+    ).rejects.toThrow();
+  });
+
+  it('creates a local account and its first role in one transaction', async () => {
+    const { organization } = await createOrganization('atomic');
+    const scope = { level: 'organization' as const, organizationId: organization.id };
+    const user = await repos.accounts.createLocalUser(
+      { id: generateId(), email: 'new@example.com', displayName: 'New' },
+      'hash',
+      { role: 'viewer', scope },
+    );
+    expect(await repos.roleAssignments.listForUser(user.id)).toEqual([
+      expect.objectContaining({ role: 'viewer', scope }),
+    ]);
+    // A failing role insert (unknown organization) leaves no account behind.
+    await expect(
+      repos.accounts.createLocalUser(
+        { id: generateId(), email: 'orphan@example.com', displayName: 'Orphan' },
+        'hash',
+        { role: 'viewer', scope: { level: 'organization', organizationId: generateId() } },
+      ),
+    ).rejects.toThrow();
+    expect(await repos.accounts.findUsersByEmail('orphan@example.com')).toEqual([]);
+    expect(await repos.accounts.findLocalAccountByEmail('orphan@example.com')).toBeNull();
+  });
+
+  it('settles concurrent creation of one address in two organizations', async () => {
+    const first = await createOrganization('race-a');
+    const second = await createOrganization('race-b');
+    const results = await Promise.allSettled(
+      [first.organization.id, second.organization.id].map((organizationId) =>
+        repos.accounts.createLocalUser(
+          { id: generateId(), email: 'contested@example.com', displayName: 'C' },
+          'hash',
+          { role: 'admin', scope: { level: 'organization', organizationId } },
+        ),
+      ),
+    );
+    expect(results.map((result) => result.status).sort()).toEqual(['fulfilled', 'rejected']);
+    const [user, ...others] = await repos.accounts.findUsersByEmail('contested@example.com');
+    expect(others).toEqual([]);
+    expect(await repos.roleAssignments.listForUser(user?.id ?? '')).toHaveLength(1);
+  });
+
+  it('lists every identity sharing an address without preferring local accounts', async () => {
+    const local = await repos.accounts.createLocalUser(
+      { id: generateId(), email: 'shared@example.com', displayName: 'Local' },
+      'hash',
+    );
+    const external = await repos.users.upsertFromIdentity({
+      issuer: 'https://idp.example',
+      subject: 'shared',
+      email: 'Shared@Example.com',
+    });
+    const found = await repos.accounts.findUsersByEmail('SHARED@example.com');
+    expect(found.map((user) => user.id).sort()).toEqual([local.id, external.id].sort());
+  });
+});

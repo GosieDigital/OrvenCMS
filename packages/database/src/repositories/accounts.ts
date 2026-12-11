@@ -127,6 +127,21 @@ export function createAccountRepository(db: OrvenKysely): AccountRepository {
           if (location !== null) {
             await trx.insertInto('locations').values(locationColumns(location)).execute();
           }
+          // ADR 0014: the setup administrator is the installation's platform
+          // operator; organization roles never imply these grants.
+          await trx
+            .insertInto('platformGrants')
+            .values(
+              (['platform:create-organization', 'platform:provision-membership'] as const).map(
+                (permission) => ({
+                  userId: user.id,
+                  permission,
+                  grantedBy: null,
+                  source: 'setup',
+                }),
+              ),
+            )
+            .execute();
           await trx
             .insertInto('installation')
             .values({
@@ -195,7 +210,7 @@ export function createAccountRepository(db: OrvenKysely): AccountRepository {
         .execute();
     },
 
-    createLocalUser: (user, passwordHash): Promise<OrvenUser> =>
+    createLocalUser: (user, passwordHash, membership): Promise<OrvenUser> =>
       withAccountErrors(() =>
         db.transaction().execute(async (trx) => {
           const email = normalizeEmail(user.email);
@@ -225,6 +240,20 @@ export function createAccountRepository(db: OrvenKysely): AccountRepository {
             .insertInto('localAccounts')
             .values({ userId: user.id, email, passwordHash })
             .execute();
+          if (membership !== undefined) {
+            const { scope } = membership;
+            await trx
+              .insertInto('roleAssignments')
+              .values({
+                id: generateId(),
+                userId: user.id,
+                role: membership.role,
+                organizationId: scope.organizationId,
+                brandId: scope.level === 'organization' ? null : scope.brandId,
+                locationId: scope.level === 'location' ? scope.locationId : null,
+              })
+              .execute();
+          }
           return created;
         }),
       ),
@@ -240,15 +269,13 @@ export function createAccountRepository(db: OrvenKysely): AccountRepository {
       );
     },
 
-    findUserByEmail: async (email) =>
-      (await db
+    findUsersByEmail: (email) =>
+      db
         .selectFrom('users')
         .select(USER_COLUMNS)
         .where((eb) => eb(eb.fn('lower', ['email']), '=', normalizeEmail(email)))
-        // Several identities may share an address (e.g. OIDC); prefer the local user.
-        .orderBy(sql`${sql.ref('issuer')} = ${LOCAL_ISSUER}`, 'desc')
         .orderBy('id')
-        .executeTakeFirst()) ?? null,
+        .execute(),
 
     findUsersByIds: async (ids) => {
       const validIds = uuidsOnly(ids);

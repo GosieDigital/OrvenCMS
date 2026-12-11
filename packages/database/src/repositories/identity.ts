@@ -1,6 +1,11 @@
 import type { AuthenticatedIdentity, OrvenUser, UserRepository } from '@orven/auth';
 import { ConflictError, NotFoundError, generateId, type ResourceScope } from '@orven/core';
-import type { RoleAssignment, RoleAssignmentRepository } from '@orven/permissions';
+import {
+  PLATFORM_PERMISSIONS,
+  type PlatformGrantRepository,
+  type RoleAssignment,
+  type RoleAssignmentRepository,
+} from '@orven/permissions';
 import type { Selectable } from 'kysely';
 import type { OrvenKysely } from '../connection.js';
 import { withErrorTranslation } from '../errors.js';
@@ -154,5 +159,50 @@ export function createRoleAssignmentRepository(db: OrvenKysely): RoleAssignmentR
           }
         });
       }),
+  };
+}
+
+/** Explicit platform-level grants (ADR 0014). */
+export function createPlatformGrantRepository(db: OrvenKysely): PlatformGrantRepository {
+  return {
+    listForUser: async (userId) => {
+      if (!isUuid(userId)) return [];
+      const rows = await db
+        .selectFrom('platformGrants')
+        .select('permission')
+        .where('userId', '=', userId)
+        .orderBy('permission')
+        .execute();
+      // The CHECK constraint already limits the values; filter defensively.
+      return rows
+        .map((row) => row.permission)
+        .filter((permission) => PLATFORM_PERMISSIONS.includes(permission));
+    },
+    list: () =>
+      db
+        .selectFrom('platformGrants')
+        .select(['userId', 'permission', 'grantedBy', 'source', 'grantedAt'])
+        .orderBy('grantedAt')
+        .orderBy('userId')
+        .orderBy('permission')
+        .execute(),
+    grant: ({ userId, permission, grantedBy, source }) =>
+      withErrorTranslation(async () => {
+        if (!isUuid(userId)) throw new NotFoundError('User', userId);
+        await db
+          .insertInto('platformGrants')
+          .values({ userId, permission, grantedBy, source })
+          .onConflict((conflict) => conflict.columns(['userId', 'permission']).doNothing())
+          .execute();
+      }),
+    revoke: async (userId, permission) => {
+      if (!isUuid(userId)) return false;
+      const result = await db
+        .deleteFrom('platformGrants')
+        .where('userId', '=', userId)
+        .where('permission', '=', permission)
+        .executeTakeFirst();
+      return result.numDeletedRows > 0n;
+    },
   };
 }

@@ -42,6 +42,8 @@ function setup() {
   /** Builds an actor whose assignments mirror what the database would return. */
   const actor = (userId: string, grants: [Role, RoleAssignment['scope']][] = []): Actor => ({
     userId,
+    // Test actors may create organizations (ADR 0014); see the dedicated test below.
+    platformPermissions: ['platform:create-organization'],
     assignments: [
       ...repositories.ownerGrants
         .filter((grant) => grant.userId === userId)
@@ -116,6 +118,26 @@ describe('gastronomy service – vertical slice', () => {
     await expect(service.dishes.get(alice, dish.id)).resolves.toEqual(dish);
     const list = await service.dishes.list(alice);
     expect(list.items.map((item) => item.id)).toEqual([dish.id]);
+  });
+
+  it('creates organizations only with the explicit platform grant (ADR 0014)', async () => {
+    const { service, repositories } = ctx;
+    const owner = { userId: 'eve', assignments: [] };
+    await expect(service.organizations.create(owner, { name: 'Nope' })).rejects.toThrow(
+      ForbiddenError,
+    );
+    // Holding the owner role somewhere is not a platform grant.
+    const ownerElsewhere = {
+      userId: 'eve',
+      assignments: [
+        { id: 'x', userId: 'eve', role: 'owner' as const, scope: organizationScope('o-1') },
+      ],
+      platformPermissions: ['platform:provision-membership' as const],
+    };
+    await expect(service.organizations.create(ownerElsewhere, { name: 'Nope' })).rejects.toThrow(
+      ForbiddenError,
+    );
+    expect(repositories.ownerGrants).toHaveLength(0);
   });
 
   it('validates input at the service boundary', async () => {

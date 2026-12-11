@@ -99,6 +99,14 @@ export interface RoleAssignmentsTable {
   createdAt: ColumnType<Date, Date | undefined, never>;
 }
 
+export interface PlatformGrantsTable {
+  userId: string;
+  permission: 'platform:create-organization' | 'platform:provision-membership';
+  grantedBy: string | null;
+  source: string;
+  grantedAt: ColumnType<Date, Date | undefined, never>;
+}
+
 export interface InstallationTable {
   /** Singleton key; always true. */
   id: ColumnType<boolean, boolean | undefined, never>;
@@ -196,6 +204,7 @@ export interface OrvenDatabase {
   locations: LocationsTable;
   dishes: DishesTable;
   roleAssignments: RoleAssignmentsTable;
+  platformGrants: PlatformGrantsTable;
   installation: InstallationTable;
   localAccounts: LocalAccountsTable;
   sessions: SessionsTable;

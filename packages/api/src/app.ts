@@ -17,7 +17,11 @@ import {
 } from '@orven/core';
 import type { GastronomyService } from '@orven/gastronomy';
 import type { Logger } from '@orven/logger';
-import type { AuthContext, RoleAssignmentRepository } from '@orven/permissions';
+import type {
+  AuthContext,
+  PlatformGrantRepository,
+  RoleAssignmentRepository,
+} from '@orven/permissions';
 import type { Context, MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { getCookie } from 'hono/cookie';
@@ -55,6 +59,8 @@ export interface ApiDependencies {
   authenticator?: Authenticator | undefined;
   users: UserRepository;
   roleAssignments: RoleAssignmentRepository;
+  /** Explicit platform grants (ADR 0014), loaded into every authenticated actor. */
+  platformGrants: PlatformGrantRepository;
   logger: Logger;
   /** Secret (>= 32 chars) for preview tokens. */
   previewSecret: string;
@@ -259,6 +265,7 @@ export function createApi(deps: ApiDependencies): OpenAPIHono<ApiEnv> {
       c.set('actor', {
         userId: user.id,
         assignments: await deps.roleAssignments.listForUser(user.id),
+        platformPermissions: await deps.platformGrants.listForUser(user.id),
       });
       c.set('logger', c.get('logger').child({ userId: user.id }));
       return next();
@@ -277,6 +284,7 @@ export function createApi(deps: ApiDependencies): OpenAPIHono<ApiEnv> {
     c.set('actor', {
       userId: session.user.id,
       assignments: await deps.roleAssignments.listForUser(session.user.id),
+      platformPermissions: await deps.platformGrants.listForUser(session.user.id),
     });
     c.set('logger', c.get('logger').child({ userId: session.user.id }));
     return next();
