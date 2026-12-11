@@ -15,6 +15,7 @@ Status labels used throughout the project:
 | --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | Monorepo, tooling, CI, package boundaries                                                           | Fully implemented                                                                                   |
 | Organizations, brands, locations, dishes (REST + DB + RBAC)                                         | Fully implemented                                                                                   |
+| Dish publication: working copy, published snapshots, `dish:publish`, revisions (ADR 0015)           | Fully implemented                                                                                   |
 | Tenant isolation: `TenantContext`, brand/location scope, composite FKs, no RLS (ADR 0009)           | Fully implemented                                                                                   |
 | Roles owner/admin/manager/editor/viewer at org/brand/location scope, members API, escalation guard  | Fully implemented                                                                                   |
 | Self-hosted setup wizard, sessions, CSRF, rate limits, lockout, recovery CLI (ADR 0010)             | Fully implemented                                                                                   |

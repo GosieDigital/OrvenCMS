@@ -1,8 +1,7 @@
-import type { PublicationStatus } from '@orven/content';
 import type { AccessFilter } from '@orven/permissions';
 import type { Page } from './common.js';
 import type { Brand } from './brand.js';
-import type { Dish } from './dish.js';
+import type { Dish, DishStatus, DishVersion, PublishedDish } from './dish.js';
 import type { Location } from './location.js';
 import type { Organization } from './organization.js';
 
@@ -46,18 +45,32 @@ export interface LocationRepository {
   findByIds(organizationId: string, ids: readonly string[]): Promise<Location[]>;
 }
 
+/**
+ * Dish working copies and their published snapshots (ADR 0015). Writes are
+ * compare-and-set on `revision`: `update`, `publish` and `delete` throw a
+ * `ConflictError` when the stored revision is not `expectedRevision` (or the
+ * row is gone).
+ */
 export interface DishRepository {
-  create(dish: Dish): Promise<Dish>;
+  /** Inserts a dish; with `version`, its first snapshot in the same transaction. */
+  create(dish: Dish, version?: DishVersion): Promise<Dish>;
   findById(organizationId: string, dishId: string): Promise<Dish | null>;
   list(
     organizationId: string,
-    filter: { brandId?: string | undefined; status?: PublicationStatus | undefined },
+    filter: { brandId?: string | undefined; status?: DishStatus | undefined },
     access: AccessFilter,
     page: PageRequest,
   ): Promise<Page<Dish>>;
   findByIds(organizationId: string, ids: readonly string[]): Promise<Dish[]>;
-  update(dish: Dish): Promise<Dish>;
-  delete(organizationId: string, dishId: string): Promise<void>;
+  update(dish: Dish, expectedRevision: number): Promise<Dish>;
+  /** Saves the working copy and inserts its snapshot atomically. */
+  publish(dish: Dish, version: DishVersion, expectedRevision: number): Promise<Dish>;
+  delete(organizationId: string, dishId: string, expectedRevision: number): Promise<void>;
+  /** Snapshots of a dish, newest first. */
+  listVersions(organizationId: string, dishId: string): Promise<DishVersion[]>;
+  findVersion(organizationId: string, dishId: string, version: number): Promise<DishVersion | null>;
+  /** The delivered snapshots of the given dishes: only dishes with status `published`. */
+  findPublishedByIds(organizationId: string, ids: readonly string[]): Promise<PublishedDish[]>;
 }
 
 export interface GastronomyRepositories {

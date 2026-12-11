@@ -12,6 +12,8 @@ import {
   createLocationInputSchema,
   createOrganizationInputSchema,
   dishDtoSchema,
+  dishStatusSchema,
+  dishVersionDtoSchema,
   idSchema,
   locationDtoSchema,
   organizationDtoSchema,
@@ -19,12 +21,12 @@ import {
   pageSchema,
   updateDishInputSchema,
 } from '@orven/gastronomy';
-import { publicationStatusSchema } from '@orven/content';
 
 export const Organization = organizationDtoSchema.meta({ id: 'Organization' });
 export const Brand = brandDtoSchema.meta({ id: 'Brand' });
 export const Location = locationDtoSchema.meta({ id: 'Location' });
 export const Dish = dishDtoSchema.meta({ id: 'Dish' });
+export const DishVersion = dishVersionDtoSchema.meta({ id: 'DishVersion' });
 
 export const CreateOrganization = createOrganizationInputSchema.meta({ id: 'CreateOrganization' });
 export const CreateBrand = createBrandInputSchema.meta({ id: 'CreateBrand' });
@@ -44,10 +46,25 @@ export const OrganizationParams = z.object({ organizationId: uuidParam('Organiza
 export const BrandParams = OrganizationParams.extend({ brandId: uuidParam('Brand id') });
 export const LocationParams = OrganizationParams.extend({ locationId: uuidParam('Location id') });
 export const DishParams = OrganizationParams.extend({ dishId: uuidParam('Dish id') });
+export const DishVersionParams = DishParams.extend({
+  version: z.coerce.number().int().min(1).meta({ description: 'Snapshot version', example: 1 }),
+});
+
+/**
+ * Optimistic concurrency for dish writes (ADR 0015, DB-03): send the dish's
+ * `revision` (also returned as the `ETag`) in `If-Match`; a stale value is 409.
+ */
+export const DishWriteHeaders = z.object({
+  'if-match': z
+    .string()
+    .regex(/^(W\/)?"?[1-9]\d{0,9}"?$/, 'Expected the dish revision, e.g. "3"')
+    .optional()
+    .meta({ description: 'The dish revision the change is based on (ETag)', example: '"3"' }),
+});
 
 export const PageQuery = pageQuerySchema;
 export const LocationListQuery = pageQuerySchema.extend({ brandId: idSchema.optional() });
 export const DishListQuery = pageQuerySchema.extend({
   brandId: idSchema.optional(),
-  status: publicationStatusSchema.optional(),
+  status: dishStatusSchema.optional(),
 });

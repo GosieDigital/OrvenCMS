@@ -2,7 +2,7 @@ import type { ContentModule, JsonObject, ReferenceResolver, ScopeResolver } from
 import { NotFoundError, brandScope, locationScope, organizationScope } from '@orven/core';
 import type { Brand } from './brand.js';
 import { idSchema } from './common.js';
-import type { Dish } from './dish.js';
+import type { Dish, PublishedDish } from './dish.js';
 import type { Location } from './location.js';
 import type { GastronomyRepositories } from './ports.js';
 
@@ -306,6 +306,22 @@ function toDeliveredDish(dish: Dish): JsonObject {
   };
 }
 
+/** Delivery reads the immutable published snapshot, never the working copy (ADR 0015). */
+function toDeliveredSnapshot(dish: PublishedDish): JsonObject {
+  const { snapshot } = dish;
+  return {
+    id: dish.id,
+    brandId: snapshot.brandId,
+    name: snapshot.name,
+    slug: snapshot.slug,
+    description: snapshot.description,
+    allergens: snapshot.allergens,
+    dietaryTags: snapshot.dietaryTags,
+    basePrice: snapshot.basePrice,
+    status: 'published',
+  };
+}
+
 function toDeliveredLocation(location: Location): JsonObject {
   return {
     id: location.id,
@@ -326,8 +342,9 @@ const validIds = (ids: readonly string[]) => ids.filter((id) => idSchema.safePar
 
 /**
  * Resolvers for gastronomy references. In draft mode the editor's access is
- * applied (a brand editor cannot reference another brand's dishes); in
- * published mode only published dishes are returned. Brands and locations are
+ * applied (a brand editor cannot reference another brand's dishes) and the
+ * working copy is shown; in published mode only the latest published snapshot
+ * of published dishes is returned (ADR 0015). Brands and locations are
  * public business information and have no draft state.
  */
 export function createGastronomyReferenceResolvers(
@@ -337,9 +354,16 @@ export function createGastronomyReferenceResolvers(
     {
       target: 'dish',
       async resolve({ organizationId, ids, mode, tenant }) {
+        if (mode === 'published') {
+          const published = await repositories.dishes.findPublishedByIds(
+            organizationId,
+            validIds(ids),
+          );
+          return new Map(published.map((dish) => [dish.id, toDeliveredSnapshot(dish)]));
+        }
+        // Draft mode (editor preview): the working copy, within the editor's access.
         const dishes = await repositories.dishes.findByIds(organizationId, validIds(ids));
         const visible = dishes.filter((dish) => {
-          if (mode === 'published') return dish.status === 'published';
           const scope =
             dish.brandId === null
               ? organizationScope(organizationId)
