@@ -126,7 +126,7 @@ Prior ID.
 - **Blocker**: Yes (cond.: self-hosted with bearer/OIDC enabled). · **Prior**: extends R1/H1. The
   round-2 PR review (APPROVE of `bdd93f9`) did not catch this path; the reviewer has acknowledged
   that its H1 verdict was wrong on this point.
-- **Status (2026-12-11)**: **Fixed** in commit `4559c34` (branch `claude/production-hardening-phase1-1797002952`, PR #PRNUM).
+- **Status (2026-12-11)**: **Fixed** in commit `4559c34` (branch `claude/production-hardening-phase1-1797002952`, PR #2).
   - _Fix_: email equality never links a non-member; `assertMayLink` vouching removed;
     `findUserByEmail` (local-first) replaced by `findUsersByEmail` (all matches, operator use only);
     `members.add` matches only existing members by email, provisions non-members only by `userId`
@@ -376,7 +376,7 @@ organizations (bearer and session)`, gastronomy service test). Provisioning, quo
   failover.
 - **Remediation**: `pool.on('error', …)` that logs; together with OPS-04 timeouts.
 - **Blocker**: Yes. · **Prior**: —.
-- **Status (2026-12-11)**: **Fixed** in commit `fef4119` (branch `claude/production-hardening-phase1-1797002952`, PR #PRNUM).
+- **Status (2026-12-11)**: **Fixed** in commit `fef4119` (branch `claude/production-hardening-phase1-1797002952`, PR #2).
   - _Fix_: `pool.on('error')` plus a permanent per-client `'error'` listener (pg-pool removes its
     own while a client is checked out); errors are logged and counted, never rethrown; outage
     errors (connection refused/reset, `57P01`–`57P03`, `53300`, class `08`) become
@@ -968,7 +968,7 @@ WHERE status = 'published'`; FK-side indexes; session expiry index. Measure with
   defensively.
 - **Blocker**: Yes. · **Prior**: M11 (severity raised).
 - **Status (2026-12-11)**: **Fixed in templates, Dockerfile, CI and docs** in commit `d3bcf45`
-  (branch `claude/production-hardening-phase1-1797002952`, PR #PRNUM); one stale reference remains (below).
+  (branch `claude/production-hardening-phase1-1797002952`, PR #2); one stale reference remains (below).
   - _Fix_: the template builds the image from the checkout (`image: ${ORVEN_IMAGE:-orven-server:local}`,
     `build:`, `pull_policy: build`), so nothing is pulled for the server; docs describe build,
     upgrade (`git pull` + `docker compose build`) and rollback without a registry; node and postgres

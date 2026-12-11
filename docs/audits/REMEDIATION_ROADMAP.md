@@ -7,7 +7,7 @@ approves this roadmap. Finding details are in `FINDINGS_REGISTER.md`.
 ## Progress (2026-12-11)
 
 Production hardening Phase 0 and Phase 1, branch `claude/production-hardening-phase1-1797002952`,
-PR #PRNUM. Details and regression tests per finding are in `FINDINGS_REGISTER.md`.
+PR #2. Details and regression tests per finding are in `FINDINGS_REGISTER.md`.
 
 | WP     | Status                                                                                                                                                                                                                |
 | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
