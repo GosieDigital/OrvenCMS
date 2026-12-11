@@ -495,8 +495,8 @@ controlled scope headers never widen a scoped role`, plus the existing forged-he
 #### DB-06 · Medium · database
 
 - **Location**: `0001_initial.ts:85-86` (dishes → brand RESTRICT). CASCADE from brand/location:
-  content entries and role assignments (`0002:98-101`), media assets (`0004:16-19`; line reference
-  corrected in Phase 3, the original `0004:227-230` was wrong). Also cascading: locations → brands
+  content entries (`0002:98-101`), role assignments (`0001:104-107`), media assets (`0004:16-19`;
+  line reference corrected in Phase 3, the original `0004:227-230` was wrong). Also cascading: locations → brands
   (`0001:61-62`), `content_entry_versions` (`0002:133-134`), `dish_versions` (`0006:44-45`).
 - **Finding**: inconsistent `ON DELETE` behaviour. A brand with dishes cannot be deleted; a brand
   without dishes silently loses all content, history and media rows. No code deletes storage blobs
