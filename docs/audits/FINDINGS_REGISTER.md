@@ -238,7 +238,8 @@ organizations (bearer and session)`, gastronomy service test). Provisioning, quo
   - _Fix_: `createAuthorizationSubject` (`@orven/permissions`) builds a deep, frozen copy of a
     subject: the assignment list, every assignment and scope, and the platform permissions. Unknown
     roles, unknown platform permissions and malformed scopes are rejected (`TypeError`). The API
-    creates every request actor with it; `createTenantContext` makes its own copy of the subject
+    creates every request actor with it (bearer, session and the preview route), `tenancy.resolve`
+    takes one snapshot for the whole resolution, and `createTenantContext` makes its own copy of the subject
     and of the active scope and freezes its grants, so neither the caller's objects nor the
     context's can change a decision after verification. `permissions` and `platformPermissions`
     are read-only views (PR #2).
