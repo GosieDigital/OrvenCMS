@@ -1,0 +1,33 @@
+# Dependency update proposals (OPS-03). Dependabot opens pull requests only;
+# every update goes through the normal review and CI process. Security alerts
+# and security updates are repository settings (owner decision D2), not part
+# of this file.
+version: 2
+updates:
+  # GitHub Actions are pinned to commit SHAs with a version comment
+  # (scripts/check-actions-pinned.mjs); Dependabot updates both.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      github-actions:
+        patterns: ['*']
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+    versioning-strategy: increase-if-necessary
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+
+  # Base images are pinned by version and digest (scripts/check-image-references.mjs).
+  - package-ecosystem: docker
+    directory: /infrastructure/docker
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
