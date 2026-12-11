@@ -22,6 +22,7 @@ import { describeError, problemIssues, useApi } from '../lib/api';
 import { templatesFor } from '../lib/content';
 import { useContentSchema } from '../lib/content-data';
 import { formatDateTime, slugify } from '../lib/format';
+import { levelsWith } from '../lib/access';
 import { useOrganizations } from '../lib/organization';
 import { navigate } from '../lib/router';
 import { useAsync } from '../lib/use-async';
@@ -57,8 +58,11 @@ function CreateEntryForm(props: {
   const [slug, setSlug] = useState<string | null>(null);
   const [locale, setLocale] = useState(organization.defaultLocale);
   const [template, setTemplate] = useState(templates[0]?.name ?? '');
+  const { access, canAt } = useOrganizations();
+  // Only offer targets where the server reports `content:create` (ADM-01).
+  const levels = levelsWith(access, 'content:create', contentType.scopes);
   const [level, setLevel] = useState<'organization' | 'brand' | 'location'>(
-    contentType.scopes[0] ?? 'organization',
+    levels[0] ?? contentType.scopes[0] ?? 'organization',
   );
   const [brandId, setBrandId] = useState('');
   const [locationId, setLocationId] = useState('');
@@ -75,8 +79,19 @@ function CreateEntryForm(props: {
   const scopes = useAsync(contentType.scopes.length > 1 ? loadScopes : null);
   const isCollection = contentType.kind === 'collection';
   const effectiveSlug = slug ?? slugify(title);
+  const brands = (scopes.data?.brands ?? []).filter((brand) =>
+    level === 'brand'
+      ? canAt('content:create', { brandId: brand.id })
+      : (scopes.data?.locations ?? []).some(
+          (location) =>
+            location.brandId === brand.id &&
+            canAt('content:create', { brandId: brand.id, locationId: location.id }),
+        ),
+  );
   const locations = (scopes.data?.locations ?? []).filter(
-    (location) => brandId === '' || location.brandId === brandId,
+    (location) =>
+      (brandId === '' || location.brandId === brandId) &&
+      canAt('content:create', { brandId: location.brandId, locationId: location.id }),
   );
 
   const submit = async (event: SubmitEvent) => {
@@ -159,7 +174,7 @@ function CreateEntryForm(props: {
           {templates.find((candidate) => candidate.name === template)?.description}
         </p>
       )}
-      {contentType.scopes.length > 1 && (
+      {contentType.scopes.length > 1 && levels.length > 0 && (
         <>
           <Field label="Applies to" hint="Who this content belongs to">
             <select
@@ -167,7 +182,7 @@ function CreateEntryForm(props: {
               value={level}
               onChange={(event) => setLevel(event.target.value as typeof level)}
             >
-              {contentType.scopes.map((scope) => (
+              {levels.map((scope) => (
                 <option key={scope} value={scope}>
                   {scope === 'organization'
                     ? 'Whole organization'
@@ -190,7 +205,7 @@ function CreateEntryForm(props: {
                 }}
               >
                 <option value="">{level === 'brand' ? 'Choose a brand…' : 'Any brand'}</option>
-                {(scopes.data?.brands ?? []).map((brand) => (
+                {brands.map((brand) => (
                   <option key={brand.id} value={brand.id}>
                     {brand.name}
                   </option>
@@ -321,7 +336,7 @@ function EntryList(props: { organization: OrganizationDto; contentType: ContentT
 
 function ContentView(props: { organization: OrganizationDto; type: string | undefined }) {
   const { data: schema, error, loading } = useContentSchema();
-  const { can } = useOrganizations();
+  const { access } = useOrganizations();
   if (error !== undefined) return <Alert tone="error">{describeError(error)}</Alert>;
   if (loading || !schema) return <Loading />;
   if (props.type === undefined) return <ContentTypeList schema={schema} />;
@@ -339,7 +354,7 @@ function ContentView(props: { organization: OrganizationDto; type: string | unde
     <div className="grid grid--two" key={contentType.name}>
       <EntryList organization={props.organization} contentType={contentType} />
       <Card title={`New ${contentType.label.toLowerCase()}`}>
-        {can('content:create') ? (
+        {levelsWith(access, 'content:create', contentType.scopes).length > 0 ? (
           <CreateEntryForm
             organization={props.organization}
             schema={schema}

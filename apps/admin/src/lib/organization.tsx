@@ -1,5 +1,6 @@
 import type { AccessDto, OrganizationDto } from '@orven/sdk';
 import { createContext, use, useCallback, useMemo, type ReactNode } from 'react';
+import { permissionsAnywhere, permissionsFor, type ResourceLocation } from './access';
 import { useApi } from './api';
 import { updateSettings, useSettings } from './settings';
 import { useAsync } from './use-async';
@@ -14,11 +15,17 @@ interface OrganizationContextValue {
   /** Effective access in the current organization, as computed by the server. */
   access: AccessDto | undefined;
   /**
-   * Whether the server reported `permission` for the current organization.
-   * Only used to adapt the UI (hide or disable actions); the server checks
-   * every request again.
+   * Whether the caller holds `permission` somewhere in the current
+   * organization (at the organization, a brand or a location). Decides which
+   * areas the admin shows. Only adapts the UI; the server checks every request.
    */
   can: (permission: string) => boolean;
+  /**
+   * Whether the caller holds `permission` for a resource at the given brand
+   * or location (organization-wide when both are empty), as reported by the
+   * server (ADM-01). Use it for actions on a specific resource.
+   */
+  canAt: (permission: string, resource?: ResourceLocation) => boolean;
 }
 
 const OrganizationContext = createContext<OrganizationContextValue | null>(null);
@@ -43,7 +50,9 @@ export function OrganizationProvider(props: { children: ReactNode }) {
   const { data: access } = useAsync(loadAccess);
 
   const value = useMemo<OrganizationContextValue>(() => {
-    const permissions = new Set(access?.organizationId === currentId ? access.permissions : []);
+    // Ignore access that belongs to the previously selected organization.
+    const currentAccess = access?.organizationId === currentId ? access : undefined;
+    const anywhere = permissionsAnywhere(currentAccess);
     return {
       organizations,
       current,
@@ -53,8 +62,9 @@ export function OrganizationProvider(props: { children: ReactNode }) {
         updateSettings({ organizationId: id });
       },
       reload,
-      access,
-      can: (permission) => permissions.has(permission),
+      access: currentAccess,
+      can: (permission) => anywhere.has(permission),
+      canAt: (permission, resource) => permissionsFor(currentAccess, resource).has(permission),
     };
   }, [organizations, current, currentId, loading, error, reload, access]);
 

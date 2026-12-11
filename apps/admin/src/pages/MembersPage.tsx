@@ -202,7 +202,7 @@ function AddMemberForm(props: {
 function MembersView(props: { organization: OrganizationDto }) {
   const api = useApi();
   const session = useSession();
-  const { can } = useOrganizations();
+  const { can, canAt } = useOrganizations();
   const id = props.organization.id;
   const load = useCallback(async () => {
     const [members, brands, locations] = await Promise.all([
@@ -269,7 +269,12 @@ function MembersView(props: { organization: OrganizationDto }) {
                       <Button
                         variant="secondary"
                         size="small"
-                        disabled={!manage}
+                        disabled={
+                          !canAt('member:manage', {
+                            brandId: member.scope.brandId ?? null,
+                            locationId: member.scope.locationId ?? null,
+                          })
+                        }
                         aria-label={`Revoke ${member.role} role of ${member.email ?? member.userId}`}
                         onClick={() => void revoke(member)}
                       >

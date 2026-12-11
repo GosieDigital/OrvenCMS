@@ -663,6 +663,46 @@ describe('scoped roles inside one organization', () => {
     );
   });
 
+  it('ADM-01: describes scoped access per scope and lists only manageable members', async () => {
+    const a = orgPath(A.org);
+    const access = await json<{
+      permissions: string[];
+      scopes: { scope: { level: string; brandId?: string }; permissions: string[] }[];
+      permissionsAnywhere: string[];
+    }>(request(server, 'GET', `${a}/access`, { session: users.manager }), 200);
+    // Nothing is widened to the organization …
+    expect(access.permissions).not.toContain('content:create');
+    const organizationEntry = access.scopes.find((entry) => entry.scope.level === 'organization');
+    expect(organizationEntry?.permissions ?? []).not.toContain('content:create');
+    // … the brand entry carries the role, and no other brand is named.
+    const brandEntries = access.scopes.filter((entry) => entry.scope.level === 'brand');
+    expect(brandEntries.map((entry) => entry.scope.brandId)).toEqual([A.brand1]);
+    for (const permission of ['content:create', 'content:publish', 'member:manage']) {
+      expect(brandEntries[0]?.permissions).toContain(permission);
+    }
+    expect(access.permissionsAnywhere).toContain('member:manage');
+    expect(JSON.stringify(access)).not.toContain(A.brand2);
+
+    // The brand manager sees the roles of its brand and its locations only.
+    const visible = await json<{ data: Member[] }>(
+      request(server, 'GET', `${a}/members`, { session: users.manager }),
+      200,
+    );
+    expect(visible.data.map((member) => member.id).sort()).toEqual(
+      [memberIds.manager, memberIds.editor, memberIds.locationEditor].sort(),
+    );
+    // Without member:manage or organization-wide read, the list stays closed.
+    expect(await statusOf(users.editor, 'GET', `${a}/members`)).toBe(403);
+    // An organization-wide viewer still reads every member.
+    const all = await json<{ data: Member[] }>(
+      request(server, 'GET', `${a}/members`, { session: users.viewer }),
+      200,
+    );
+    expect(all.data.map((member) => member.id)).toContain(memberIds.viewer);
+    expect(all.data.map((member) => member.id)).toContain(memberIds.manager);
+    expect(all.data.length).toBeGreaterThan(visible.data.length);
+  });
+
   it('scopes media to the organization, brands and locations', async () => {
     const a = orgPath(A.org);
     const upload = (session: Session, scope: { brandId?: string; locationId?: string } = {}) => {

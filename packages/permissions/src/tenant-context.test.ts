@@ -11,6 +11,7 @@ import {
   assertCanManageRole,
   assertTenantContext,
   createTenantContext,
+  describeAccessByScope,
   isTenantContext,
 } from './tenant-context.js';
 
@@ -178,5 +179,79 @@ describe('tenant context permission sets', () => {
     expect(tenant.permissions.has('member:manage')).toBe(false);
     expect(tenant.permissions.has('organization:read')).toBe(true);
     expect([...tenant.permissions]).toContain('organization:read');
+  });
+});
+
+describe('describeAccessByScope (ADM-01)', () => {
+  const OTHER_LOCATION = '0190f1c2-7a8b-7c3d-8e9f-000000000022';
+
+  it('reports a brand manager’s permissions at its brand, none at the organization', () => {
+    const tenant = createTenantContext(
+      subject({ role: 'manager', scope: brandScope(ORG, BRAND) }),
+      ORG,
+      { auth },
+    );
+    // The active (organization) scope shows nothing: the original ADM-01 symptom.
+    expect([...tenant.permissions]).toEqual([]);
+    const access = describeAccessByScope(tenant);
+    expect(access.scopes.map((entry) => entry.scope)).toEqual([
+      organizationScope(ORG),
+      brandScope(ORG, BRAND),
+    ]);
+    expect(access.scopes[0]?.permissions).toEqual([]);
+    expect(access.scopes[1]?.permissions).toEqual(
+      expect.arrayContaining(['content:update', 'content:publish', 'member:manage']),
+    );
+    expect(access.permissionsAnywhere).toEqual(access.scopes[1]?.permissions);
+    // No widening: nothing at the organization, and no entry for other brands.
+    expect(
+      access.scopes.some(
+        (entry) => 'brandId' in entry.scope && entry.scope.brandId === OTHER_BRAND,
+      ),
+    ).toBe(false);
+  });
+
+  it('includes enclosing grants at each scope and keeps location grants at their location', () => {
+    const tenant = createTenantContext(
+      subject(
+        { role: 'viewer', scope: organizationScope(ORG) },
+        { role: 'editor', scope: locationScope(ORG, BRAND, LOCATION) },
+        { role: 'editor', scope: locationScope(ORG, BRAND, LOCATION) },
+      ),
+      ORG,
+      { auth },
+    );
+    const access = describeAccessByScope(tenant);
+    // Duplicate grants at one scope produce one entry.
+    expect(access.scopes).toHaveLength(2);
+    const [organization, location] = access.scopes;
+    expect(organization?.permissions).toContain('content:read');
+    expect(organization?.permissions).not.toContain('content:update');
+    expect(location?.scope).toEqual(locationScope(ORG, BRAND, LOCATION));
+    expect(location?.permissions).toEqual(
+      expect.arrayContaining(['content:read', 'content:update']),
+    );
+    expect(location?.permissions).not.toContain('content:publish');
+    expect(tenant.can('content:update', locationScope(ORG, BRAND, OTHER_LOCATION))).toBe(false);
+  });
+
+  it('matches can() at every reported scope', () => {
+    const tenant = createTenantContext(
+      subject(
+        { role: 'manager', scope: brandScope(ORG, BRAND) },
+        { role: 'editor', scope: locationScope(ORG, OTHER_BRAND, LOCATION) },
+      ),
+      ORG,
+      { auth },
+    );
+    for (const entry of describeAccessByScope(tenant).scopes) {
+      for (const permission of entry.permissions) {
+        expect(tenant.can(permission, entry.scope)).toBe(true);
+      }
+    }
+  });
+
+  it('requires a verified tenant context', () => {
+    expect(() => describeAccessByScope({} as never)).toThrow(ForbiddenError);
   });
 });
