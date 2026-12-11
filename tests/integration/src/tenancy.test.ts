@@ -1284,6 +1284,18 @@ describe('GAS-01: organization, brand and location lifecycle', () => {
     expect(await statusOf(users.viewer, 'PATCH', `${a}/locations/${A.loc1}`, { name: 'x' })).toBe(
       403,
     );
+    // Editors have no brand:update, organization:update or archive rights, even in their own
+    // brand; the admin hides these forms for them (ADM-04), and the server refuses them.
+    await expectStatuses(
+      users.editor,
+      [
+        ['PATCH', a, { name: 'Taken over' }],
+        ['PATCH', `${a}/brands/${A.brand1}`, { name: 'Taken over' }],
+        ['POST', `${a}/brands/${A.brand1}/archive`],
+        ['POST', `${a}/locations/${A.loc1}/archive`],
+      ],
+      403,
+    );
 
     // A brand editor edits opening hours of its location, with optimistic concurrency.
     const current = await request(server, 'GET', `${a}/locations/${A.loc1}`, {
