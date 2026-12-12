@@ -8,6 +8,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Security and reliability (production hardening Phase 3)
 
+- **CNT-10, publishing names the reviewed revision (D12, stage 1)**: publishing a dish without
+  `If-Match`, or a content entry without `revision` in the body, still works but is **deprecated**:
+  the response carries a `Deprecation` header (RFC 9745) and the server logs one warning per
+  organization. A later release will refuse it (dishes `428`, content `400`); stale revisions are
+  already refused (`412` / `409`). **SDK breaking change (types)**: `dishes.publish` and
+  `content.entries.publish` now require `{ revision }`.
 - **SEC-05, SEC-10, login abuse (P3-09)**: someone who knows an address can no longer keep its
   owner out by failing on purpose.
   - A successful password sign-in sets a known-device cookie (`__Host-orven_device`, or
