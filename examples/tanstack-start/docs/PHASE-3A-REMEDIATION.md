@@ -17,8 +17,8 @@ approval before implementation.
 | Lost edits on expiry (F5)    | Medium   | S3 local draft rescue, S4 in-place re-sign-in     | U3 idle deadline in the session response         |
 | Cookie integrity / tabs (F7) | Medium   | S5 expected-organization guard, S6 cookie hygiene | none                                             |
 | Stale cache across tabs (F8) | Low      | S7 cross-tab sign-in/switch broadcast             | none                                             |
-| CSRF default fragility       | Low      | S8 regression E2E                                 | none                                             |
-| Framing                      | Low      | S9 `frame-ancestors 'none'`                       | none                                             |
+| CSRF default fragility       | Low      | S8 explicit middleware and E2E (**done**)         | none                                             |
+| Framing                      | Low      | S9 `frame-ancestors 'none'` (**done**)            | none                                             |
 | Cloud mode / OIDC            | Gap      | S10 after U4 only                                 | U4 authorization-code flow for BFF clients (ADR) |
 
 Suggested order: S8, S9 (small, protective); S5, S3 (data loss and wrong-target writes);
@@ -92,16 +92,18 @@ Broadcast `signed-in`, `signed-out` and `organization-switched` on a `BroadcastC
 tabs clear their query cache and reload the current route. Include the user id in the message,
 never a token.
 
-### S8. Regression test for CSRF protection
+### S8. Explicit CSRF configuration. Done (Phase 3A.1)
 
-An E2E test that posts to a server function with a foreign `Origin` and with `Sec-Fetch-Site:
-cross-site`, and expects a refusal. It fails if someone adds `src/start.ts` without Start's CSRF
-middleware.
+`src/start.ts` lists the CSRF middleware explicitly. `e2e/security.spec.ts` replays a real
+server-function call with cross-site, same-site, foreign-origin, foreign-referer and no headers
+(all 403) and same-origin (200). Without the middleware the cross-site replay answered 200, so
+the test fails if it is removed. `src/start.test.ts` pins the configuration.
 
-### S9. Framing
+### S9. Framing. Done (Phase 3A.1)
 
-Send `Content-Security-Policy: frame-ancestors 'none'` (and `X-Frame-Options: DENY` for old
-browsers) from the showcase server, so the sign-in and editor pages cannot be framed.
+Every page and server-function response carries `Content-Security-Policy: frame-ancestors
+'none'` and `X-Frame-Options: DENY`. E2E checks the headers and that Chromium refuses a page
+that frames the showcase. OrvenCMS media is served by the API and is not affected.
 
 ### S10. Cloud mode
 
