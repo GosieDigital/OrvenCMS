@@ -237,6 +237,8 @@ export function checkRuleset(ruleset, availableJobs) {
     }
     if (pr.dismiss_stale_reviews_on_push !== true)
       problems.push('pull_request.dismiss_stale_reviews_on_push must be true');
+    if (pr.require_extra_approval_for_unattributed_changes !== true)
+      problems.push('pull_request.require_extra_approval_for_unattributed_changes must be true');
     if (pr.required_approving_review_count >= 1 && pr.require_last_push_approval !== true)
       problems.push(
         'pull_request.require_last_push_approval must be true when approvals are required',

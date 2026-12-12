@@ -5,29 +5,38 @@ approved on 2026-12-12. This page is the exact procedure for applying them and c
 actually applied them.
 
 **Why the owner has to do this:** this repository's automation cannot apply the settings. The
-Claude Code session that prepared them is refused by its GitHub proxy, which answers
-every settings write with HTTP 403 ("not permitted through this proxy"). Refused calls:
+Claude Code session that prepared them is refused by its GitHub proxy, which answers every
+settings write with HTTP 403. The session's token itself reports `admin: true`, so the refusal is
+not a GitHub permission, organization policy or plan limit. Calls refused on 2026-12-12T13:49Z,
+with the proxy's message:
 
-- `PATCH repos/{repo}` (`security_and_analysis`)
-- `PUT repos/{repo}/vulnerability-alerts`
-- `POST repos/{repo}/rulesets`
-- the Actions-permissions endpoints
+| Call                                                                                | Proxy answer (HTTP 403)                                                  |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `PATCH repos/{repo}` (merge settings, `delete_branch_on_merge`)                     | "Repository settings writes are not permitted through this proxy"        |
+| `PATCH repos/{repo}` (`security_and_analysis`)                                      | "Repository settings writes are not permitted through this proxy"        |
+| `GET`/`PUT repos/{repo}/vulnerability-alerts` (Dependabot alerts)                   | "Access to this GitHub API path is not permitted through this proxy"     |
+| `GET`/`PUT repos/{repo}/automated-security-fixes` (Dependabot security updates)     | "Access to this GitHub API path is not permitted through this proxy"     |
+| `GET`/`PUT repos/{repo}/actions/permissions` and `.../actions/permissions/workflow` | "Access to this GitHub Actions path is not permitted through this proxy" |
+| `POST repos/{repo}/rulesets` (refused earlier)                                      | settings write refused                                                   |
+
+The automation does not try workarounds.
 
 Nothing on this page has been applied until the read-back in section 4 confirms it.
 
-### Live state after the ruleset import (read back 2026-12-12T13:24Z)
+### Live state (read back 2026-12-12T13:49Z; P3-00 attempt)
 
-The owner imported the ruleset. The full read-back is in section 15 of
+The full read-back and the 23-point matrix are in section 16 of
 `docs/audits/PHASE3_CONTINUATION.md`:
 
 - **Active:** ruleset `main protection` (id `29363877`) targets `refs/heads/main`, has no bypass
   actors, and enforces the five rules and four required checks of section 2. `main` reports
-  `protected: true`.
-- **One extra parameter (no effect at 0 approvals):** the import added
-  `require_extra_approval_for_unattributed_changes: true`, which the file does not set.
-- **Not applied yet:** the merge settings of section 3 (merge commits and rebase merging are still
-  allowed, head branches are not deleted) and all four D2 features (all `disabled`; Dependabot
-  alerts not readable).
+  `protected: true`. The live ruleset matches `.github/rulesets/main.json`, which now also sets
+  `require_extra_approval_for_unattributed_changes: true` (owner decision: keep it).
+- **Not applied (owner action, section 3):** the merge settings (merge commits and rebase merging
+  still allowed, head branches not deleted) and the D2 secret-scanning features (all `disabled`).
+- **Not readable from the automation:** Dependabot alerts, Dependabot security updates' separate
+  endpoint, and the Actions workflow permissions (proxy 403 above). The owner reads them in the UI
+  or with the commands of section 4 from their own machine.
 
 The Orven-PR-Reviewer approval of the exact head commit stays a process rule. GitHub does not
 enforce it, because the ruleset requires 0 approvals.
@@ -103,23 +112,25 @@ to report:
 On the ruleset side, it fails if:
 
 - stale approvals are no longer dismissed on push;
-- the approval count is not a whole number of zero or more;
+- the approval count is not a whole number from 0 to 10;
 - approvals are required but approval of the most recent push is not;
 - a required check is listed twice;
+- `require_extra_approval_for_unattributed_changes` is not `true`;
 - the target is anything other than exactly `refs/heads/main`, or `exclude` is not empty;
 - a required `pull_request` parameter is missing, or the file has a top-level property that the
   GitHub ruleset API does not accept (such as an exported `id`).
 
-| Rule (JSON `type`)                      | Setting in the file                                                                                                                                                                                                                                                               |
-| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Target (`conditions.ref_name`)          | `include: ["refs/heads/main"]`, `exclude: []`: only the `main` branch                                                                                                                                                                                                             |
-| Enforcement                             | `active` (not `evaluate`, which needs GitHub Enterprise, and not `disabled`)                                                                                                                                                                                                      |
-| Bypass list (`bypass_actors`)           | Empty: nobody, administrators included, can bypass a rule. The AI reviewer is not and cannot be a bypass actor                                                                                                                                                                    |
-| Restrict deletions (`deletion`)         | On: `main` cannot be deleted                                                                                                                                                                                                                                                      |
-| Block force pushes (`non_fast_forward`) | On: history on `main` cannot be rewritten                                                                                                                                                                                                                                         |
-| Require linear history                  | On (matches squash-only merges)                                                                                                                                                                                                                                                   |
-| Require a pull request                  | On: changes reach `main` only through a pull request, so direct pushes are refused. 0 required approvals (section 1). Stale approvals are dismissed on push, all review conversations must be resolved, and merges are squash only. Code-owner review is off (no CODEOWNERS file) |
-| Require status checks                   | The four checks below, each bound to GitHub Actions (`integration_id` 15368), so a check with the same name from another app does not count. The branch must be up to date with `main` (`strict`), and checks are also required when the branch is created                        |
+| Rule (JSON `type`)                       | Setting in the file                                                                                                                                                                                                                                                                |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Target (`conditions.ref_name`)           | `include: ["refs/heads/main"]`, `exclude: []`: only the `main` branch                                                                                                                                                                                                              |
+| Enforcement                              | `active` (not `evaluate`, which needs GitHub Enterprise, and not `disabled`)                                                                                                                                                                                                       |
+| Bypass list (`bypass_actors`)            | Empty: nobody, administrators included, can bypass a rule. The AI reviewer is not and cannot be a bypass actor                                                                                                                                                                     |
+| Restrict deletions (`deletion`)          | On: `main` cannot be deleted                                                                                                                                                                                                                                                       |
+| Block force pushes (`non_fast_forward`)  | On: history on `main` cannot be rewritten                                                                                                                                                                                                                                          |
+| Require linear history                   | On (matches squash-only merges)                                                                                                                                                                                                                                                    |
+| Require a pull request                   | On: changes reach `main` only through a pull request, so direct pushes are refused. 0 required approvals (section 1). Stale approvals are dismissed on push, all review conversations must be resolved, and merges are squash only. Code-owner review is off (no CODEOWNERS file)  |
+| Extra approval for Copilot pull requests | `require_extra_approval_for_unattributed_changes: true`: when Copilot opens a pull request without a human collaborator, one more approving review is required, but only if a non-zero approval count is required. With 0 approvals it has no effect today. Kept by owner decision |
+| Require status checks                    | The four checks below, each bound to GitHub Actions (`integration_id` 15368), so a check with the same name from another app does not count. The branch must be up to date with `main` (`strict`), and checks are also required when the branch is created                         |
 
 **Required status checks** are the exact check-run names that GitHub reports for these jobs; they
 were read from the check runs on `main`:
@@ -164,18 +175,36 @@ again. Do not keep two rulesets with different lists.
 
 ## 3. Repository and security settings (D1, D2)
 
-Settings → General → Pull Requests:
+These are repository settings, not part of any file in the repository. The tables are the approved
+target; section 4 reads back the live values.
 
-- Allow squash merging: **on**. Allow merge commits: **off**. Allow rebase merging: **off**.
-- Automatically delete head branches: **on**.
+Settings → General → Pull Requests (D1):
+
+| Setting                            | API field                | Target  |
+| ---------------------------------- | ------------------------ | ------- |
+| Allow merge commits                | `allow_merge_commit`     | `false` |
+| Allow rebase merging               | `allow_rebase_merge`     | `false` |
+| Allow squash merging               | `allow_squash_merge`     | `true`  |
+| Automatically delete head branches | `delete_branch_on_merge` | `true`  |
 
 Settings → Code security (D2):
 
-- Dependabot alerts: **enable**.
-- Dependabot security updates: **enable**. This needs alerts enabled first. Security-update PRs go
-  through the same review and CI as every other PR.
-- Secret scanning: **enable**.
-- Push protection: **enable**.
+| Setting                                | Where it is read                                                                     | Target    |
+| -------------------------------------- | ------------------------------------------------------------------------------------ | --------- |
+| Secret scanning                        | `security_and_analysis.secret_scanning`                                              | `enabled` |
+| Push protection                        | `security_and_analysis.secret_scanning_push_protection`                              | `enabled` |
+| Secret scanning, non-provider patterns | `security_and_analysis.secret_scanning_non_provider_patterns`                        | `enabled` |
+| Secret scanning, validity checks       | `security_and_analysis.secret_scanning_validity_checks`                              | `enabled` |
+| Dependabot alerts                      | `GET repos/{repo}/vulnerability-alerts` (204 on, 404 off)                            | on        |
+| Dependabot security updates            | `security_and_analysis.dependabot_security_updates` (and `automated-security-fixes`) | `enabled` |
+
+- Dependabot alerts and Dependabot security updates are separate settings. Turn on alerts first.
+  Security-update pull requests go through the same review and CI as every other pull request.
+- **Plan eligibility is not verified.** GitHub documents secret scanning as free for public
+  repositories. The documentation that was read does not say whether non-provider patterns and
+  validity checks are available on this organization's plan without GitHub Secret Protection. If
+  the Settings page shows either toggle as unavailable or asks for a license, record that here as
+  "unavailable due to plan". Do not count it as enabled.
 
 Settings → Actions → General:
 
@@ -192,6 +221,7 @@ in `docs/audits/PHASE3_CONTINUATION.md`.
 R=GosieDigital/OrvenCMS
 gh api repos/$R --jq '{allow_squash_merge, allow_merge_commit, allow_rebase_merge, delete_branch_on_merge, security_and_analysis}'
 gh api repos/$R/vulnerability-alerts -i | head -1          # 204 = alerts enabled, 404 = disabled
+gh api repos/$R/automated-security-fixes                   # {"enabled": true, ...}
 gh api repos/$R/rulesets --jq '.[] | {id, name, enforcement}'
 gh api repos/$R/rules/branches/main --jq '[.[] | .type]'   # rules effective on main
 ID=$(gh api repos/$R/rulesets --jq '.[] | select(.name == "main protection") | .id')
@@ -201,8 +231,10 @@ gh api repos/$R/actions/permissions/workflow
 
 Expected:
 
-- `security_and_analysis.secret_scanning`, `secret_scanning_push_protection` and
-  `dependabot_security_updates` are all `enabled`.
+- `allow_merge_commit` and `allow_rebase_merge` are `false`; `allow_squash_merge` and
+  `delete_branch_on_merge` are `true`.
+- All five `security_and_analysis` entries are `enabled` (or recorded as unavailable due to plan).
+- `vulnerability-alerts` answers 204, and `automated-security-fixes` answers `"enabled": true`.
 - `rulesets` lists `main protection` with enforcement `active`.
 - `rules/branches/main` lists `deletion`, `non_fast_forward`, `required_linear_history`,
   `pull_request` and `required_status_checks`.

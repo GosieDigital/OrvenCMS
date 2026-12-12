@@ -96,6 +96,13 @@ test('weakening the ruleset fails', () => {
     [(r) => delete r.name, /name is required/],
     [
       (r) =>
+        (r.rules.find(
+          (x) => x.type === 'pull_request',
+        ).parameters.require_extra_approval_for_unattributed_changes = false),
+      /require_extra_approval_for_unattributed_changes/,
+    ],
+    [
+      (r) =>
         delete r.rules.find((x) => x.type === 'pull_request').parameters.require_code_owner_review,
       /require_code_owner_review must be a boolean/,
     ],

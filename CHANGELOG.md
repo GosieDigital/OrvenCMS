@@ -144,6 +144,11 @@ All notable changes to this project are documented here. The format follows
   top-level properties and missing `pull_request` parameters. The runbook documents every rule,
   the four required checks, the import steps and what GitHub cannot enforce. The ruleset is not
   active until the owner imports it.
+- **P3-00 hardening attempt**: the session's GitHub proxy refused every settings write (merge
+  settings, secret scanning, Dependabot, Actions permissions), so no GitHub setting changed. The
+  ruleset file now keeps `require_extra_approval_for_unattributed_changes: true` (owner decision),
+  and the guard requires it. The runbook and `PHASE3_CONTINUATION.md` section 16 have the 23-point
+  matrix and the owner actions. P3-00 is partially complete.
 - **Ruleset read-back (D1, D2)**: the live configuration after the owner imported the ruleset is
   recorded in `PHASE3_CONTINUATION.md` section 15. The `main` ruleset is active and matches the
   file, plus one extra import parameter that has no effect at 0 approvals. The D1 merge settings
