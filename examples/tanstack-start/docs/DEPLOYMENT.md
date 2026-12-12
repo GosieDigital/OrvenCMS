@@ -28,7 +28,10 @@ OrvenCMS once core ADR 0018 is merged):
    the last trusted hop. An unknown peer gives the shared `unknown` bucket.
 
 The allowlist holds IP addresses and CIDR ranges. It is empty by default; private ranges are not
-trusted implicitly; `/0` and invalid entries are refused at start-up.
+trusted implicitly; `/0`, ranges wider than /8 (IPv4) or /16 (IPv6), IPv6 ranges that cover
+the IPv4-mapped space (`::ffff:0:0/96`, which would trust every IPv4 peer) and invalid entries
+are refused at start-up. Of an `X-Forwarded-For` longer than 2048 characters only the
+right-most part is read.
 
 | Side     | Setting                                                   | Default |
 | -------- | --------------------------------------------------------- | ------- |
