@@ -1101,6 +1101,11 @@ over HTTP`); `tests/integration/src/tenancy.test.ts` (`GAS-02: …`, real server
 - **Remediation**: commit `openapi.json` and diff in CI; generate or test SDK types against it; one
   versioning policy before 1.0; optional typed delivery codegen.
 - **Blocker**: Yes (cond.: before claiming a stable public API); No for 0.x. · **Prior**: —.
+- **Status (P3-14)**: **Partly remediated** (pending independent review). The generated document is
+  committed as `packages/api/openapi.json` and `src/openapi.snapshot.test.ts` (part of `pnpm test`
+  and CI) fails on any difference, so contract changes appear in pull request diffs. Still open:
+  SDK types are hand-written and not tested against the document, content payloads stay untyped,
+  and there is no single path-versioning policy.
 
 #### ARC-08 · Medium · api
 
