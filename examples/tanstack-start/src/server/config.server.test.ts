@@ -165,6 +165,47 @@ describe('loadShowcaseConfig', () => {
     }
   });
 
+  it('allows images from the API origin and the listed media origins (CSP img-src)', () => {
+    const config = connected({
+      ORVEN_API_URL: 'https://cms.example.com/base/',
+      ORVEN_SHOWCASE_MEDIA_ORIGINS: ' https://media.example.com/, https://cms.example.com',
+    });
+    if (config.mode !== 'connected') throw new Error('expected connected mode');
+    expect(config.mediaOrigins).toEqual(['https://cms.example.com', 'https://media.example.com']);
+    const plain = connected({ ORVEN_API_URL: 'http://localhost:4000' });
+    expect(plain).toMatchObject({ mediaOrigins: ['http://localhost:4000'] });
+  });
+
+  it('refuses media origins that are not bare origins, and http:// ones in production', () => {
+    for (const value of [
+      'https://*.example.com',
+      'https://media.example.com/path',
+      'https://media.example.com; script-src *',
+      'data:',
+      'ftp://media.example.com',
+      'media.example.com',
+      Array.from({ length: 11 }, (_, i) => `https://m${i}.example.com`).join(','),
+    ]) {
+      expect(
+        problemsOf(() =>
+          connected({ ORVEN_API_URL: 'https://x.test', ORVEN_SHOWCASE_MEDIA_ORIGINS: value }),
+        ),
+      ).toEqual([expect.stringMatching(/^ORVEN_SHOWCASE_MEDIA_ORIGINS must list origins/)]);
+    }
+    expect(
+      problemsOf(() =>
+        loadShowcaseConfig(
+          {
+            ORVEN_SHOWCASE_MODE: 'connected',
+            ORVEN_API_URL: 'https://x.test',
+            ORVEN_SHOWCASE_MEDIA_ORIGINS: 'http://media.example.com',
+          },
+          { production: true },
+        ),
+      ),
+    ).toEqual(['ORVEN_SHOWCASE_MEDIA_ORIGINS must use https:// in production.']);
+  });
+
   it('refuses ORVEN_SHOWCASE_TRUST_PROXY=true instead of trusting every peer', () => {
     expect(
       problemsOf(() =>

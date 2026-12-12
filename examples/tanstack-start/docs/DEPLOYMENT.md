@@ -171,7 +171,11 @@ Consequences:
   proper Node.js host.
 - TLS is required. `ORVEN_SHOWCASE_COOKIE_SECURE=false` is refused when `NODE_ENV=production`,
   and `pnpm start` runs with `NODE_ENV=production`.
-- Frame protection: the showcase sends `frame-ancestors 'none'` and `X-Frame-Options: DENY`
-  once `src/start.ts` sets them (Phase 3A.1). A build without that file needs the proxy to set
-  them. Check the response headers of the deployed site either way.
+- Content-Security-Policy and frame protection: the showcase sends an enforced policy with a
+  per-request nonce, `frame-ancestors 'none'` and `X-Frame-Options: DENY` (`SECURITY.md`,
+  "Content-Security-Policy"). The proxy must pass these headers through unchanged and must not
+  add a second, looser policy or strip the nonce. If OrvenCMS media is served from another
+  origin than `ORVEN_API_URL` (the API's `ORVEN_PUBLIC_URL`, a CDN), list it in
+  `ORVEN_SHOWCASE_MEDIA_ORIGINS`, or those images are blocked. Check the response headers of
+  the deployed site and the browser console for violations.
 - Only self-hosted OrvenCMS is supported (`AUTHENTICATION.md`).

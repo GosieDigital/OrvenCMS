@@ -141,6 +141,9 @@ Every page and server-function response carries `Content-Security-Policy: frame-
 'none'` and `X-Frame-Options: DENY`. E2E checks the headers and that Chromium refuses a page
 that frames the showcase. OrvenCMS media is served by the API and is not affected.
 
+Phase 3A.3 adds a full, enforced Content-Security-Policy with per-request nonces (`SECURITY.md`,
+"Content-Security-Policy"), keeping both headers.
+
 ### S10. Cloud mode
 
 Nothing to do in the showcase until U4 exists. Until then the showcase states that cloud mode is

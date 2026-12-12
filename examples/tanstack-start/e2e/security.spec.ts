@@ -45,12 +45,13 @@ test('server functions refuse cross-site, foreign-origin and header-less request
 
 test('pages and server functions forbid framing', async ({ page }) => {
   const response = await page.goto('/');
-  expect(response?.headers()['content-security-policy']).toBe("frame-ancestors 'none'");
+  expect(response?.headers()['content-security-policy']).toContain("frame-ancestors 'none'");
   expect(response?.headers()['x-frame-options']).toBe('DENY');
 
   const call = await captureServerFunctionCall(page);
   const answer = await call.response();
-  expect(answer?.headers()['content-security-policy']).toBe("frame-ancestors 'none'");
+  expect(answer?.headers()['content-security-policy']).toContain("frame-ancestors 'none'");
+  expect(answer?.headers()['x-frame-options']).toBe('DENY');
 });
 
 test('uploaded files keep their sandboxing policy', async ({ request }) => {
