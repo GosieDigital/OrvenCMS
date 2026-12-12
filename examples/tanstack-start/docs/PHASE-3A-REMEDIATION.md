@@ -9,17 +9,17 @@ approval before implementation.
 
 ## Summary
 
-| Risk                         | Severity | Showcase fix                                      | Upstream fix                                     |
-| ---------------------------- | -------- | ------------------------------------------------- | ------------------------------------------------ |
-| Shared login budget (F1)     | High     | S2 per-visitor pre-limit; deployment docs (done)  | U1 trusted-proxy list                            |
-| Targeted lockout (F2, F9)    | Medium   | S1 keep the known-device cookie (**ADR**)         | none needed beyond #26                           |
-| Token replay                 | Medium   | none that changes who can replay                  | U2 user-visible session list and revoke          |
-| Lost edits on expiry (F5)    | Medium   | S3 local draft rescue, S4 in-place re-sign-in     | U3 idle deadline in the session response         |
-| Cookie integrity / tabs (F7) | Medium   | S5 expected-organization guard, S6 cookie hygiene | none                                             |
-| Stale cache across tabs (F8) | Low      | S7 cross-tab sign-in/switch broadcast             | none                                             |
-| CSRF default fragility       | Low      | S8 explicit middleware and E2E (**done**)         | none                                             |
-| Framing                      | Low      | S9 `frame-ancestors 'none'` (**done**)            | none                                             |
-| Cloud mode / OIDC            | Gap      | S10 after U4 only                                 | U4 authorization-code flow for BFF clients (ADR) |
+| Risk                         | Severity | Showcase fix                                     | Upstream fix                                     |
+| ---------------------------- | -------- | ------------------------------------------------ | ------------------------------------------------ |
+| Shared login budget (F1)     | High     | S2 per-visitor pre-limit; deployment docs (done) | U1 trusted-proxy list                            |
+| Targeted lockout (F2, F9)    | Medium   | S1 keep the known-device cookie (**ADR**)        | none needed beyond #26                           |
+| Token replay                 | Medium   | none that changes who can replay                 | U2 user-visible session list and revoke          |
+| Lost edits on expiry (F5)    | Medium   | S3 local draft rescue, S4 in-place re-sign-in    | U3 idle deadline in the session response         |
+| Cookie integrity / tabs (F7) | Medium   | S5 per-tab organization, S6 (**done**)           | none                                             |
+| Stale cache across tabs (F8) | Low      | S7 tab user check and broadcast (**done**)       | none                                             |
+| CSRF default fragility       | Low      | S8 explicit middleware and E2E (**done**)        | none                                             |
+| Framing                      | Low      | S9 `frame-ancestors 'none'` (**done**)           | none                                             |
+| Cloud mode / OIDC            | Gap      | S10 after U4 only                                | U4 authorization-code flow for BFF clients (ADR) |
 
 Suggested order: S8, S9 (small, protective); S5, S3 (data loss and wrong-target writes);
 U1 with S2; S1 after its ADR; S4, S7; U2, U3; U4 as its own phase.
@@ -72,7 +72,10 @@ ended", then retry the save. This keeps form state in memory. It needs the sign-
 function to set the cookie without navigating, and a rule for a different user signing in (then
 the draft must be dropped, not saved as the new user). S3 stays as the safety net for reloads.
 
-### S5. Expected-organization guard for writes (F7)
+### S5. Expected-organization guard for writes (F7). Done (Phase 3A.1)
+
+Implemented as a per-tab context for reads and writes, see
+[`ADR-0003-PER-TAB-CONTEXT.md`](ADR-0003-PER-TAB-CONTEXT.md). The original proposal:
 
 Every write server function also receives the organization the page was rendered for. The
 server resolves the organization from the cookie as today and rejects the write with a clear
@@ -80,13 +83,17 @@ server resolves the organization from the cookie as today and rejects the write 
 is never used for scoping, only compared. This changes the rule "never accept a workspace id
 from the client" in the example's `CLAUDE.md`, so the rule must be reworded in the same change.
 
-### S6. Organization cookie hygiene (F7)
+### S6. Organization cookie hygiene (F7). Done (Phase 3A.1)
 
 Use `__Host-orven_organization` when cookies are secure, so sibling subdomains cannot set it.
 Signing it with an HMAC is not needed: the value is re-checked against memberships on every
 request, and the guard in S5 covers the tab mismatch.
 
-### S7. Cross-tab events (F8)
+### S7. Cross-tab events (F8). Done (Phase 3A.1)
+
+Implemented with a server-side tab user check as the boundary and the broadcast as a
+convenience (ADR 0003). Organization switches are not broadcast: other tabs keep theirs.
+The original proposal:
 
 Broadcast `signed-in`, `signed-out` and `organization-switched` on a `BroadcastChannel`. Other
 tabs clear their query cache and reload the current route. Include the user id in the message,

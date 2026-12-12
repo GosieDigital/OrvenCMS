@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { FRAME_PROTECTION_HEADERS, csrfMiddleware, startInstance } from './start';
+import {
+  FRAME_PROTECTION_HEADERS,
+  csrfMiddleware,
+  startInstance,
+  tabContextMiddleware,
+} from './start';
 
 /**
  * Guards the explicit request middleware. With a `src/start.ts`, TanStack Start uses exactly the
@@ -15,6 +20,11 @@ describe('start instance', () => {
     expect(middleware[0]).toBe(csrfMiddleware);
     // TanStack Start recognises its CSRF middleware by this marker (outside production).
     expect(Symbol.for('tanstack-start:csrf-middleware') in csrfMiddleware).toBe(true);
+  });
+
+  it('sends the tab context with every server function', async () => {
+    const options = await startInstance.getOptions();
+    expect(options.functionMiddleware).toEqual([tabContextMiddleware]);
   });
 
   it('forbids framing by any site', () => {

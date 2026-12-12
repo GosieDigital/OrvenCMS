@@ -1,10 +1,12 @@
 import { expect, open, test } from '../fixtures';
 import {
   API,
+  ORGANIZATION_COOKIE,
   SESSION_COOKIE,
   VIEWER,
-  apiSession,
+  SECOND_ORG,
   apiSessionOf,
+  ensureSecondOrganization,
   sessionCookie,
   signIn,
   testAddress,
@@ -17,19 +19,7 @@ import {
 
 test.describe.configure({ mode: 'serial' });
 
-const SECOND_ORG = 'Showcase Second Org';
-
-test.beforeAll(async () => {
-  // A second organization for the switcher. Needs the platform:create-organization grant on
-  // the owner (`pnpm --filter @orven/server admin platform-grant`); otherwise the switch test
-  // is skipped with that reason.
-  const api = await apiSession();
-  const { data } = await api.get<{ data: { name: string }[] }>('/v1/organizations');
-  if (!data.some((org) => org.name === SECOND_ORG)) {
-    await api.call('POST', '/v1/organizations', { name: SECOND_ORG });
-  }
-  await api.logout();
-});
+test.beforeAll(ensureSecondOrganization);
 
 test.beforeEach(async ({ page }) => {
   await page.setExtraHTTPHeaders({ 'x-forwarded-for': testAddress() });
@@ -93,13 +83,14 @@ test('organizations: only memberships count, and switching clears the cache', as
   context,
 }) => {
   await signIn(page);
-  // A forged preference for an organization the user does not belong to is ignored.
+  // A forged preference for an organization the user does not belong to is ignored. It uses the
+  // real (`__Host-`, host-only) name: a cookie of another name or domain is not read at all.
   await context.addCookies([
     {
-      name: 'orven_organization',
+      name: ORGANIZATION_COOKIE,
       value: '01a00000-0000-7000-8000-0000000000ff',
-      domain: 'localhost',
-      path: '/',
+      url: new URL(page.url()).origin,
+      secure: true,
     },
   ]);
   await open(page, '/');
@@ -111,10 +102,6 @@ test('organizations: only memberships count, and switching clears the cache', as
     .first();
   const current = (await switcher.textContent())?.trim() ?? '';
   expect(current).not.toBe('');
-
-  // Drop the forged cookie: as a domain cookie it would shadow the host-only one the server
-  // sets next (it could only ever select an organization the user belongs to).
-  await context.clearCookies({ name: 'orven_organization' });
 
   await switcher.click();
   const options = page.getByRole('menuitemradio');
@@ -218,7 +205,7 @@ test('sign out ends the OrvenCMS session and protects every page again', async (
   await expect(page).toHaveURL(/\/sign-in\?reason=signed-out$/);
   await expect(page.getByTestId('sign-in-notice')).toContainText('Signed out');
   expect(await sessionCookie(context)).toBeUndefined();
-  expect((await context.cookies()).some((cookie) => cookie.name === 'orven_organization')).toBe(
+  expect((await context.cookies()).some((cookie) => cookie.name === ORGANIZATION_COOKIE)).toBe(
     false,
   );
 

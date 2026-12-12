@@ -43,9 +43,12 @@ pnpm test:e2e:connected  # opt-in: ORVEN_E2E_API_URL, ORVEN_E2E_EMAIL, ORVEN_E2E
 - Server-only code ends in `.server.ts`. Data access goes through
   `server/functions` (Zod `.validator`), then `server/services` (rules, workspace scoping),
   then the `CmsRepository` port. Never query the database from a function or route.
-- The workspace comes from the cookie on the server. Never accept a workspace id from the
-  client. Every query key starts with `qk.*(ws)` (connected: `qk.orven.*(org)`). In connected
-  mode the organization cookie counts only if `organizations.list()` contains it.
+- Demo mode: the workspace comes from the cookie on the server. Connected mode: each tab sends
+  the organization and user it shows (`src/lib/tab-context.ts`, `docs/ADR-0003-PER-TAB-CONTEXT.md`).
+  The server accepts an organization id (header or cookie) only if `organizations.list()`
+  contains it, never falls back for a tab's id, and refuses a tab of another user. Never use a
+  client-sent id without that check, and never let one widen access. Every query key starts
+  with `qk.*(ws)` (connected: `qk.orven.*(org)`).
 - Services return `ServiceResult` for expected failures and throw for bugs.
 - Shared schemas and types live in `src/lib/domain.ts`; reuse them on both sides.
 - New shortcuts go in `src/integrations/hotkeys.ts` only. Show them with `<AppHotkeyKbd>`.

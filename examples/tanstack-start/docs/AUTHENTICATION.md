@@ -64,10 +64,18 @@ browser ──(showcase cookie, same origin)──▶ showcase server ──(Orv
    showcase cookies are deleted even if the API was unreachable, and the UI clears the query
    cache.
 
-**Organizations.** The `orven_organization` cookie is only a preference. On every request it is
-accepted only if the signed-in user's `organizations.list()` contains it. Otherwise
-`ORVEN_ORGANIZATION_ID` is used if the user is a member of it, or else the first membership.
-The API checks membership again on every call.
+**Organizations.** The organization cookie (`__Host-orven_organization`, or `orven_organization`
+when secure cookies are off) is only a preference. On every request it is accepted only if the
+signed-in user's `organizations.list()` contains it. Otherwise `ORVEN_ORGANIZATION_ID` is used if
+the user is a member of it, or else the first membership. The API checks membership again on
+every call.
+
+**Tabs.** Each tab sends the organization and user it shows with every server-function call.
+The tab's organization replaces the cookie, under the same membership check but without the
+fallback: a tab that names an organization the user no longer belongs to is refused. A tab of
+another user than the session is refused too. Both end on `/session-changed`. Sign-ins and
+sign-outs are announced to the other tabs. See
+[`ADR-0003-PER-TAB-CONTEXT.md`](ADR-0003-PER-TAB-CONTEXT.md).
 
 **Permissions** come from `access(organizationId)` for the signed-in user. Buttons for actions
 the user lacks are disabled. That is convenience only: the API decides. The E2E suite checks

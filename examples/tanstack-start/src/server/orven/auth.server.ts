@@ -4,7 +4,7 @@ import type { ServiceResult } from '../services/errors';
 import { fail } from '../services/errors';
 import { buildOrvenClient } from './client.server';
 import type { ClientOptions, ConnectedConfig } from './client.server';
-import { extractApiSession } from './session.server';
+import { USER_ID, extractApiSession } from './session.server';
 import type { StoredSession } from './session.server';
 
 /**
@@ -40,9 +40,13 @@ export async function signIn(
       // The API answered 200 without a usable cookie session (e.g. a proxy stripped Set-Cookie).
       return fail('unavailable', 'OrvenCMS did not start a session. Check the API URL and proxy.');
     }
+    if (!new RegExp(`^${USER_ID}$`).test(session.user.id)) {
+      // The cookie could not hold it (see `decodeSession`), so the sign-in would not stick.
+      return fail('unavailable', 'OrvenCMS answered with an unexpected user id.');
+    }
     return {
       ok: true,
-      session: { ...issued, csrfToken: session.csrfToken },
+      session: { ...issued, userId: session.user.id, csrfToken: session.csrfToken },
       user: session.user,
     };
   } catch (error) {

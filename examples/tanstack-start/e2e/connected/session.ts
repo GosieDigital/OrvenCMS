@@ -14,6 +14,7 @@ export const VIEWER =
     : undefined;
 
 export const SESSION_COOKIE = '__Host-orven_showcase_session';
+export const ORGANIZATION_COOKIE = '__Host-orven_organization';
 
 /** A documentation-range address per test, so OrvenCMS rate-limits sign-ins per test. */
 export const testAddress = () => `198.51.100.${String(randomInt(1, 255))}`;
@@ -33,9 +34,9 @@ export async function sessionCookie(context: BrowserContext) {
   return (await context.cookies()).find((cookie) => cookie.name === SESSION_COOKIE);
 }
 
-/** The OrvenCMS session inside the showcase cookie (`v1.<kind>.<token>.<csrf>`). */
+/** The OrvenCMS session inside the showcase cookie (`v2.<kind>.<userId>.<token>.<csrf>`). */
 export function apiSessionOf(value: string) {
-  const [, kind, token, csrfToken] = value.split('.');
+  const [, kind, , token, csrfToken] = value.split('.');
   return {
     cookie: `${kind === 'h' ? '__Host-orven_session' : 'orven_session'}=${token ?? ''}`,
     csrfToken: csrfToken ?? '',
@@ -67,4 +68,20 @@ export async function apiSession() {
     get: async <T>(path: string) => (await (await call('GET', path)).json()) as T,
     logout: () => call('POST', '/v1/auth/logout'),
   };
+}
+
+export const SECOND_ORG = 'Showcase Second Org';
+
+/**
+ * A second organization for the switcher. Needs the platform:create-organization grant on the
+ * owner (`pnpm --filter @orven/server admin platform-grant`); without it, tests that need two
+ * organizations skip themselves.
+ */
+export async function ensureSecondOrganization() {
+  const api = await apiSession();
+  const { data } = await api.get<{ data: { name: string }[] }>('/v1/organizations');
+  if (!data.some((org) => org.name === SECOND_ORG)) {
+    await api.call('POST', '/v1/organizations', { name: SECOND_ORG });
+  }
+  await api.logout();
 }

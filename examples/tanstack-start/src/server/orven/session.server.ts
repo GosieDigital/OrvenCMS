@@ -19,12 +19,24 @@ export const SESSION_COOKIE = {
   insecure: 'orven_showcase_session',
 };
 
-/** Showcase cookie holding the chosen organization id (a preference, re-checked per request). */
-export const ORGANIZATION_COOKIE = 'orven_organization';
+/**
+ * Showcase cookie holding the chosen organization id (a preference, re-checked per request).
+ * `__Host-` keeps sibling subdomains from setting it (cookie tossing).
+ */
+export const ORGANIZATION_COOKIE = {
+  secure: '__Host-orven_organization',
+  insecure: 'orven_organization',
+};
 
 export interface StoredSession {
   /** Which OrvenCMS cookie name the API issued (depends on its `ORVEN_COOKIE_SECURE`). */
   apiCookie: ApiSessionCookie;
+  /**
+   * The OrvenCMS user the session belongs to, as the login response named them. Not a
+   * credential and never used for authorization (the API decides who the token belongs to);
+   * it lets the server notice that a tab still shows another account (`TabContextChangedError`).
+   */
+  userId: string;
   /** The OrvenCMS session token. A credential: never logged, never sent to the browser's JS. */
   token: string;
   /** The session's CSRF token, sent as `X-Orven-CSRF` on unsafe API requests. */
@@ -33,20 +45,31 @@ export interface StoredSession {
 
 /** Tokens are 32 random bytes in base64url (`generateToken()` in `@orven/auth`). */
 const TOKEN = '[A-Za-z0-9_-]{20,200}';
-const VALUE = new RegExp(`^v1\\.(h|p)\\.(${TOKEN})\\.(${TOKEN})$`);
+/** OrvenCMS ids are UUIDs (v7). */
+export const USER_ID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+/**
+ * `v2.<h|p>.<userId>.<token>.<csrf>`. `v1` values (without the user) from before Phase 3A.1
+ * count as no session, so those visitors sign in once more.
+ */
+const VALUE = new RegExp(`^v2\\.(h|p)\\.(${USER_ID})\\.(${TOKEN})\\.(${TOKEN})$`);
 
 export function encodeSession(session: StoredSession): string {
   const kind = session.apiCookie === '__Host-orven_session' ? 'h' : 'p';
-  return `v1.${kind}.${session.token}.${session.csrfToken}`;
+  return `v2.${kind}.${session.userId}.${session.token}.${session.csrfToken}`;
 }
 
 /** Parses the cookie value; anything malformed counts as "no session". */
 export function decodeSession(value: string | undefined): StoredSession | undefined {
   const match = value === undefined ? null : VALUE.exec(value);
   if (!match) return undefined;
-  const [, kind, token, csrfToken] = match;
-  if (token === undefined || csrfToken === undefined) return undefined;
-  return { apiCookie: kind === 'h' ? '__Host-orven_session' : 'orven_session', token, csrfToken };
+  const [, kind, userId, token, csrfToken] = match;
+  if (userId === undefined || token === undefined || csrfToken === undefined) return undefined;
+  return {
+    apiCookie: kind === 'h' ? '__Host-orven_session' : 'orven_session',
+    userId,
+    token,
+    csrfToken,
+  };
 }
 
 /**
@@ -75,6 +98,9 @@ export interface CookiePolicy {
 export const sessionCookieName = (policy: CookiePolicy) =>
   policy.cookieSecure ? SESSION_COOKIE.secure : SESSION_COOKIE.insecure;
 
+export const organizationCookieName = (policy: CookiePolicy) =>
+  policy.cookieSecure ? ORGANIZATION_COOKIE.secure : ORGANIZATION_COOKIE.insecure;
+
 /**
  * Attributes of every showcase cookie. `SameSite=Lax` (not Strict) so that following a link
  * into the showcase still renders the signed-in page; state changes only happen through server
@@ -97,13 +123,13 @@ export function writeSession(policy: CookiePolicy, session: StoredSession): void
 export function clearSession(policy: CookiePolicy): void {
   const attributes = cookieAttributes(policy);
   deleteCookie(sessionCookieName(policy), attributes);
-  deleteCookie(ORGANIZATION_COOKIE, attributes);
+  deleteCookie(organizationCookieName(policy), attributes);
 }
 
-export function readOrganizationPreference(): string | undefined {
-  return getCookie(ORGANIZATION_COOKIE);
+export function readOrganizationPreference(policy: CookiePolicy): string | undefined {
+  return getCookie(organizationCookieName(policy));
 }
 
 export function writeOrganizationPreference(policy: CookiePolicy, organizationId: string): void {
-  setCookie(ORGANIZATION_COOKIE, organizationId, cookieAttributes(policy));
+  setCookie(organizationCookieName(policy), organizationId, cookieAttributes(policy));
 }
