@@ -124,6 +124,19 @@ describe('loadShowcaseConfig', () => {
         }),
       ),
     ).toEqual([expect.stringContaining('must not be false in production')]);
+    // A production build counts as production even without NODE_ENV.
+    expect(
+      problemsOf(() =>
+        loadShowcaseConfig(
+          {
+            ORVEN_SHOWCASE_MODE: 'connected',
+            ORVEN_API_URL: 'https://cms.example.com',
+            ORVEN_SHOWCASE_COOKIE_SECURE: 'false',
+          },
+          { production: true },
+        ),
+      ),
+    ).toEqual([expect.stringContaining('must not be false in production')]);
     expect(
       problemsOf(() =>
         connected({ ORVEN_API_URL: 'https://x.test', ORVEN_SHOWCASE_COOKIE_SECURE: 'yes' }),

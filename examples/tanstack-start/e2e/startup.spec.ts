@@ -69,6 +69,21 @@ test.describe('production start-up (fail closed)', () => {
     expect(outcome.output).toContain('ORVEN_SHOWCASE_MODE must be one of demo, connected.');
   });
 
+  test('refuses insecure cookies: production needs HTTPS', async () => {
+    const outcome = await startPreview(
+      {
+        ORVEN_SHOWCASE_MODE: 'connected',
+        ORVEN_API_URL: 'https://cms.example.com',
+        ORVEN_SHOWCASE_COOKIE_SECURE: 'false',
+      },
+      3195,
+    );
+    expect(outcome.stillRunning).toBe(false);
+    expect(outcome.output).toContain(
+      'ORVEN_SHOWCASE_COOKIE_SECURE must not be false in production',
+    );
+  });
+
   test('refuses an incomplete connected configuration', async () => {
     const outcome = await startPreview({ ORVEN_SHOWCASE_MODE: 'connected' }, 3194);
     expect(outcome.stillRunning).toBe(false);
