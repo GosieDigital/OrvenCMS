@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Security and reliability (production hardening Phase 3)
 
+- **Owner decision briefs**: `docs/audits/PHASE3_CONTINUATION.md` section 3 adds briefs for the
+  open decisions D6, D8, D9, D10, D13 and D14 (question, current behaviour, alternatives,
+  security, compatibility, effort, what is blocked). Documentation only; no decision is taken.
 - **SEC-07, SEC-11, identity hardening (P3-08)**:
   - OIDC: when a token carries an `email` that is not verified, the address stored for that user
     is now cleared (it was kept before), so a stale address no longer identifies the member when

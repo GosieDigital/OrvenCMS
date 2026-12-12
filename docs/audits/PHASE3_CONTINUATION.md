@@ -183,6 +183,176 @@ deleting a dish or content entry that other content references (recommended, con
 delete), or warn and allow? Without it GAS-03 stays open: deleting a dish that live pages reference
 silently drops it from delivery and makes drafts unsaveable.
 
+### Open decisions: briefs for D6, D8, D9, D10, D13 and D14
+
+These six decisions are **open**. The briefs below prepare them; they do not take them. Until the
+owner records a decision (here and in `PHASE3_EXECUTION_PLAN.md` section 9), no code that commits
+to one of them is merged. Each brief says what can still be done without the decision.
+
+### D6 – Reject nested `access` in content schemas (CNT-06 interim; blocks P3-13)
+
+- **Question**: as an interim fix for CNT-06, should schema registration refuse a nested field
+  (inside a component, block or array) that declares `access`, until recursive enforcement exists?
+- **Current behaviour**: `definitions.ts` accepts `access: { update: '<permission>' }` on any field;
+  `registry.ts` only checks that the permission exists. The service enforces `access` on top-level
+  fields only (`checkFineGrainedAccess`). A nested `access` is accepted and silently **not**
+  enforced: an editor without the named permission can change that value (register CNT-06,
+  reproduced). No built-in schema uses nested `access` today.
+- **Alternatives**:
+  - (a) Reject at registration (seal time) with a clear error naming the field path. Smallest change;
+    turns a silent bypass into a startup error.
+  - (b) Enforce `access` recursively (objects, components, blocks; arrays need stable item ids
+    first). The complete fix, but larger, and array semantics need design.
+  - (c) Accept with a startup warning and document the limitation. The bypass stays.
+  - (d) Leave as is.
+- **Recommendation (from the assessment)**: (a) now, (b) later as product work.
+- **Security**: (a) and (b) close the bypass; (c) and (d) keep an authorization bypass for any
+  third-party schema that relies on nested `access`.
+- **Compatibility**: (a) is breaking for a plugin or local schema that declares nested `access`: the
+  server refuses to start until the schema is changed (move the flag to the top-level field, or
+  remove it). Because those declarations are not enforced today, removing them changes no
+  effective permission. A CHANGELOG entry and the error message must say this.
+- **Effort**: (a) small (registry check, tests, docs); (b) medium to large.
+- **If not decided**: CNT-06 stays Medium and open; the content guide must keep warning that nested
+  `access` is not enforced.
+- **Without the decision**: documentation of the limitation, and a test that pins today's
+  behaviour, can be added; neither rejects anything.
+- **Blocks**: P3-13.
+
+### D8 – Observability stack (OPS-10; blocks P3-15)
+
+- **Question**: which metrics/tracing interface does the server ship, and is error reporting
+  built in?
+- **Current behaviour**: structured JSON logs with redaction, validated request IDs, liveness and
+  readiness probes. No metrics, no traces, no error-reporting hook. Request IDs do not reach
+  database queries or plugins.
+- **Alternatives**:
+  - (a) OpenTelemetry SDK (HTTP, `pg` instrumentation), OTLP exporter, off unless configured;
+    optional Prometheus exporter for metrics.
+  - (b) Prometheus `/metrics` only (no traces); must not be served on the public listener without
+    protection.
+  - (c) A vendor-neutral error-reporting hook (callback/port) with no provider bundled, alone or
+    combined with (a) or (b).
+  - (d) Logs only; document log-based monitoring.
+- **Recommendation (from the assessment)**: (a) with the optional Prometheus exporter; error
+  reporting through a hook, no bundled provider.
+- **Security**: any metrics endpoint must not be public (separate port or authentication); traces
+  and error reports must reuse the log redaction (no tokens, passwords, cookies, preview secrets);
+  sending telemetry to a third party is an operator choice and must be off by default.
+- **Operations / compatibility**: new optional environment variables (Zod config, `.env.example`);
+  dependency footprint (OpenTelemetry packages) and image size; no behaviour change when disabled.
+- **Effort**: medium.
+- **If not decided**: OPS-10 stays open; a single self-hosted node is still operable with logs and
+  probes (not a release blocker for that case; blocker for hosted/cloud, per the register).
+- **Without the decision**: passing the request ID to plugins and into database error logs is
+  independent of D8 and can be done.
+- **Blocks**: P3-15 (which also depends on P3-11).
+
+### D9 – Backup targets: RPO/RTO, retention, PITR (OPS-13; blocks P3-12)
+
+- **Question**: which recovery targets does the project document and test for self-hosted
+  deployments, and is point-in-time recovery (PITR) part of the baseline?
+- **Current behaviour**: `docs/guides/docker-deployment.md` documents manual `pg_dump`/`pg_restore`
+  and a media `tar` stream, exercised manually once. No schedule, no retention, no WAL/PITR
+  guidance, no consistent database + media snapshot, no restore drill in CI.
+- **Alternatives**:
+  - (a) Baseline RPO ≤ 24 h / RTO ≤ 4 h: a scheduled daily `pg_dump` and media archive, a documented
+    retention (for example 7 daily, 4 weekly), a scripted restore and a recorded restore drill.
+  - (b) (a) plus PITR guidance (WAL archiving, for example with a PostgreSQL backup tool) for
+    operators that need an RPO below 24 h.
+  - (c) Leave targets to the operator; document only the mechanisms.
+- **Recommendation (from the assessment)**: (a) as the documented baseline; (b) as optional
+  guidance.
+- **Integrity**: the database and media must be backed up so they restore consistently (database
+  first, then media, or a quiesced window); a restore must not resurrect deleted media or lose
+  uploads silently. The mandate requires an actual restore test for any backup change.
+- **Operations**: schedule and retention need disk space; dumps contain personal data and password
+  hashes (encrypt at rest, restrict access); the drill takes about an hour to script and record.
+- **Effort**: small to medium for (a); medium for (b).
+- **If not decided**: release criterion 7 (restore drill with the RPO/RTO from D9) stays unmet.
+- **Without the decision**: none of P3-12's acceptance can be met, because the drill is measured
+  against the targets.
+- **Blocks**: P3-12, release criterion 7.
+
+### D10 – Rate-limit store and reverse-proxy responsibility (ARC-08; blocks P3-11)
+
+- **Question**: for multi-replica deployments, where do rate-limit counters live, and is
+  denial-of-service protection for unauthenticated routes delegated to the reverse proxy?
+- **Current behaviour**: the limiter is in-process (per replica, reset on restart) and covers login,
+  setup and password change. Account lockout and known-device counters (P3-09, if merged) live in
+  PostgreSQL and are shared across replicas. Public delivery, `/preview`, `/media/*`, uploads and the
+  authenticated API have no application limit.
+- **Alternatives**:
+  - (a) Document required proxy/edge limits now (with examples for common proxies); keep the
+    in-process limiter; add a limiter port with a PostgreSQL store later.
+  - (b) Limiter port with a PostgreSQL store now (no new infrastructure; write load per counted
+    request).
+  - (c) Limiter port with a Redis store (new mandatory or optional dependency for multi-replica
+    deployments).
+  - (d) Single replica only, documented.
+- **Recommendation (from the assessment)**: (a) now, PostgreSQL-backed store later.
+- **Security**: with more than one replica, per-IP login limits multiply by the replica count
+  (account lockout does not, because it is in PostgreSQL); unauthenticated delivery can be used to
+  load the database (PERF-01) unless a proxy limits it.
+- **Operations**: (a) shifts responsibility to the operator and must be stated in the deployment
+  guide; (c) adds a service to run and secure; (b) adds database writes.
+- **Effort**: (a) small (documentation); (b) medium; (c) medium plus operations.
+- **If not decided**: ARC-08 stays open; multi-replica deployments have weaker per-IP limits than
+  documented for a single node.
+- **Without the decision**: PERF-01's column projection is independent of D10 and can be done.
+- **Blocks**: P3-11 (and P3-15, which depends on it).
+
+### D13 – Media delete as a two-phase tombstone (DB-04c, DB-06; blocks P3-10a)
+
+- **Question**: change the **existing** media delete into the two-phase workflow of
+  `PHASE3_EXECUTION_PLAN.md` section 6 (mark `deleting`, delete the file, delete the row)?
+- **Current behaviour**: the row is deleted first, then the file. If the file delete fails the
+  client gets 500 after the row is gone, and the orphaned file stays publicly served (`/media/*`
+  never consults the database, MED-01).
+- **Alternatives**:
+  - (a) Two-phase tombstone: a failed file removal leaves the asset in `deleting`, hidden from lists
+    and unreferenceable, and returns 503 "deletion pending; retry"; a retry or reconciliation
+    finishes it.
+  - (b) File first, then row: a failed row delete leaves a row pointing at a missing file (broken
+    image in content) instead of an orphan.
+  - (c) Keep today's order; rely on reconciliation (P3-10b) to find orphaned files.
+- **Recommendation (from the plan)**: (a).
+- **Integrity / security**: (a) makes every step retryable and never leaves an unknown orphan; (c)
+  keeps public orphans until reconciliation runs.
+- **Compatibility**: (a) adds an additive migration (`deletion_requested_at`; note the next free
+  migration number, since `0008` is used by known devices in P3-09), a new 503 response on the
+  delete route (OpenAPI, SDK, admin message), and list filtering. The down migration must refuse
+  while rows are in `deleting`.
+- **Effort**: medium.
+- **If not decided**: DB-04(c) and DB-06 (media part) stay open; orphans need manual cleanup.
+- **Without the decision**: nothing of P3-10a; P3-10b report-only mode depends on its state model
+  only for class (a) (rows stuck in `deleting`).
+- **Blocks**: P3-10a, P3-10b, P3-17 (sequenced after P3-10a).
+
+### D14 – Orphan reconciliation may delete files (blocks P3-10b apply mode)
+
+- **Question**: may `orven media reconcile` delete stored files, and under which safeguards?
+- **Current behaviour**: there is no reconciliation tool. Orphaned files (no row) stay on disk or in
+  the bucket and are publicly served.
+- **Alternatives**:
+  - (a) Report-only by default; deletion only with an explicit `--apply`, only for files without a
+    row that are older than a grace period (default 24 h, so in-flight uploads are never touched),
+    with a dry-run listing first.
+  - (b) Report-only, never delete; operators remove files by hand.
+  - (c) Delete automatically on a schedule.
+- **Recommendation (from the plan)**: (a).
+- **Integrity**: this is a new deletion capability. Risks: deleting a file whose row was created
+  after the listing (mitigated by the grace period and a re-check per file), or a file of another
+  deployment sharing the same bucket prefix (must be documented: the prefix belongs to one
+  deployment). Restoring from a backup with a newer media volume than database would make files look
+  orphaned; the runbook must say to reconcile only after a consistent restore.
+- **Operations**: needs an optional `list(prefix)` on the storage adapter (local and S3); third-party
+  adapters keep compiling and get report-unavailable.
+- **Effort**: medium (CLI, adapter listing, integration tests per class).
+- **If not decided**: report-only reconciliation can still ship (it deletes nothing); `--apply`
+  cannot.
+- **Blocks**: P3-10b apply mode only.
+
 ## 4. P3-03b design – Docker job in CI
 
 Goal: every PR proves that the image builds, starts with the hardened compose settings, migrates,
