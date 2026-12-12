@@ -60,3 +60,60 @@ describe('applyFrameProtection', () => {
     expect(headers.get('x-frame-options')).toBe('DENY');
   });
 });
+
+/**
+ * Behaviour of the configured CSRF middleware, run directly. These pin the options in
+ * `start.ts`: allowing requests without an origin check, widening `secFetchSite`, turning off
+ * `referer` or dropping the server-function filter each make one of these fail.
+ */
+describe('csrfMiddleware', () => {
+  const ORIGIN = 'https://showcase.example';
+  const NEXT = Symbol('next');
+
+  type Run = (ctx: {
+    request: Request;
+    handlerType: 'serverFn' | 'router';
+    next: () => unknown;
+  }) => unknown;
+  const run = csrfMiddleware.options.server as unknown as Run;
+
+  async function call(
+    headers: Record<string, string>,
+    handlerType: 'serverFn' | 'router' = 'serverFn',
+  ): Promise<'allowed' | number> {
+    const request = new Request(`${ORIGIN}/_serverFn/abc`, { method: 'POST', headers });
+    const result = await run({ request, handlerType, next: () => NEXT });
+    if (result === NEXT) return 'allowed';
+    if (result instanceof Response) return result.status;
+    throw new Error('unexpected middleware result');
+  }
+
+  it('allows same-origin server-function calls', async () => {
+    expect(await call({ 'sec-fetch-site': 'same-origin' })).toBe('allowed');
+    expect(await call({ origin: ORIGIN })).toBe('allowed');
+    expect(await call({ referer: `${ORIGIN}/editor/1` })).toBe('allowed');
+  });
+
+  it('refuses cross-site and same-site calls by Sec-Fetch-Site, even with a matching Origin', async () => {
+    expect(await call({ 'sec-fetch-site': 'cross-site' })).toBe(403);
+    expect(await call({ 'sec-fetch-site': 'same-site' })).toBe(403);
+    expect(await call({ 'sec-fetch-site': 'none' })).toBe(403);
+    expect(await call({ 'sec-fetch-site': 'cross-site', origin: ORIGIN })).toBe(403);
+  });
+
+  it('refuses a foreign Origin or Referer', async () => {
+    expect(await call({ origin: 'https://evil.example' })).toBe(403);
+    expect(await call({ origin: 'null' })).toBe(403);
+    expect(await call({ referer: 'https://evil.example/' })).toBe(403);
+    // A prefix of the origin is not the origin.
+    expect(await call({ referer: `${ORIGIN}.evil.example/` })).toBe(403);
+  });
+
+  it('refuses a call that carries no origin information at all', async () => {
+    expect(await call({})).toBe(403);
+  });
+
+  it('does not check page requests, so links from other sites still open pages', async () => {
+    expect(await call({ 'sec-fetch-site': 'cross-site' }, 'router')).toBe('allowed');
+  });
+});

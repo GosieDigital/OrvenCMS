@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ConfigurationError, loadShowcaseConfig } from './config.server';
+import { ConfigurationError, isProductionRuntime, loadShowcaseConfig } from './config.server';
 
 const connected = (env: Record<string, string | undefined>) =>
   loadShowcaseConfig({ ORVEN_SHOWCASE_MODE: 'connected', ...env });
@@ -14,8 +14,49 @@ function problemsOf(run: () => unknown): string[] {
   throw new Error('expected a ConfigurationError');
 }
 
+describe('loadShowcaseConfig in production (fail closed)', () => {
+  const prod = (env: Record<string, string | undefined>) =>
+    loadShowcaseConfig(env, { production: true });
+
+  it('refuses to start without an explicit mode, instead of falling back to the demo', () => {
+    const expected = ['ORVEN_SHOWCASE_MODE must be set in production (one of demo, connected).'];
+    expect(problemsOf(() => prod({}))).toEqual(expected);
+    expect(problemsOf(() => prod({ ORVEN_SHOWCASE_MODE: '' }))).toEqual(expected);
+    expect(problemsOf(() => prod({ ORVEN_SHOWCASE_MODE: '   ' }))).toEqual(expected);
+    // Connected settings without the mode are not taken as a choice of mode either.
+    expect(problemsOf(() => prod({ ORVEN_API_URL: 'https://cms.example.com' }))).toEqual(expected);
+  });
+
+  it('refuses invalid modes', () => {
+    for (const mode of ['live', 'Demo', ' demo', 'true']) {
+      expect(problemsOf(() => prod({ ORVEN_SHOWCASE_MODE: mode }))).toEqual([
+        'ORVEN_SHOWCASE_MODE must be one of demo, connected.',
+      ]);
+    }
+  });
+
+  it('accepts an explicit connected mode', () => {
+    expect(
+      prod({ ORVEN_SHOWCASE_MODE: 'connected', ORVEN_API_URL: 'https://cms.example.com' }),
+    ).toMatchObject({ mode: 'connected', apiUrl: 'https://cms.example.com', cookieSecure: true });
+  });
+
+  it('accepts an explicit demo: the operator chose it', () => {
+    expect(prod({ ORVEN_SHOWCASE_MODE: 'demo' })).toEqual({ mode: 'demo' });
+  });
+
+  it('treats NODE_ENV=production as production when no option is given', () => {
+    expect(problemsOf(() => loadShowcaseConfig({ NODE_ENV: 'production' }))).toEqual([
+      'ORVEN_SHOWCASE_MODE must be set in production (one of demo, connected).',
+    ]);
+    expect(isProductionRuntime({ NODE_ENV: 'production' })).toBe(true);
+    // Vitest runs a development build, so only NODE_ENV can make it production here.
+    expect(isProductionRuntime({ NODE_ENV: 'test' })).toBe(false);
+  });
+});
+
 describe('loadShowcaseConfig', () => {
-  it('defaults to the demo, which needs no credentials', () => {
+  it('defaults to the demo outside production, which needs no credentials', () => {
     expect(loadShowcaseConfig({})).toEqual({ mode: 'demo' });
     expect(loadShowcaseConfig({ ORVEN_SHOWCASE_MODE: '  ' })).toEqual({ mode: 'demo' });
     // Connected settings alone never switch the mode.
