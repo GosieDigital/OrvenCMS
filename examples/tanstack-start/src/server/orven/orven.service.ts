@@ -214,16 +214,25 @@ export async function saveEntry(
 
 export type EntryAction = 'publish' | 'unpublish' | 'delete';
 
+/** Publishing names the draft revision the user saw, so a newer draft is never published unseen. */
+export type EntryChange =
+  | { id: string; action: 'publish'; revision: number }
+  | { id: string; action: 'unpublish' | 'delete' };
+
 export async function changeEntry(
   ctx: OrvenContext,
-  input: { id: string; action: EntryAction },
+  input: EntryChange,
 ): Promise<ServiceResult<{ entry: ContentEntryDto | null }>> {
   const { client, organization } = ctx;
   try {
     switch (input.action) {
       case 'publish':
-        // Without a revision the server publishes the current draft.
-        return { ok: true, entry: await client.content.entries.publish(organization.id, input.id) };
+        return {
+          ok: true,
+          entry: await client.content.entries.publish(organization.id, input.id, {
+            revision: input.revision,
+          }),
+        };
       case 'unpublish':
         return {
           ok: true,

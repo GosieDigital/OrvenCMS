@@ -396,6 +396,18 @@ export function createFakeOrven(options: FakeOrvenOptions = {}) {
         return json(204, undefined);
       }
       if (!allowed('content:publish')) return problem(403, 'forbidden', 'Missing permission');
+      if (action === '/publish') {
+        const body = (await request.json()) as { revision?: number };
+        if (body.revision !== entry.revision) {
+          return problem(
+            409,
+            'conflict',
+            'The entry was changed by someone else; reload and retry',
+            undefined,
+            { reason: 'stale_revision', details: { currentRevision: entry.revision } },
+          );
+        }
+      }
       const next =
         action === '/publish'
           ? {

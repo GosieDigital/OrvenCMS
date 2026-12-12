@@ -304,7 +304,12 @@ describe('content', () => {
     const { context, fake } = setup();
     const ctx = await context();
     const { entry } = await createPost(ctx);
-    expect(await changeEntry(ctx, { id: entry.id, action: 'publish' })).toMatchObject({
+    expect(
+      await changeEntry(ctx, { id: entry.id, action: 'publish', revision: entry.revision + 1 }),
+    ).toMatchObject({ ok: false, code: 'conflict' });
+    expect(
+      await changeEntry(ctx, { id: entry.id, action: 'publish', revision: entry.revision }),
+    ).toMatchObject({
       ok: true,
       entry: { status: 'published' },
     });

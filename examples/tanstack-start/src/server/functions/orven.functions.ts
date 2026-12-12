@@ -114,7 +114,12 @@ export const saveOrvenEntryFn = createServerFn({ method: 'POST' })
   .handler(({ data }) => write((ctx) => saveEntry(ctx, data)));
 
 export const changeOrvenEntryFn = createServerFn({ method: 'POST' })
-  .validator(z.object({ id, action: z.enum(['publish', 'unpublish', 'delete']) }))
+  .validator(
+    z.discriminatedUnion('action', [
+      z.object({ id, action: z.literal('publish'), revision: z.number().int().positive() }),
+      z.object({ id, action: z.enum(['unpublish', 'delete']) }),
+    ]),
+  )
   .handler(({ data }) => write((ctx) => changeEntry(ctx, data)));
 
 export const listOrvenMediaFn = createServerFn({ method: 'GET' })

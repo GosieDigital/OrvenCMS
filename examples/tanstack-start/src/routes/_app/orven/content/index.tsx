@@ -117,13 +117,18 @@ function ConnectedContentPage() {
   // A mutation, so that a session-ended redirect reaches the router's mutation cache, which
   // sends the user to sign-in with a return path.
   const { mutateAsync: changeEntry } = useMutation({
-    mutationFn: (input: { id: string; action: EntryAction }) => changeOrvenEntryFn({ data: input }),
+    mutationFn: (input: Parameters<typeof changeOrvenEntryFn>[0]['data']) =>
+      changeOrvenEntryFn({ data: input }),
   });
   const runAction = useCallback(
     async (entry: ContentEntrySummaryDto, action: EntryAction) => {
       let result: Awaited<ReturnType<typeof changeOrvenEntryFn>>;
       try {
-        result = await changeEntry({ id: entry.id, action });
+        result = await changeEntry(
+          action === 'publish'
+            ? { id: entry.id, action, revision: entry.revision }
+            : { id: entry.id, action },
+        );
       } catch (error) {
         if (!isRedirect(error)) toast.error('Not changed', { description: 'Try again.' });
         return;
