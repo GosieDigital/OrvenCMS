@@ -262,16 +262,17 @@ export function publicAuthRoutes(options: AuthRouteOptions) {
     .openapi(loginRoute, async (c) => {
       const credentials = c.req.valid('json');
       const ip = options.clientIp(c);
-      // SEC-05 (P3-09): only failures count, and only for clients without a
-      // known device of the account. There is no per-email limiter: the
-      // account lock bounds guessing, and the known device keeps the owner in.
-      const key = `login-ip:${ip}`;
+      // SEC-05 (P3-09): every attempt is counted before the password check
+      // and a success is refunded, so only failures use up the budget, even in
+      // a concurrent burst. Known devices of the account are exempt. There is
+      // no per-email limiter: the account lock (reserved before the check too)
+      // bounds guessing, and the known device keeps the owner in.
       const login = await accounts.sessions.login(credentials, {
         userAgent: c.req.header('user-agent') ?? null,
         deviceToken: getCookie(c, options.deviceCookieName) ?? null,
         limiter: {
-          check: () => options.loginLimiter.check(key),
-          recordFailure: () => options.loginLimiter.record(key),
+          reserve: () => options.loginLimiter.hit(`login-ip:${ip}`),
+          release: () => options.loginLimiter.refund(`login-ip:${ip}`),
         },
       });
       c.get('logger').info('user signed in', { userId: login.user.id });

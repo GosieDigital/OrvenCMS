@@ -136,6 +136,50 @@ describe('known devices keep the owner signed in during a guessing attack (P3-09
     await ok.body?.cancel();
   });
 
+  it('lets at most 10 of a concurrent burst reach the password check (SEC-05)', async () => {
+    const device = await signInForDevice();
+    // 30 simultaneous guesses, each from a new address (no per-address limit applies).
+    const responses = await Promise.all(Array.from({ length: 30 }, () => attempt(WRONG)));
+    for (const response of responses) {
+      expect(response.status).toBe(401);
+      await response.body?.cancel();
+    }
+    const account = await server.database.db
+      .selectFrom('localAccounts')
+      .select(['failedLoginCount', 'lockedUntil'])
+      .where('userId', '=', userId)
+      .executeTakeFirstOrThrow();
+    // Each attempt was counted before its password check, so the lock stopped the rest.
+    expect(account.failedLoginCount).toBe(10);
+    expect(account.lockedUntil).not.toBeNull();
+    const locked = await attempt(ADMIN_PASSWORD);
+    expect(locked.status).toBe(401);
+    await locked.body?.cancel();
+    const owner = await attempt(ADMIN_PASSWORD, { device });
+    expect(owner.status).toBe(200);
+    await owner.body?.cancel();
+  });
+
+  it('gives a burst through one device only its 5 attempts, then treats it as unknown', async () => {
+    const device = await signInForDevice();
+    const ip = '198.51.100.99';
+    const statuses = await Promise.all(
+      Array.from({ length: 20 }, async () => {
+        const response = await attempt(WRONG, { device, ip });
+        await response.body?.cancel();
+        return response.status;
+      }),
+    );
+    // 5 trusted attempts, then the 10-failure per-address budget, then 429.
+    expect(statuses.filter((status) => status === 401)).toHaveLength(15);
+    expect(statuses.filter((status) => status === 429)).toHaveLength(5);
+    const token = decodeURIComponent(device.slice(DEVICE_COOKIE.length + 1));
+    const hash = createHash('sha256').update(token).digest('base64url');
+    expect((await devices()).some((row) => row.tokenHash === hash)).toBe(false);
+    // Clear the lock these guesses caused, for the next test.
+    await server.application.accounts.recovery.resetPassword(EMAIL, ADMIN_PASSWORD);
+  });
+
   it('revokes every device on operator password reset', async () => {
     await signInForDevice();
     expect((await devices()).length).toBeGreaterThan(0);

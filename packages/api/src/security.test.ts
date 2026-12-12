@@ -30,19 +30,23 @@ describe('rate limiter', () => {
     expect(() => limiter.hit('login-email:victim@example.com')).toThrow(RateLimitError);
   });
 
-  it('checks without counting and records without throwing (failures-only budgets)', () => {
+  it('refunds a hit of the current window only', () => {
     let time = 0;
     const limiter = createRateLimiter({ limit: 2, windowMs: 1000, now: () => time });
-    limiter.check('login-ip:a');
-    limiter.check('login-ip:a');
-    limiter.record('login-ip:a');
-    limiter.check('login-ip:a');
-    limiter.record('login-ip:a');
-    // Recording past the limit never throws; checking does.
-    expect(() => limiter.record('login-ip:a')).not.toThrow();
-    expect(() => limiter.check('login-ip:a')).toThrow(RateLimitError);
-    expect(() => limiter.check('login-ip:b')).not.toThrow();
+    limiter.hit('login-ip:a');
+    limiter.refund('login-ip:a');
+    limiter.hit('login-ip:a');
+    limiter.hit('login-ip:a');
+    expect(() => limiter.hit('login-ip:a')).toThrow(RateLimitError);
+    // Refunding never goes below zero or into another window.
+    limiter.refund('login-ip:b');
+    limiter.hit('login-ip:b');
+    limiter.hit('login-ip:b');
+    expect(() => limiter.hit('login-ip:b')).toThrow(RateLimitError);
     time = 1000;
-    expect(() => limiter.check('login-ip:a')).not.toThrow();
+    limiter.refund('login-ip:a');
+    limiter.hit('login-ip:a');
+    limiter.hit('login-ip:a');
+    expect(() => limiter.hit('login-ip:a')).toThrow(RateLimitError);
   });
 });

@@ -156,15 +156,16 @@ export const DEVICE_POLICY = {
 } as const;
 
 /**
- * Per-client attempt limiter supplied by the HTTP layer (for example per IP).
- * It is consulted only for attempts that are not from a known device of the
- * account, and only failures are recorded.
+ * Per-client attempt budget supplied by the HTTP layer (for example per IP).
+ * Used only for attempts that are not from a known device of the account.
+ * An attempt is reserved before the password is checked and released again
+ * when it succeeds, so only failures use up the budget, even under bursts.
  */
 export interface LoginAttemptLimiter {
-  /** Throws (e.g. `RateLimitError`) when the client may not try again yet. */
-  check(): void;
-  /** Records one failed attempt. */
-  recordFailure(): void;
+  /** Counts one attempt; throws (e.g. `RateLimitError`) when the budget is used up. */
+  reserve(): void;
+  /** Gives back the attempt of a successful sign-in. */
+  release(): void;
 }
 
 export interface LoginMeta {
@@ -402,6 +403,7 @@ export function createAccountsService(deps: AccountsServiceDependencies) {
       const credentials = parse(loginInputSchema, input, 'credentials');
       const failure = new AuthenticationError('Invalid email or password');
       const timestamp = now();
+      const policy = { now: timestamp, ...LOCKOUT_POLICY };
       const presented = meta.deviceToken;
       const [account, device] = await Promise.all([
         deps.accounts.findLocalAccountByEmail(credentials.email),
@@ -409,43 +411,52 @@ export function createAccountsService(deps: AccountsServiceDependencies) {
           ? deps.sessions.findDeviceByTokenHash(hashToken(presented))
           : Promise.resolve(null),
       ]);
-      const trusted =
+      // Every budget is reserved atomically BEFORE the password is checked, so
+      // a burst of concurrent attempts cannot all pass a check read earlier.
+      let trustedDevice: { id: string; attempts: number; expiresAt: Date } | null = null;
+      if (
         account !== null &&
         device !== null &&
         device.userId === account.userId &&
-        device.expiresAt > timestamp;
-      if (!trusted) meta.limiter?.check();
+        device.expiresAt > timestamp
+      ) {
+        const attempts = await deps.sessions.reserveDeviceAttempt(
+          device.id,
+          DEVICE_POLICY.maxFailures,
+        );
+        if (attempts === null) {
+          // Used up its attempts since the last success: revoked.
+          await deps.sessions.deleteDevice(device.id);
+        } else {
+          trustedDevice = { id: device.id, attempts, expiresAt: device.expiresAt };
+        }
+      }
+      // Untrusted clients: the caller's per-client budget (throws when used up).
+      if (!trustedDevice) meta.limiter?.reserve();
       if (!account) {
         await verifyDummyPassword(credentials.password);
-        // SEC-10: the same database write as a known account's failure (it
-        // matches no row), so timing does not reveal registered addresses.
-        await deps.accounts.recordLoginFailure(generateId(), {
-          now: timestamp,
-          ...LOCKOUT_POLICY,
-        });
-        meta.limiter?.recordFailure();
+        // SEC-10: the same database write as a known account (it matches no
+        // row), so timing does not reveal registered addresses.
+        await deps.accounts.reserveLoginAttempt(generateId(), policy);
         throw failure;
       }
-      // A known device of this account ignores the account lock (SEC-05).
-      const locked = !trusted && account.lockedUntil !== null && account.lockedUntil > timestamp;
+      // A known device of this account ignores the account lock (SEC-05);
+      // everyone else reserves one of the account's attempts first.
+      const allowed =
+        trustedDevice !== null || (await deps.accounts.reserveLoginAttempt(account.userId, policy));
+      // Verified even when locked, so a locked account answers at the same speed.
       const valid = await verifyPassword(credentials.password, account.passwordHash);
-      if (locked || !valid) {
-        if (!locked) {
-          // Counted and locked atomically by the repository; a lock that has
-          // expired restarts the count, so one more failure does not re-lock.
-          await deps.accounts.recordLoginFailure(account.userId, {
-            now: timestamp,
-            ...LOCKOUT_POLICY,
-          });
-        }
-        if (trusted) {
-          // A stolen device token gives a few guesses at most, then it is revoked.
-          await deps.sessions.recordDeviceFailure(device.id, DEVICE_POLICY.maxFailures);
-        } else {
-          meta.limiter?.recordFailure();
+      if (!allowed || !valid) {
+        if (trustedDevice) {
+          // Still counts toward the account lock that other clients see.
+          await deps.accounts.recordLoginFailure(account.userId, policy);
+          if (trustedDevice.attempts >= DEVICE_POLICY.maxFailures) {
+            await deps.sessions.deleteDevice(trustedDevice.id);
+          }
         }
         throw failure;
       }
+      if (!trustedDevice) meta.limiter?.release();
       await deps.accounts.recordLoginSuccess(account.userId);
       if (needsRehash(account.passwordHash, deps.passwordParameters)) {
         await deps.accounts.setPassword(account.userId, await hash(credentials.password));
@@ -454,10 +465,10 @@ export function createAccountsService(deps: AccountsServiceDependencies) {
       if (!user) throw failure;
       let deviceToken: string;
       let deviceExpiresAt: Date;
-      if (trusted) {
-        await deps.sessions.touchDevice(device.id, timestamp);
+      if (trustedDevice) {
+        await deps.sessions.touchDevice(trustedDevice.id, timestamp);
         deviceToken = presented ?? '';
-        deviceExpiresAt = device.expiresAt;
+        deviceExpiresAt = trustedDevice.expiresAt;
       } else {
         deviceToken = generateToken();
         deviceExpiresAt = new Date(timestamp.getTime() + DEVICE_POLICY.ttlMs);

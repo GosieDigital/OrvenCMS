@@ -439,7 +439,7 @@ describe('known devices (P3-09)', () => {
 
     const target = created[3];
     if (!target) throw new Error('device missing');
-    expect(await repos.sessions.recordDeviceFailure(target.id, 5)).toBe(false);
+    expect(await repos.sessions.reserveDeviceAttempt(target.id, 5)).toBe(1);
     const lastUsedAt = new Date(base + 60_000);
     await repos.sessions.touchDevice(target.id, lastUsedAt);
     expect(await repos.sessions.findDeviceByTokenHash(target.tokenHash)).toEqual({
@@ -449,17 +449,50 @@ describe('known devices (P3-09)', () => {
     });
   });
 
-  it('revokes a device exactly once under concurrent failures', async () => {
+  it('grants at most the attempt budget to concurrent reservations of one device', async () => {
     const owner = await user('c@example.com');
     const entry = device(owner.id, new Date());
     await repos.sessions.createDevice(entry, 10);
     const results = await Promise.all(
-      [0, 1, 2, 3, 4, 5, 6].map(() => repos.sessions.recordDeviceFailure(entry.id, 5)),
+      Array.from({ length: 12 }, () => repos.sessions.reserveDeviceAttempt(entry.id, 5)),
     );
-    // Five failures reach the limit; the device is gone whichever order they ran in.
-    expect(results.filter(Boolean).length).toBeGreaterThanOrEqual(1);
+    expect(results.filter((value) => value !== null).sort()).toEqual([1, 2, 3, 4, 5]);
+    expect(await repos.sessions.reserveDeviceAttempt(entry.id, 5)).toBeNull();
+    // A success resets the budget; revoking removes the device.
+    await repos.sessions.touchDevice(entry.id, new Date());
+    expect(await repos.sessions.reserveDeviceAttempt(entry.id, 5)).toBe(1);
+    await repos.sessions.deleteDevice(entry.id);
     expect(await repos.sessions.findDeviceByTokenHash(entry.tokenHash)).toBeNull();
-    expect(await repos.sessions.recordDeviceFailure('not-a-uuid', 5)).toBe(false);
+    expect(await repos.sessions.reserveDeviceAttempt(entry.id, 5)).toBeNull();
+    expect(await repos.sessions.reserveDeviceAttempt('not-a-uuid', 5)).toBeNull();
+  });
+
+  it('lets at most maxFailures concurrent login attempts through per lock window (SEC-05)', async () => {
+    const owner = await user('burst@example.com');
+    const now = new Date();
+    const policy = { now, maxFailures: 10, lockMs: 60_000 };
+    const results = await Promise.all(
+      Array.from({ length: 30 }, () => repos.accounts.reserveLoginAttempt(owner.id, policy)),
+    );
+    expect(results.filter(Boolean)).toHaveLength(10);
+    expect(await repos.accounts.findLocalAccountByUserId(owner.id)).toMatchObject({
+      failedLoginCount: 10,
+      lockedUntil: new Date(now.getTime() + 60_000),
+    });
+    // After the lock expires the count restarts; a success resets it.
+    const later = { ...policy, now: new Date(now.getTime() + 60_001) };
+    expect(await repos.accounts.reserveLoginAttempt(owner.id, later)).toBe(true);
+    expect(await repos.accounts.findLocalAccountByUserId(owner.id)).toMatchObject({
+      failedLoginCount: 1,
+      lockedUntil: null,
+    });
+    await repos.accounts.recordLoginSuccess(owner.id);
+    expect(await repos.accounts.findLocalAccountByUserId(owner.id)).toMatchObject({
+      failedLoginCount: 0,
+    });
+    // Unknown ids change nothing.
+    expect(await repos.accounts.reserveLoginAttempt(generateId(), policy)).toBe(false);
+    expect(await repos.accounts.reserveLoginAttempt('not-a-uuid', policy)).toBe(false);
   });
 
   it('deletes devices per user, on expiry and with the user', async () => {

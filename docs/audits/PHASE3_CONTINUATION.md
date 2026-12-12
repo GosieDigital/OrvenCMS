@@ -364,6 +364,10 @@ flip with timeouts (P3-11, D10). OrvenCMS is **not** production-ready until thos
   the account lock and the per-IP limiter; 5 wrong passwords revoke the device; password change and
   operator reset revoke all devices. All other clients keep the per-IP limit (failures only) and
   the 10-failure / 15-minute lock. The per-email limiter is removed.
+- **Concurrency** (review finding H1): each budget is reserved before the password check in one
+  atomic step (per IP: an in-process counter with a refund on success; account and device: an
+  `UPDATE … RETURNING` that refuses once the limit is reached), so concurrent bursts are bounded
+  like serial attempts.
 - **Why not the backoff planned in section 8**: a per-(IP, account) backoff with no account-wide lock lets
   a distributed guesser try from many addresses. The device approach (OWASP "device cookies") keeps
   the account-wide bound for untrusted clients and only exempts browsers that have proven the

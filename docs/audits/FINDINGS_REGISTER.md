@@ -246,7 +246,10 @@ organizations (bearer and session)`, gastronomy service test). Provisioning, quo
 - **Status (P3-09)**: Mitigated. Known devices (OWASP "device cookies"): a browser that signed in
   keeps a device token (hash stored, migration `0008`); its attempts for that account skip the
   account lock and the per-IP limit, and 5 failures revoke it. The per-IP limiter counts failures
-  only; the per-email limiter is removed. Untrusted clients keep the 10-failure / 15-minute lock and
+  only; the per-email limiter is removed. Every budget (per IP, account, device) is reserved
+  atomically **before** the password check and refunded on success, so a concurrent burst gets no
+  more evaluations than a serial one (review finding H1 on PR #26; burst tests in the service, API,
+  PostgreSQL repository and real-server suites). Untrusted clients keep the 10-failure / 15-minute lock and
   the per-IP limit, so guessing is bounded as before. Verified by service tests, API tests,
   PostgreSQL repository tests and `tests/integration/src/login-abuse.test.ts` (real server). Residual:
   a user without a device (new browser, cleared cookies) can still be locked out for 15 minutes;

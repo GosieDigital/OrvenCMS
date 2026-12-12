@@ -665,6 +665,31 @@ describe('setup wizard and cookie sessions over HTTP', () => {
     ).toBe(429);
   });
 
+  it('counts a concurrent burst before checking passwords (P3-09, SEC-05)', async () => {
+    const { app } = setup({ rateLimits: { login: { limit: 3, windowMs: 60_000 } } });
+    await app.request('/v1/setup', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(setupBody),
+    });
+    const statuses = await Promise.all(
+      Array.from({ length: 40 }, async () => {
+        const response = await app.request('/v1/auth/login', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ email: setupBody.admin.email, password: 'wrong password!!' }),
+        });
+        return response.status;
+      }),
+    );
+    const counts = statuses.reduce<Record<number, number>>((all, status) => {
+      all[status] = (all[status] ?? 0) + 1;
+      return all;
+    }, {});
+    // Only the per-address budget reaches the password check.
+    expect(counts).toEqual({ 401: 3, 429: 37 });
+  });
+
   it('has no setup or password login in cloud mode', async () => {
     const { app } = setup({ mode: 'cloud' });
     expect(await (await app.request('/v1/setup/status')).json()).toMatchObject({

@@ -8,10 +8,12 @@ import { RateLimitError } from '@orven/core';
 export interface RateLimiter {
   /** Counts one hit for `key`; throws `RateLimitError` when over the limit. */
   hit(key: string): void;
-  /** Throws `RateLimitError` when `key` is at the limit, without counting a hit. */
-  check(key: string): void;
-  /** Counts one hit for `key` without throwing (used to count failures only). */
-  record(key: string): void;
+  /**
+   * Takes back one hit of the current window (for an attempt that succeeded),
+   * so only failures use up the budget while every attempt is still counted
+   * before it runs.
+   */
+  refund(key: string): void;
   reset(key: string): void;
 }
 
@@ -81,15 +83,9 @@ export function createRateLimiter(options: {
       const window = count(key, time);
       if (window.count > options.limit) throw new RateLimitError(retryAfter(window, time));
     },
-    check(key) {
-      const time = now();
-      const window = current(key, time);
-      if (window && window.count >= options.limit) {
-        throw new RateLimitError(retryAfter(window, time));
-      }
-    },
-    record(key) {
-      count(key, now());
+    refund(key) {
+      const window = current(key, now());
+      if (window && window.count > 0) window.count -= 1;
     },
     reset(key) {
       windowsFor(key).delete(key);

@@ -236,15 +236,18 @@ describe('known devices (P3-09, SEC-05, SEC-10)', () => {
   const WRONG = 'wrong password!!';
   const maria = (password = PASSWORD) => ({ email: 'maria@example.com', password });
 
+  /** Mirrors the HTTP limiter: counts on reserve, refunds on release. */
   function countingLimiter(limit = Number.POSITIVE_INFINITY) {
-    const state = { checks: 0, failures: 0 };
+    const state = { reserved: 0, released: 0, used: 0 };
     const limiter: LoginAttemptLimiter = {
-      check() {
-        state.checks += 1;
-        if (state.failures >= limit) throw new Error('rate limited');
+      reserve() {
+        if (state.used >= limit) throw new Error('rate limited');
+        state.reserved += 1;
+        state.used += 1;
       },
-      recordFailure() {
-        state.failures += 1;
+      release() {
+        state.released += 1;
+        state.used -= 1;
       },
     };
     return { state, limiter };
@@ -370,22 +373,62 @@ describe('known devices (P3-09, SEC-05, SEC-10)', () => {
     expect(identity.state.devices.size).toBe(0);
   });
 
-  it('consults and charges the client limiter only for untrusted attempts, and only failures', async () => {
+  it('reserves the client budget only for untrusted attempts and refunds successes', async () => {
     const { accounts, device } = await installed();
     const { state, limiter } = countingLimiter();
     await accounts.sessions.login(maria(), { limiter });
-    expect(state).toEqual({ checks: 1, failures: 0 });
+    expect(state).toEqual({ reserved: 1, released: 1, used: 0 });
     await expect(accounts.sessions.login(maria(WRONG), { limiter })).rejects.toThrow();
     await expect(
       accounts.sessions.login({ email: 'nobody@example.com', password: WRONG }, { limiter }),
     ).rejects.toThrow();
-    expect(state).toEqual({ checks: 3, failures: 2 });
+    expect(state).toEqual({ reserved: 3, released: 1, used: 2 });
     // A known device skips the limiter entirely, failures included.
     await expect(
       accounts.sessions.login(maria(WRONG), { deviceToken: device.token, limiter }),
     ).rejects.toThrow(AuthenticationError);
     await accounts.sessions.login(maria(), { deviceToken: device.token, limiter });
-    expect(state).toEqual({ checks: 3, failures: 2 });
+    expect(state).toEqual({ reserved: 3, released: 1, used: 2 });
+  });
+
+  it('bounds a concurrent burst by the account lock, not by the attacker’s concurrency', async () => {
+    const { accounts, identity } = await installed();
+    let verified = 0;
+    const original = identity.accounts.reserveLoginAttempt.bind(identity.accounts);
+    identity.accounts.reserveLoginAttempt = async (userId, policy) => {
+      const allowed = await original(userId, policy);
+      if (allowed) verified += 1;
+      return allowed;
+    };
+    const results = await Promise.allSettled(
+      Array.from({ length: 40 }, () => accounts.sessions.login(maria(WRONG))),
+    );
+    expect(results.every((result) => result.status === 'rejected')).toBe(true);
+    // Only `maxFailures` attempts got past the reservation; the account is locked.
+    expect(verified).toBe(LOCKOUT_POLICY.maxFailures);
+    await expect(accounts.sessions.login(maria())).rejects.toThrow(AuthenticationError);
+  });
+
+  it('bounds a concurrent burst through one device to its attempt budget', async () => {
+    const { accounts, identity, device } = await installed();
+    let trusted = 0;
+    const original = identity.sessions.reserveDeviceAttempt.bind(identity.sessions);
+    identity.sessions.reserveDeviceAttempt = async (id, max) => {
+      const attempts = await original(id, max);
+      if (attempts !== null) trusted += 1;
+      return attempts;
+    };
+    const { state, limiter } = countingLimiter(3);
+    const results = await Promise.allSettled(
+      Array.from({ length: 20 }, () =>
+        accounts.sessions.login(maria(WRONG), { deviceToken: device.token, limiter }),
+      ),
+    );
+    expect(results.every((result) => result.status === 'rejected')).toBe(true);
+    expect(trusted).toBe(DEVICE_POLICY.maxFailures);
+    // The rest were treated as untrusted and hit the client budget.
+    expect(state.reserved).toBe(3);
+    expect(identity.state.devices.size).toBe(0);
   });
 
   it('refuses untrusted clients over the limit before checking the password', async () => {
@@ -399,11 +442,11 @@ describe('known devices (P3-09, SEC-05, SEC-10)', () => {
     ).resolves.toBeDefined();
   });
 
-  it('writes the same failure bookkeeping for unknown and known addresses (SEC-10)', async () => {
+  it('writes the same failure bookkeeping for unknown, known and locked addresses (SEC-10)', async () => {
     const { accounts, identity } = await installed();
     const calls: string[] = [];
-    const original = identity.accounts.recordLoginFailure.bind(identity.accounts);
-    identity.accounts.recordLoginFailure = async (userId, policy) => {
+    const original = identity.accounts.reserveLoginAttempt.bind(identity.accounts);
+    identity.accounts.reserveLoginAttempt = async (userId, policy) => {
       calls.push(userId);
       return original(userId, policy);
     };
@@ -416,6 +459,13 @@ describe('known devices (P3-09, SEC-05, SEC-10)', () => {
     expect(calls).toHaveLength(2);
     // The unknown address wrote against an id that matches no account.
     expect(identity.state.users.has(calls[0] ?? '')).toBe(false);
+    for (let attempt = 1; attempt < LOCKOUT_POLICY.maxFailures; attempt += 1) {
+      await expect(accounts.sessions.login(maria(WRONG))).rejects.toThrow(AuthenticationError);
+    }
+    // Locked: the same single write is attempted.
+    calls.length = 0;
+    await expect(accounts.sessions.login(maria())).rejects.toThrow('Invalid email or password');
+    expect(calls).toHaveLength(1);
   });
 });
 

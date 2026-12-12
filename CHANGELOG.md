@@ -19,8 +19,10 @@ All notable changes to this project are documented here. The format follows
   - Every other client keeps the full protection: 10 failed attempts per 15 minutes per IP, and the
     15-minute lock after 10 failures. **Behaviour change**: the per-IP limit now counts failures
     only, and the per-email limit is removed (the account lock bounds guessing).
-  - Unknown addresses perform the same failure write as known ones, and the dummy password hash is
-    computed at start-up, removing the timing differences of SEC-10.
+  - Every attempt is counted before its password is checked (per IP, per account and per device),
+    and successes are refunded, so concurrent bursts get no more password checks than serial ones.
+  - Unknown and locked addresses perform the same write as an unlocked one, and the dummy password
+    hash is computed at start-up, removing the timing differences of SEC-10.
 - **SEC-07, SEC-11, identity hardening (P3-08)**:
   - OIDC: when a token carries an `email` that is not verified, the address stored for that user
     is now cleared (it was kept before), so a stale address no longer identifies the member when

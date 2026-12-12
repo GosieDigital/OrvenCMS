@@ -86,6 +86,15 @@ export interface AccountRepository {
    * `maxFailures`. An expired lock is cleared; an active lock is kept.
    */
   recordLoginFailure(userId: string, policy: LoginFailurePolicy): Promise<void>;
+  /**
+   * Counts one sign-in attempt **before** the password is checked, in one
+   * atomic statement, so a burst of concurrent attempts cannot all pass a lock
+   * check read earlier (SEC-05). Returns false, and changes nothing, while the
+   * account is locked or when no account has this id. Otherwise counts like
+   * `recordLoginFailure` (the attempt that reaches `maxFailures` locks the
+   * account) and returns true; `recordLoginSuccess` undoes the count.
+   */
+  reserveLoginAttempt(userId: string, policy: LoginFailurePolicy): Promise<boolean>;
   /** Resets the failure counter and lock. */
   recordLoginSuccess(userId: string): Promise<void>;
   /** Replaces the password hash (also clears lockout). */
@@ -152,10 +161,14 @@ export interface SessionRepository {
   /** Marks a successful sign-in from the device: resets its failure count. */
   touchDevice(id: string, lastUsedAt: Date): Promise<void>;
   /**
-   * Counts a failed sign-in from the device atomically and revokes (deletes)
-   * the device once `maxFailures` is reached. Returns true when revoked.
+   * Counts one attempt from the device before the password is checked, in one
+   * atomic statement. Returns the new count, or null when the device is gone
+   * or has already used `maxAttempts` attempts since its last success
+   * (`touchDevice` resets the count).
    */
-  recordDeviceFailure(id: string, maxFailures: number): Promise<boolean>;
+  reserveDeviceAttempt(id: string, maxAttempts: number): Promise<number | null>;
+  /** Revokes one device. */
+  deleteDevice(id: string): Promise<void>;
   /** Revokes every device of a user (password change or reset). */
   deleteDevicesForUser(userId: string): Promise<void>;
 }

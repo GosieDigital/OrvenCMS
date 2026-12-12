@@ -223,6 +223,19 @@ export function createInMemoryIdentityStore(
         }
       }
     },
+    async reserveLoginAttempt(userId, policy) {
+      const account = accounts.get(userId);
+      if (!account) return false;
+      if (account.lockedUntil !== null && account.lockedUntil > policy.now) return false;
+      const expired = account.lockedUntil !== null;
+      account.failedLoginCount = expired ? 1 : account.failedLoginCount + 1;
+      if (account.failedLoginCount >= policy.maxFailures) {
+        account.lockedUntil = new Date(policy.now.getTime() + policy.lockMs);
+      } else if (expired) {
+        account.lockedUntil = null;
+      }
+      return true;
+    },
     async recordLoginSuccess(userId) {
       const account = accounts.get(userId);
       if (account) {
@@ -299,13 +312,14 @@ export function createInMemoryIdentityStore(
       const device = devices.get(id);
       if (device) Object.assign(device, { lastUsedAt, failedCount: 0 });
     },
-    async recordDeviceFailure(id, maxFailures) {
+    async reserveDeviceAttempt(id, maxAttempts) {
       const device = devices.get(id);
-      if (!device) return true;
+      if (!device || device.failedCount >= maxAttempts) return null;
       device.failedCount += 1;
-      if (device.failedCount < maxFailures) return false;
+      return device.failedCount;
+    },
+    async deleteDevice(id) {
       devices.delete(id);
-      return true;
     },
     async deleteDevicesForUser(userId) {
       for (const [id, device] of devices) if (device.userId === userId) devices.delete(id);
