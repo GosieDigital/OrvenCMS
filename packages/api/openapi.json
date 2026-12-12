@@ -2737,6 +2737,7 @@
           "Authentication"
         ],
         "summary": "Sign in with email and password (self-hosted)",
+        "description": "Sets a session cookie and a known-device cookie. Failed attempts are limited per client address and lock the account after repeated failures; a browser that presents a valid known-device cookie for the account is exempt from both, so the owner can still sign in while someone else is guessing. A known device is revoked after repeated failures and when the password changes.",
         "requestBody": {
           "required": true,
           "description": "Credentials",
@@ -5739,7 +5740,7 @@
           }
         ],
         "summary": "Delete a dish",
-        "description": "Deletes the dish and its published snapshots. A dish that has been published also requires `dish:publish`.",
+        "description": "Deletes the dish and its published snapshots. A dish that has been published also requires `dish:publish`. Returns 409 while the draft or published data of any content entry references the dish; remove it from that content first (nothing is cascaded).",
         "parameters": [
           {
             "schema": {
@@ -7241,6 +7242,7 @@
           }
         ],
         "summary": "Delete an entry and its versions",
+        "description": "Returns 409 while the draft or published data of another entry references this entry; remove it from that content first (nothing is cascaded).",
         "parameters": [
           {
             "schema": {
@@ -7300,6 +7302,16 @@
           },
           "404": {
             "description": "Resource not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict with the current state",
             "content": {
               "application/problem+json": {
                 "schema": {

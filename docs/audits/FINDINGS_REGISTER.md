@@ -74,8 +74,8 @@ test shows that the original behaviour is no longer possible; each record has th
 | DB-02  | Fixed                                                           | `fef4119` |
 | OPS-04 | Fixed (with DB-02)                                              | `fef4119` |
 | OPS-01 | Fixed (CI Docker job still open, see record)                    | `941c376` |
-| SEC-07 | Mitigated (P3-08: unverified IdP email cleared)                 | P3-08     |
-| SEC-11 | Partially resolved (P3-08: reserved issuer, 7-day local tokens) | P3-08     |
+| SEC-07 | Mitigated (P3-08: unverified IdP email cleared)                 | `ad2e1bb` |
+| SEC-11 | Partially resolved (P3-08: reserved issuer, 7-day local tokens) | `ad2e1bb` |
 | SEC-06 | Fixed (PR #3)                                                   | `658b195` |
 | GAS-02 | Fixed (PR #4, ADR 0015 implemented)                             | `f0da583` |
 | DB-03  | Fixed for dishes (with GAS-02)                                  | `f0da583` |
@@ -86,12 +86,16 @@ test shows that the original behaviour is no longer possible; each record has th
 | OPS-07 | Partially fixed (P3-03a: package managers removed)              | `952d583` |
 | OPS-09 | Fixed (P3-04: causes redacted, key patterns, URL credentials)   | `856792c` |
 | DB-01  | Fixed (P3-05a: publish advances the revision)                   | `43ca2fc` |
-| ADM-04 | Resolved (P3-07 + follow-up: server-computed dish capabilities) | P3-07b    |
+| ADM-04 | Resolved (P3-07 + follow-up: server-computed dish capabilities) | `621456e` |
 | ADM-05 | Fixed (P3-07: access error with retry)                          | `985d094` |
 | ADM-06 | Fixed (P3-07: upload hint matches the server)                   | `985d094` |
 | ARC-07 | Partially fixed (P3-14: committed OpenAPI snapshot)             | `f550fd5` |
 | OPS-02 | Partially resolved (P3-03b: Docker CI job; not yet required)    | P3-03b    |
 | DOC-03 | Partially resolved (P3-03b: evidence generated in CI)           | P3-03b    |
+| SEC-05 | Mitigated (P3-09: known-device exemption, failures-only IP)     | P3-09     |
+| SEC-10 | Mitigated (P3-09: equal failure writes, dummy hash at start-up) | P3-09     |
+| GAS-03 | Resolved (P3-06, D7: referenced dish delete refused, 409)       | `0f890e3` |
+| CNT-08 | Partially resolved (P3-06, D7: referenced entry delete refused) | `0f890e3` |
 
 Owner decisions D1, D2 and D6 are recorded as ADR 0014, 0015 and 0016.
 
@@ -241,6 +245,21 @@ organizations (bearer and session)`, gastronomy service test). Provisioning, quo
 - **Remediation**: do not count successes; progressive delay or per-(IP, account) lockout instead
   of a hard account lock; document that the trust-proxy setting is required behind proxies.
 - **Blocker**: No (fix before wider deployment). · **Prior**: R4 (extended).
+- **Status (P3-09)**: Mitigated. Known devices (OWASP "device cookies"): a browser that signed in
+  keeps a device token (hash stored, migration `0008`); its attempts for that account skip the
+  account lock and the per-IP limit, and 5 failures revoke it. The per-IP limiter counts failures
+  only; the per-email limiter is removed. Every budget (per IP, account, device) is reserved
+  atomically **before** the password check and refunded on success, so a concurrent burst gets no
+  more evaluations than a serial one (review finding H1 on PR #26; burst tests in the service, API,
+  PostgreSQL repository and real-server suites); a known-device sign-in leaves an active lock in place for other clients
+  (review finding M1). Untrusted clients keep the 10-failure / 15-minute lock and
+  the per-IP limit, so guessing is bounded as before. Verified by service tests, API tests,
+  PostgreSQL repository tests and `tests/integration/src/login-abuse.test.ts` (real server). Residual:
+  a user without a device (new browser, cleared cookies) can still be locked out for 15 minutes;
+  `ORVEN_TRUST_PROXY` must be set behind a proxy (documented in the admin authentication guide); the
+  limiter is per process (ARC-08). Deviation from the suggested remediation: the hard lock is kept
+  for untrusted clients instead of a per-(IP, account) backoff, because the backoff alone lets a
+  distributed guesser bypass it.
 
 #### SEC-06 · Low · permissions
 
@@ -339,6 +358,10 @@ controlled scope headers never widen a scoped role`, plus the existing forged-he
 - **Remediation**: precompute the dummy hash at startup; make failure bookkeeping not affect
   response timing.
 - **Blocker**: No. · **Prior**: L13.
+- **Status (P3-09)**: Mitigated. The dummy hash is computed when the accounts service starts, and an
+  unknown address performs the same failure `UPDATE` as a known one (against an id that matches no
+  row). Covered by a service test that counts the writes. No statistical timing measurement was made;
+  a successful login may still rehash, which reveals nothing an attacker does not already know.
 
 #### SEC-11 · Low · auth
 
@@ -748,6 +771,10 @@ FROM`. FK-side indexes remain open.
 - **Finding**: deleting an entry hard-deletes it and its whole version history; no reference check
   for entries that link to it.
 - **Remediation**: soft delete/archive plus reference check. **Blocker**: No. · **Prior**: —.
+- **Status (P3-06, decision D7)**: Partially resolved. Deleting an entry that the draft or published
+  data of another entry references fails with 409 (no cascade), atomically against concurrent
+  saves (same locking as GAS-03; references from the entry itself are ignored). Still open: an
+  unreferenced entry is hard-deleted with its version history (no soft delete or archive; CNT-09).
 
 #### CNT-09 · Low · content
 
@@ -873,6 +900,15 @@ over HTTP`); `tests/integration/src/tenancy.test.ts` (`GAS-02: …`, real server
 - **Status (Phase 3 verification at `ef33bd0`)**: **Open**. Location now
   `gastronomy/src/service.ts:905-925`. Editors can delete never-published draft dishes that drafts
   reference; users with `dish:publish` can delete published dishes used on live pages.
+- **Status (P3-06, decision D7)**: Resolved. Deleting a dish that the draft or published data of
+  any content entry references fails with 409 and deletes nothing (no cascade). The PostgreSQL
+  repository locks the dish (`FOR UPDATE`) before looking for references, and every content write
+  locks the dishes it references (`FOR KEY SHARE`) and fails with 409 if one is gone, so a reference
+  added concurrently is never lost. Verified by `referenced-delete.integration.test.ts` (held-lock
+  interleavings both ways, 25-round save/delete races, lock removal makes 4 tests fail), the API
+  test and the real-server `tenancy.test.ts` (409 until the page is deleted). Not covered: stored
+  versions of entries are not searched (restoring such a version fails validation instead), and
+  unpublishing a referenced dish still drops it from delivery (CNT-05, P3-16).
 
 #### GAS-04 · Medium · gastronomy
 

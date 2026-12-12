@@ -1067,6 +1067,18 @@ describe('scoped roles inside one organization', () => {
     await json(request(server, 'POST', `${dishPath}/unpublish`, { session: manager }), 200);
     expect(await deliveredAllergens()).toBeUndefined();
     expect(await statusOf(editor, 'DELETE', dishPath)).toBe(403);
+    // D7: the page still references the dish (draft and published data), so
+    // deleting it is refused (409, nothing cascades) until the page is gone.
+    expect(await statusOf(manager, 'DELETE', dishPath)).toBe(409);
+    await json(
+      request(server, 'POST', `${a}/content/entries/${page.id}/unpublish`, { session: alice }),
+      200,
+    );
+    expect(await statusOf(manager, 'DELETE', dishPath)).toBe(409);
+    expect(
+      (await request(server, 'DELETE', `${a}/content/entries/${page.id}`, { session: alice }))
+        .status,
+    ).toBe(204);
     expect(await statusOf(manager, 'DELETE', dishPath)).toBe(204);
   });
 
