@@ -33,7 +33,7 @@ register); those are different decisions.
 
 | Task   | Findings                                                | State                                                                                                                                                                                          | Depends on | Owner decision        |
 | ------ | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | --------------------- |
-| P3-00  | OPS-15                                                  | **Blocked** (owner action, not a PR)                                                                                                                                                           | —          | D1, D2                |
+| P3-00  | OPS-15                                                  | **In part**: D1 ruleset active on `main` (read back, section 15); D1 merge settings and all of D2 not applied                                                                                  | —          | D1, D2                |
 | P3-01  | register, DOC-01, ARC-11                                | Completed (`ef0333a`)                                                                                                                                                                          | —          | —                     |
 | P3-02  | OPS-03, ARC-01                                          | Completed in part (`2d5e076`); CodeQL, CODEOWNERS, `pnpm audit` step and Turbo `transit` not done                                                                                              | —          | — (CodeQL: none)      |
 | P3-03a | OPS-07                                                  | Completed (`952d583`)                                                                                                                                                                          | —          | —                     |
@@ -725,3 +725,71 @@ None of these blocks a release criterion. Each would be its own reviewed PR.
 | #25 review (info)  | OIDC token with `email_verified: false` and no `email` claim keeps the stored address (kept deliberately)                                                             | Recorded               |
 | #26 review (info)  | `RateLimiter.refund` after a window rollover can refund one hit in the new window (negligible)                                                                        | Limiter                |
 | #23 review (info)  | Document that npm scopes appear as `%40` in package URLs (purls) of the image scan reports                                                                            | Docs                   |
+
+## 15. D1/D2 read-back after the ruleset import (2026-12-12)
+
+The owner imported `.github/rulesets/main.json` by hand. This is a read of the live GitHub
+configuration at 2026-12-12T13:24Z, not of the JSON file. Ruleset `main protection` (id `29363877`) was
+created 2026-12-12T13:23:24Z. `main` was at `f0223f5`.
+
+### D1 ruleset: active and matching the approved file
+
+| Check                        | Live result                                                                                                                                          | Source                                 |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Ruleset exists and is active | One ruleset, `main protection`, `enforcement: active`, `source_type: Repository`; no organization ruleset applies                                    | `rulesets?includes_parents=true`       |
+| Target                       | `conditions.ref_name.include` = `["refs/heads/main"]`, `exclude` = `[]`, `target: branch`                                                            | `rulesets/29363877`                    |
+| Protects `main`              | `rules/branches/main` returns the 5 rules of this ruleset; `branches/main` → `protected: true`                                                       | `rules/branches/main`, `branches/main` |
+| Force pushes                 | `non_fast_forward`                                                                                                                                   | ruleset                                |
+| Deletion                     | `deletion`                                                                                                                                           | ruleset                                |
+| Linear history               | `required_linear_history`                                                                                                                            | ruleset                                |
+| Pull request required        | `pull_request`: 0 approvals, `dismiss_stale_reviews_on_push: true`, code-owner and last-push approval `false`                                        | ruleset                                |
+| Conversations resolved       | `required_review_thread_resolution: true`                                                                                                            | ruleset                                |
+| Squash only (into `main`)    | `allowed_merge_methods: ["squash"]`                                                                                                                  | ruleset                                |
+| Required checks              | The 4 contexts below, each `integration_id: 15368` (GitHub Actions); `strict_required_status_checks_policy: true`; `do_not_enforce_on_create: false` | ruleset                                |
+| Bypass actors                | `bypass_actors: []`; `current_user_can_bypass: never` for the admin token that read it                                                               | `rulesets/29363877`                    |
+| Classic branch protection    | none (404 "Branch not protected"); the ruleset is the only protection                                                                                | `branches/main/protection`             |
+
+Required contexts: `Lint, typecheck, unit tests, build`, `Integration tests (PostgreSQL)`,
+`End-to-end tests (Playwright)`, `Docker image (build, smoke, scan)`. These are the exact check-run
+names of `ci.yml` (quality, integration, e2e) and `docker.yml` (image). This also settles D3: the
+Docker job is now a required check on `main`.
+
+Direct pushes to `main` are blocked by `pull_request` (every change needs a pull request) and by
+`required_status_checks`. Nobody can bypass, because the bypass list is empty. No push to `main` was
+attempted to prove this; the evidence is the rules GitHub reports as effective on `main`.
+
+### Differences from the approved configuration
+
+1. **Extra parameter from the import.** The live `pull_request` rule also has
+   `require_extra_approval_for_unattributed_changes: true`, and the empty defaults
+   `required_reviewers: []` and `dismissal_restriction: {enabled: false}`. The file has none of
+   them. The empty defaults change nothing. Per GitHub's API description, the extra-approval setting
+   requires one more approving review when Copilot opens a pull request without a human
+   collaborator, and only if a non-zero approval count is required. With 0 required approvals it has
+   no effect today. It is left as is. The owner decides whether to keep it (and add it to the file)
+   or set it to `false` to match the file.
+2. **D1 repository merge settings not applied.** Merge commits and rebase merging are allowed
+   (`allow_merge_commit` and `allow_rebase_merge` are `true`), and `delete_branch_on_merge` is
+   `false`. The runbook (section 3) wants `false`, `false` and `true`.
+   For `main` the ruleset still allows only squash. Other branches are not covered, and merged head
+   branches are not deleted.
+3. **Actions workflow permissions not verifiable.** `actions/permissions/workflow` answers HTTP 403
+   through this session's proxy. Default workflow permissions and "Allow GitHub Actions to create
+   and approve pull requests" are unknown.
+
+### D2 security settings: not applied
+
+| Setting                                     | Live result                                        |
+| ------------------------------------------- | -------------------------------------------------- |
+| Secret scanning                             | `disabled`                                         |
+| Secret scanning push protection             | `disabled`                                         |
+| Dependabot security updates                 | `disabled`                                         |
+| Secret scanning non-provider patterns       | `disabled`                                         |
+| Secret scanning validity checks             | `disabled`                                         |
+| Dependabot alerts (`vulnerability-alerts`)  | not readable through the proxy (HTTP 403): unknown |
+| Private vulnerability reporting (not in D2) | `enabled: false`                                   |
+| Code scanning default setup (not in D2)     | `not-configured`                                   |
+
+D2 approved enabling secret scanning, push protection, Dependabot alerts and Dependabot security
+updates. None is active. P3-00 and release criterion 1 stay open until the owner applies section 3
+of `docs/operations/repository-settings.md` and a new read-back confirms it.
