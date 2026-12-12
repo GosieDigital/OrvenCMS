@@ -100,12 +100,18 @@ export interface LoadOptions {
 }
 
 /**
- * A production build (`vite build`, also served by `vite preview`) or `NODE_ENV=production`.
- * Either one is enough: the build flag is fixed at build time, so a production bundle started
- * without `NODE_ENV` still counts as production.
+ * Any built bundle (`vite build`, also served by `vite preview`) or `NODE_ENV=production`.
+ * Either one is enough. The build flag is fixed at build time and does not depend on
+ * `NODE_ENV`: Vite turns `import.meta.env.PROD` off for a build made with
+ * `NODE_ENV=development`, which must still not fall back to the demo. Only the Vite dev server
+ * and Vitest count as development.
  */
 export function isProductionRuntime(env: Record<string, string | undefined>): boolean {
-  return import.meta.env.PROD || env.NODE_ENV === 'production';
+  return (
+    import.meta.env.ORVEN_PRODUCTION_BUILD === true ||
+    import.meta.env.PROD ||
+    env.NODE_ENV === 'production'
+  );
 }
 
 /** Parses the environment. Messages name the variable but never echo its value. */
