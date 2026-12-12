@@ -15,12 +15,26 @@ every settings write with HTTP 403 ("not permitted through this proxy"). Refused
 
 Nothing on this page has been applied until the read-back in section 4 confirms it.
 
-### Live state (read back on 2026-12-12, after the decisions)
+### Live state after the ruleset import (read back 2026-12-12T13:24Z)
 
-**None of the D1 and D2 settings is active yet.** Until the read-back below shows otherwise, the
-review and CI policy is followed as a manual process: every change goes through a pull request, the
-Orven-PR-Reviewer approves the exact head commit, all four checks pass on that commit, and every
-review thread is resolved before a squash merge. GitHub does not enforce any of it.
+The owner imported the ruleset. The full read-back is in section 15 of
+`docs/audits/PHASE3_CONTINUATION.md`:
+
+- **Active:** ruleset `main protection` (id `29363877`) targets `refs/heads/main`, has no bypass
+  actors, and enforces the five rules and four required checks of section 2. `main` reports
+  `protected: true`.
+- **One stricter extra:** the import added `require_extra_approval_for_unattributed_changes: true`,
+  which the file does not set.
+- **Not applied yet:** the merge settings of section 3 (merge commits and rebase merging are still
+  allowed, head branches are not deleted) and all four D2 features (all `disabled`; Dependabot
+  alerts not readable).
+
+The Orven-PR-Reviewer approval of the exact head commit stays a process rule. GitHub does not
+enforce it, because the ruleset requires 0 approvals.
+
+### Live state before the import (read back on 2026-12-12, after the decisions)
+
+At that point none of the D1 and D2 settings was active.
 
 | Read-back                                       | Result on 2026-12-12                                         |
 | ----------------------------------------------- | ------------------------------------------------------------ |
