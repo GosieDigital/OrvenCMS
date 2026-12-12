@@ -6,7 +6,13 @@ import type { SignInStatus } from '../../lib/orven';
 import { getShowcaseMode } from '../config.server';
 import type { ServiceResult } from '../services/errors';
 import { fail } from '../services/errors';
-import { buildOrvenClient, getConnectedConfig, visitorMetadata } from '../orven/client.server';
+import {
+  buildOrvenClient,
+  getConnectedConfig,
+  visitorAddress,
+  visitorMetadata,
+} from '../orven/client.server';
+import { getSignInLimiter } from '../orven/signin-limit.server';
 import {
   isSessionEnded,
   signIn,
@@ -91,6 +97,14 @@ export const signInFn = createServerFn({ method: 'POST' })
       return fail('forbidden', 'The demo has no sign-in.');
     }
     const config = getConnectedConfig();
+    // The showcase's own per-visitor pre-limit (S2), in front of OrvenCMS's limits. Keyed by the
+    // resolved address, never by a cookie; a successful sign-in gives its slot back.
+    const reservation = getSignInLimiter(config).reserve(visitorAddress(config.trustedProxies));
+    if (!reservation.ok) {
+      // The bucket kind only: addresses stay out of the logs.
+      console.warn(`[showcase] sign-in pre-limit reached (${reservation.bucket} bucket)`);
+      return fail('unavailable', 'Too many sign-in attempts. Wait a few minutes and try again.');
+    }
     const meta = visitorMetadata(config);
     // The known device (ADR-0002) travels only on this sign-in request; a failed sign-in
     // leaves it as it is.
@@ -104,6 +118,7 @@ export const signInFn = createServerFn({ method: 'POST' })
       clear: () => clearDevice(config),
     });
     if (!result.ok) return result;
+    reservation.release();
 
     // Rotation: a sign-in always replaces the previous session, which is ended on the server
     // instead of lingering until it expires.

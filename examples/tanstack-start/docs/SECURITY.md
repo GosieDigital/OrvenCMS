@@ -70,9 +70,19 @@ Authentication details are in `AUTHENTICATION.md`.
   credential in the browser. A stolen device cookie lets the thief skip the lock for one account,
   for at most 5 wrong passwords, never without the password. Sign-out keeps it; there is no
   "forget this browser" (it would only forget locally; see U2).
-- **Forwarded addresses.** With `ORVEN_SHOWCASE_TRUST_PROXY=true`, the showcase trusts the
-  right-most `X-Forwarded-For` entry. Enable it only behind a proxy that sets that header, or
-  clients can choose their own rate-limit bucket.
+- **Forwarded addresses (U1, showcase side).** Fixed in Phase 3A.2. The showcase reads
+  `X-Forwarded-For` only when the socket peer is listed in `ORVEN_SHOWCASE_TRUSTED_PROXIES`
+  (IP addresses and CIDR ranges, empty by default), and walks it from the right
+  (`src/server/client-ip.server.ts`, the same rule as core ADR 0018). A header from any other
+  peer is ignored. `ORVEN_SHOWCASE_TRUST_PROXY=true`, `/0` and invalid entries are refused at
+  start-up. **Remaining risk:** an entry that covers visitor addresses lets those visitors
+  choose their own bucket; list only your proxies.
+- **Sign-in pre-limit (S2, F1).** Added in Phase 3A.2. The showcase allows 5 failed sign-ins per
+  visitor address per 15 minutes (configurable) before it stops calling OrvenCMS. It is keyed by
+  the resolved address, never by a cookie, so clearing cookies does not reset it. It is in
+  memory per process and is an extra layer: OrvenCMS's per-IP limit, account lock and
+  known-device failures stay in force behind it. See
+  [`DEPLOYMENT.md`, the layers](DEPLOYMENT.md#sign-in-limits-the-layers).
 - **Organization preference cookie (F7).** Fixed in Phase 3A.1
   ([ADR 0003](ADR-0003-PER-TAB-CONTEXT.md)): each tab sends the organization it shows, and the
   server uses it only if the user is a member, refusing instead of falling back. The cookie is
@@ -105,32 +115,33 @@ Authentication details are in `AUTHENTICATION.md`.
 
 ## Login rate limits: deployment matrix
 
-OrvenCMS picks the client address with `ORVEN_TRUST_PROXY`: `true` takes the right-most
-`X-Forwarded-For` entry, `false` takes the socket address. The showcase forwards what it
-believes is the visitor's address in `X-Forwarded-For` (the socket address, or the right-most
-entry it received when `ORVEN_SHOWCASE_TRUST_PROXY=true`).
+Each side reads `X-Forwarded-For` only from the peers it lists (showcase:
+`ORVEN_SHOWCASE_TRUSTED_PROXIES`; OrvenCMS: `ORVEN_TRUSTED_PROXIES` with core ADR 0018, or the
+boolean `ORVEN_TRUST_PROXY` before it is merged). The showcase forwards the visitor address it
+resolved.
 
-| Showcase trust | OrvenCMS trust | Topology                                                       | Bucket OrvenCMS uses                    | Verdict                    |
-| -------------- | -------------- | -------------------------------------------------------------- | --------------------------------------- | -------------------------- |
-| any            | `false`        | any                                                            | the showcase server: shared by everyone | shared budget              |
-| `false`        | `true`         | visitors → proxy → showcase                                    | the proxy: shared by everyone           | shared budget              |
-| `true`         | `true`         | visitors reach the showcase directly                           | whatever the visitor writes in XFF      | **spoofable**              |
-| `true`         | `true`         | visitors → CDN → proxy → showcase                              | the CDN edge                            | shared per edge            |
-| `true`         | `true`         | OrvenCMS also reachable by others                              | whatever those clients send             | **spoofable**              |
-| `true`         | `true`         | visitors → one appending proxy → showcase → OrvenCMS (private) | the visitor                             | **the only correct setup** |
+| Showcase list          | OrvenCMS trust                     | Topology                                                       | Bucket OrvenCMS uses                    | Verdict         |
+| ---------------------- | ---------------------------------- | -------------------------------------------------------------- | --------------------------------------- | --------------- |
+| any                    | none                               | any                                                            | the showcase server: shared by everyone | shared budget   |
+| empty                  | the showcase                       | visitors → proxy → showcase                                    | the proxy: shared by everyone           | shared budget   |
+| the proxy              | `ORVEN_TRUST_PROXY=true` (pre-#48) | OrvenCMS also reachable by others                              | whatever those clients send             | **spoofable**   |
+| the proxy              | the showcase (#48)                 | OrvenCMS also reachable by others                              | those clients' own socket address       | per client      |
+| the proxy only         | the showcase                       | visitors → CDN → proxy → showcase                              | the CDN edge                            | shared per edge |
+| the CDN ranges + proxy | the showcase                       | visitors → CDN → proxy → showcase                              | the visitor                             | correct         |
+| the proxy              | the showcase                       | visitors → one appending proxy → showcase → OrvenCMS (private) | the visitor                             | **correct**     |
 
 The working setup:
 
-1. Exactly one proxy in front of the showcase, which appends the peer address to
-   `X-Forwarded-For`. Set `ORVEN_SHOWCASE_TRUST_PROXY=true`.
-2. The showcase reaches OrvenCMS over a private network, not through OrvenCMS's public proxy.
-   Set `ORVEN_TRUST_PROXY=true` on OrvenCMS.
-3. Only the showcase can reach that OrvenCMS port. Otherwise anyone can send a forged
-   `X-Forwarded-For` to it.
+1. Every proxy in front of the showcase appends the peer address to `X-Forwarded-For` and is
+   listed in `ORVEN_SHOWCASE_TRUSTED_PROXIES`.
+2. The showcase reaches OrvenCMS over a private network. OrvenCMS trusts the showcase:
+   `ORVEN_TRUSTED_PROXIES=<showcase address>` with #48, `ORVEN_TRUST_PROXY=true` before.
+3. Before #48, only the showcase may reach that OrvenCMS port. Otherwise anyone can send a
+   forged `X-Forwarded-For` to it.
 
-With two proxy hops, the right-most entry is the inner proxy. Neither side supports a list of
-trusted proxies yet (see `PHASE-3A-REMEDIATION.md`, U1). The limiter also lives in memory per
-OrvenCMS process, so several OrvenCMS replicas each keep their own budget (ARC-08).
+The per-IP limiter lives in memory per OrvenCMS process until the shared store (core ADR 0019,
+#49) is merged, so several OrvenCMS replicas each keep their own budget (ARC-08, D10). The
+showcase pre-limit is in memory per showcase process by design.
 
 Topologies, local development, multiple instances and production notes:
 [`DEPLOYMENT.md`](DEPLOYMENT.md).

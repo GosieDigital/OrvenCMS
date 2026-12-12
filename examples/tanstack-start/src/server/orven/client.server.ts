@@ -3,6 +3,8 @@ import { createOrvenClient } from '@orven/sdk';
 import type { OrganizationDto, OrvenClient } from '@orven/sdk';
 import { z } from 'zod';
 import { TAB_ORGANIZATION_HEADER, TAB_USER_HEADER } from '../../lib/tab-context';
+import { resolveClientIp, UNKNOWN_CLIENT_IP } from '../client-ip.server';
+import type { TrustedProxies } from '../client-ip.server';
 import { WrongModeError, getShowcaseConfig } from '../config.server';
 import type { ShowcaseConfig } from '../config.server';
 import { readOrganizationPreference, readSession } from './session.server';
@@ -19,7 +21,7 @@ export function getConnectedConfig(): ConnectedConfig {
 export interface ClientOptions {
   /** The visitor's OrvenCMS session. Omitted only for sign-in itself. */
   session?: StoredSession | undefined;
-  /** The visitor's address, forwarded so OrvenCMS rate-limits per visitor (`ORVEN_TRUST_PROXY`). */
+  /** The visitor's address, forwarded so OrvenCMS rate-limits per visitor (`ORVEN_TRUSTED_PROXIES`). */
   forwardedFor?: string | undefined;
   /** The visitor's user agent, which OrvenCMS records on new sessions. */
   userAgent?: string | undefined;
@@ -57,21 +59,24 @@ export function buildOrvenClient(
 }
 
 /**
- * The visitor's address. Without a trusted proxy, the socket peer; behind one, the right-most
- * `X-Forwarded-For` entry (the one that proxy appended), never the client-controlled left-most.
+ * The visitor's address, resolved through the trusted-proxy allowlist (`client-ip.server.ts`):
+ * the socket peer, unless that peer is a listed proxy, in which case `X-Forwarded-For` is walked
+ * from the right. A header from any other peer is ignored, so it cannot be spoofed.
+ * `UNKNOWN_CLIENT_IP` when the peer address is not available.
  */
-export function visitorAddress(trustProxy: boolean): string | undefined {
-  if (trustProxy) {
-    const last = getRequestHeader('x-forwarded-for')?.split(',').at(-1)?.trim();
-    if (last) return last;
-  }
-  return getRequestIP();
+export function visitorAddress(trustedProxies: TrustedProxies): string {
+  return resolveClientIp(getRequestIP(), getRequestHeader('x-forwarded-for'), trustedProxies);
 }
 
-/** Request context forwarded to OrvenCMS for rate limiting and session metadata. */
-export function visitorMetadata(config: Pick<ConnectedConfig, 'trustProxy'>) {
+/**
+ * Request context forwarded to OrvenCMS for rate limiting and session metadata. An unknown
+ * address is not forwarded: OrvenCMS then counts the request against the showcase's own address,
+ * a shared and therefore stricter budget.
+ */
+export function visitorMetadata(config: Pick<ConnectedConfig, 'trustedProxies'>) {
+  const visitor = visitorAddress(config.trustedProxies);
   return {
-    forwardedFor: visitorAddress(config.trustProxy),
+    forwardedFor: visitor === UNKNOWN_CLIENT_IP ? undefined : visitor,
     userAgent: getRequestHeader('user-agent'),
   };
 }
