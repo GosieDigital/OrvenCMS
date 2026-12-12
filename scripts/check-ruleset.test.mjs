@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { checkRuleset, jobNames } from './check-ruleset.mjs';
+import { checkRuleset, checkWorkflows, jobNames, parseWorkflow } from './check-ruleset.mjs';
 
 const committed = JSON.parse(
   readFileSync(new URL('../.github/rulesets/main.json', import.meta.url), 'utf8'),
 );
 const workflows = new URL('../.github/workflows/', import.meta.url);
-const jobs = readdirSync(workflows)
+const workflowFiles = readdirSync(workflows)
   .filter((file) => /\.ya?ml$/.test(file))
-  .flatMap((file) => jobNames(readFileSync(new URL(file, workflows), 'utf8')));
+  .map((file) => ({ file, text: readFileSync(new URL(file, workflows), 'utf8') }));
+const jobs = workflowFiles.flatMap(({ text }) => jobNames(text));
 const clone = () => structuredClone(committed);
 
 test('reads job display names from a workflow', () => {
@@ -100,10 +101,159 @@ test('weakening the ruleset fails', () => {
       /do_not_enforce_on_create/,
     ],
     [(r) => r.rules.push({ type: 'deletion' }), /duplicate rule/],
+    [
+      (r) =>
+        (r.rules.find((x) => x.type === 'pull_request').parameters.dismiss_stale_reviews_on_push =
+          false),
+      /dismiss_stale_reviews_on_push/,
+    ],
+    [
+      (r) =>
+        (r.rules.find((x) => x.type === 'pull_request').parameters.required_approving_review_count =
+          -1),
+      /required_approving_review_count/,
+    ],
+    [
+      (r) =>
+        (r.rules.find((x) => x.type === 'pull_request').parameters.required_approving_review_count =
+          1),
+      /require_last_push_approval/,
+    ],
+    [
+      (r) => {
+        const list = r.rules.find((x) => x.type === 'required_status_checks').parameters
+          .required_status_checks;
+        list.push({ ...list[0] });
+      },
+      /duplicate required check/,
+    ],
   ];
   for (const [mutate, expected] of cases) {
     const ruleset = clone();
     mutate(ruleset);
     assert.match(checkRuleset(ruleset, jobs).join('\n'), expected);
   }
+});
+
+test('one human approval with last-push approval is an accepted configuration', () => {
+  const ruleset = clone();
+  const pr = ruleset.rules.find((x) => x.type === 'pull_request').parameters;
+  pr.required_approving_review_count = 1;
+  pr.require_last_push_approval = true;
+  assert.deepEqual(checkRuleset(ruleset, jobs), []);
+});
+
+test('the committed workflows let every required job report on every pull request', () => {
+  assert.ok(workflowFiles.length >= 2, 'all workflow files are read, not only ci.yml');
+  assert.deepEqual(checkWorkflows(workflowFiles), []);
+  assert.ok(jobs.includes('Docker image (build, smoke, scan)'), 'jobs of docker.yml are found');
+});
+
+const workflow = (on, jobLines) =>
+  ['name: W', ...on, 'permissions:', '  contents: read', 'jobs:', ...jobLines].join('\n');
+const job = ['  build:', '    name: Build', '    runs-on: ubuntu-latest'];
+
+test('reads pull_request triggers in block and inline form', () => {
+  assert.deepEqual(parseWorkflow(workflow(['on:', '  pull_request:'], job)).pullRequest, {
+    present: true,
+    filtered: false,
+    unparsed: false,
+  });
+  assert.equal(
+    parseWorkflow(workflow(['on: [push, pull_request]'], job)).pullRequest.present,
+    true,
+  );
+  assert.equal(parseWorkflow(workflow(['on: pull_request'], job)).pullRequest.present, true);
+  assert.equal(parseWorkflow(workflow(['on:', '  push:'], job)).pullRequest.present, false);
+});
+
+test('workflow changes that could switch a required check off fail', () => {
+  const cases = [
+    [workflow(['on:', '  push:'], job), /without a pull_request trigger/],
+    [workflow(['on:', '  pull_request:', '    paths:', "      - 'src/**'"], job), /filters/],
+    [workflow(['on:', '  pull_request:', '    branches: [main]'], job), /filters/],
+    [workflow(['on:', '  pull_request:', '    types: [opened]'], job), /filters/],
+    [workflow(['on:', '  pull_request: { branches: [main] }'], job), /could not be read/],
+    [
+      workflow(['on:', '  pull_request:'], [...job, "    if: github.event_name == 'push'"]),
+      /job-level if:/,
+    ],
+    [
+      workflow(['on:', '  pull_request:'], ['  build:', '    runs-on: ubuntu-latest']),
+      /no explicit name/,
+    ],
+  ];
+  for (const [text, expected] of cases) {
+    assert.match(checkWorkflows([{ file: 'w.yml', text }]).join('\n'), expected);
+  }
+  // Key spellings YAML (and GitHub) read the same way must not slip through (review of #35).
+  const probes = [
+    [workflow(['on:', '  pull_request:'], [...job, '    "if": false']), /job-level if:/],
+    [workflow(['on:', '  pull_request:'], [...job, "    'if': false"]), /job-level if:/],
+    [workflow(['on:', '  pull_request:'], [...job, '    if : false']), /job-level if:/],
+    [workflow(['on:', '  pull_request:', '    "paths": [docs/**]'], job), /filters/],
+    [workflow(['on:', '  pull_request:', "    'branches': [nope]"], job), /filters/],
+    [workflow(['on:', '  pull_request:', '    <<: *filters'], job), /could not be read/],
+    [workflow(['on:', '  pull_request:'], [...job, '    <<: *defaults']), /could not be read/],
+    [
+      workflow(['on:', '  pull_request:'], [...job, '    ? if', '    : false']),
+      /could not be read/,
+    ],
+    [
+      workflow(['on:', '  pull_request:'], ['  build: { name: Build, if: false }']),
+      /could not be read/,
+    ],
+    [workflow(['on: { pull_request: { paths: [x] } }'], job), /could not be read/],
+    // Escaped and tagged spellings of if: (second review of #35).
+    [workflow(['on:', '  pull_request:'], [...job, '    "i\\x66": false']), /could not be read/],
+    [workflow(['on:', '  pull_request:'], [...job, '    "\\u0069f": false']), /could not be read/],
+    [workflow(['on:', '  pull_request:'], [...job, '    !!str if: false']), /could not be read/],
+  ];
+  for (const [text, expected] of probes) {
+    assert.match(checkWorkflows([{ file: 'w.yml', text }]).join('\n'), expected, text);
+  }
+  // Four-space indentation is read the same way.
+  assert.match(
+    checkWorkflows([
+      {
+        file: 'w.yml',
+        text: [
+          'on:',
+          '    pull_request:',
+          'jobs:',
+          '    build:',
+          '        name: Build',
+          '        if: false',
+        ].join('\n'),
+      },
+    ]).join('\n'),
+    /job-level if:/,
+  );
+  // A step-level if: is fine.
+  assert.deepEqual(
+    checkWorkflows([
+      {
+        file: 'w.yml',
+        text: workflow(
+          ['on:', '  pull_request:'],
+          [...job, '    steps:', '      - if: always()', '        run: true'],
+        ),
+      },
+    ]),
+    [],
+  );
+});
+
+test('comments do not hide jobs or break the trigger', () => {
+  const text = [
+    'on:',
+    '  pull_request: # every pull request',
+    'jobs:',
+    '# the gate',
+    '  build:',
+    '    name: Build # shown in GitHub',
+    '    runs-on: ubuntu-latest',
+  ].join('\n');
+  assert.deepEqual(checkWorkflows([{ file: 'w.yml', text }]), []);
+  assert.deepEqual(jobNames(text), ['Build']);
 });
