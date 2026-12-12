@@ -763,11 +763,14 @@ attempted to prove this; the evidence is the rules GitHub reports as effective o
 1. **Extra parameter from the import.** The live `pull_request` rule also has
    `require_extra_approval_for_unattributed_changes: true`, and the empty defaults
    `required_reviewers: []` and `dismissal_restriction: {enabled: false}`. The file has none of
-   them. The empty defaults change nothing. The extra-approval setting is stricter, not weaker: per
-   GitHub, changes that are not attributed to a user need an extra approval. It is left as is. The
-   owner decides whether to keep it (and add it to the file) or turn it off to match the file.
-2. **D1 repository merge settings not applied.** `allow_merge_commit: true`, `allow_rebase_merge:
-true` and `delete_branch_on_merge: false`; the runbook (section 3) wants `false`, `false`, `true`.
+   them. The empty defaults change nothing. Per GitHub's API description, the extra-approval setting
+   requires one more approving review when Copilot opens a pull request without a human
+   collaborator, and only if a non-zero approval count is required. With 0 required approvals it has
+   no effect today. It is left as is. The owner decides whether to keep it (and add it to the file)
+   or set it to `false` to match the file.
+2. **D1 repository merge settings not applied.** Merge commits and rebase merging are allowed
+   (`allow_merge_commit` and `allow_rebase_merge` are `true`), and `delete_branch_on_merge` is
+   `false`. The runbook (section 3) wants `false`, `false` and `true`.
    For `main` the ruleset still allows only squash. Other branches are not covered, and merged head
    branches are not deleted.
 3. **Actions workflow permissions not verifiable.** `actions/permissions/workflow` answers HTTP 403

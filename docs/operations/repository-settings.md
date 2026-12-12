@@ -23,8 +23,8 @@ The owner imported the ruleset. The full read-back is in section 15 of
 - **Active:** ruleset `main protection` (id `29363877`) targets `refs/heads/main`, has no bypass
   actors, and enforces the five rules and four required checks of section 2. `main` reports
   `protected: true`.
-- **One stricter extra:** the import added `require_extra_approval_for_unattributed_changes: true`,
-  which the file does not set.
+- **One extra parameter (no effect at 0 approvals):** the import added
+  `require_extra_approval_for_unattributed_changes: true`, which the file does not set.
 - **Not applied yet:** the merge settings of section 3 (merge commits and rebase merging are still
   allowed, head branches are not deleted) and all four D2 features (all `disabled`; Dependabot
   alerts not readable).

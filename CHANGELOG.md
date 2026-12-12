@@ -146,8 +146,8 @@ All notable changes to this project are documented here. The format follows
   active until the owner imports it.
 - **Ruleset read-back (D1, D2)**: the live configuration after the owner imported the ruleset is
   recorded in `PHASE3_CONTINUATION.md` section 15. The `main` ruleset is active and matches the
-  file, plus one stricter extra from the import. The D1 merge settings and all D2 security features
-  are not applied yet.
+  file, plus one extra import parameter that has no effect at 0 approvals. The D1 merge settings
+  and all D2 security features are not applied yet.
 - **Owner decision briefs**: `docs/audits/PHASE3_CONTINUATION.md` section 3 adds briefs for the
   open decisions D6, D8, D9, D10, D13 and D14 (question, current behaviour, alternatives,
   security, compatibility, effort, what is blocked). Documentation only; no decision is taken.
