@@ -17,8 +17,22 @@ export const UNKNOWN_CLIENT_IP = 'unknown';
 /** Hops walked at most. A longer all-trusted chain resolves to the last hop walked. */
 export const MAX_FORWARDED_HOPS = 20;
 
-/** Longest `X-Forwarded-For` value parsed. Longer values are not parsed at all. */
+/**
+ * Longest part of `X-Forwarded-For` parsed. Only the right-most part of a longer value is read
+ * (from the first comma inside it): the hops a trusted proxy appends are on the right, and a
+ * client padding the left cannot move the result to another bucket.
+ */
 export const MAX_FORWARDED_LENGTH = 2048;
+
+/**
+ * Shortest prefix accepted per family. A wider range is almost certainly a mistake (an IPv4 /1
+ * pair covers every address), and the trust-all that U1 forbids can be spelled that way.
+ */
+export const MIN_PREFIX = { ipv4: 8, ipv6: 16 } as const;
+
+/** IPv4-mapped IPv6 space. Node's BlockList matches IPv4 peers against IPv6 rules covering it. */
+const MAPPED_V4 = new BlockList();
+MAPPED_V4.addSubnet('::ffff:0:0', 96, 'ipv6');
 
 export type IpFamily = 'ipv4' | 'ipv6';
 
@@ -90,6 +104,23 @@ export function parseTrustedProxies(entries: readonly string[]): TrustedProxies 
     if (prefix === 0) {
       throw new TrustedProxyConfigError(entry, 'a /0 range would trust every address');
     }
+    if (prefix < MIN_PREFIX[ip.family]) {
+      throw new TrustedProxyConfigError(
+        entry,
+        `prefix length must be at least ${String(MIN_PREFIX[ip.family])}`,
+      );
+    }
+    // An IPv6 range that overlaps the IPv4-mapped space would also trust IPv4 peers (all of
+    // them for ::ffff:0:0/96), under a rule that does not look like IPv4.
+    if (ip.family === 'ipv6') {
+      const range = new BlockList();
+      range.addSubnet(ip.address, prefix, 'ipv6');
+      const overlaps =
+        prefix <= 96 ? range.check('::ffff:0:0', 'ipv6') : MAPPED_V4.check(ip.address, 'ipv6');
+      if (overlaps) {
+        throw new TrustedProxyConfigError(entry, 'write IPv4 ranges in IPv4 notation');
+      }
+    }
     list.addSubnet(ip.address, prefix, ip.family);
     normalized.push(`${ip.address}/${String(prefix)}`);
   }
@@ -105,9 +136,10 @@ export function parseTrustedProxies(entries: readonly string[]): TrustedProxies 
  * - Unknown or unparsable peer: {@link UNKNOWN_CLIENT_IP} (headers are ignored).
  * - Peer is not a trusted proxy: the peer (headers are ignored, so they cannot spoof).
  * - Peer is trusted: walk `X-Forwarded-For` from the right; the first entry that
- *   is not a trusted proxy is the client. A missing header, a malformed entry or
- *   an over-long value stops the walk at the last trusted hop, which is then
- *   used: it is the address we know delivered the request.
+ *   is not a trusted proxy is the client. A missing header or a malformed entry
+ *   stops the walk at the last trusted hop, which is then used: it is the
+ *   address we know delivered the request. Of an over-long value only the
+ *   right-most {@link MAX_FORWARDED_LENGTH} characters are read.
  */
 export function resolveClientIp(
   peer: string | undefined,
@@ -117,12 +149,18 @@ export function resolveClientIp(
   const peerIp = peer === undefined ? null : parseIp(peer);
   if (!peerIp) return UNKNOWN_CLIENT_IP;
   if (!trusted.contains(peerIp)) return peerIp.address;
-  if (forwardedFor === undefined || forwardedFor.length > MAX_FORWARDED_LENGTH) {
-    return peerIp.address;
+  if (forwardedFor === undefined) return peerIp.address;
+
+  let value = forwardedFor;
+  if (value.length > MAX_FORWARDED_LENGTH) {
+    // Keep the right-most part, from its first comma, so no partial entry is read.
+    const tail = value.slice(-MAX_FORWARDED_LENGTH);
+    const comma = tail.indexOf(',');
+    value = comma === -1 ? '' : tail.slice(comma + 1);
   }
 
   let current = peerIp;
-  const hops = forwardedFor.split(',');
+  const hops = value.split(',');
   for (let walked = 0; walked < MAX_FORWARDED_HOPS; walked++) {
     const raw = hops.pop();
     if (raw === undefined) break;

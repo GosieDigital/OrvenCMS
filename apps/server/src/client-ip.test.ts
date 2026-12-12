@@ -76,6 +76,15 @@ describe('parseTrustedProxies', () => {
     ['0.0.0.0/0', /every address/],
     ['::/0', /every address/],
     ['::ffff:10.0.0.0/104', /IPv4 notation/],
+    // Spellings of "trust every IPv4 peer" that are not /0.
+    ['::ffff:0:0/96', /IPv4 notation/],
+    ['::ffff:a00:0/104', /IPv4 notation/],
+    ['::/1', /at least 16/],
+    ['::/8', /at least 16/],
+    ['::/80', /IPv4 notation/],
+    ['0.0.0.0/1', /at least 8/],
+    ['128.0.0.0/1', /at least 8/],
+    ['10.0.0.0/7', /at least 8/],
     ['proxy.internal', /not an IP/],
   ])('refuses %j', (entry, message) => {
     expect(() => parseTrustedProxies([entry])).toThrow(TrustedProxyConfigError);
@@ -130,9 +139,24 @@ describe('resolveClientIp', () => {
     expect(resolveClientIp('10.0.0.5', '[2001:db8::1]', proxy)).toBe('10.0.0.5');
   });
 
-  it('does not parse an over-long X-Forwarded-For', () => {
+  it('reads only the right-most part of an over-long X-Forwarded-For', () => {
     const long = `${'198.51.100.1, '.repeat(MAX_FORWARDED_LENGTH / 10)}198.51.100.2`;
-    expect(resolveClientIp('10.0.0.5', long, proxy)).toBe('10.0.0.5');
+    expect(resolveClientIp('10.0.0.5', long, proxy)).toBe('198.51.100.2');
+  });
+
+  it('does not let a client pick the proxy bucket by padding the header', () => {
+    const padded = `${'x'.repeat(MAX_FORWARDED_LENGTH - 8)}, 198.51.100.7`;
+    expect(resolveClientIp('10.0.0.5', padded, proxy)).toBe('198.51.100.7');
+    // One huge entry without a comma in the kept part: nothing to read, the trusted hop is used.
+    expect(resolveClientIp('10.0.0.5', 'x'.repeat(MAX_FORWARDED_LENGTH * 2), proxy)).toBe(
+      '10.0.0.5',
+    );
+  });
+
+  it('accepts IPv6 ranges outside the IPv4-mapped space, and narrow IPv4 ranges', () => {
+    expect(() => parseTrustedProxies(['2001:db8::/32', '10.0.0.0/8', 'fd00::/16'])).not.toThrow();
+    const v6 = parseTrustedProxies(['2001:db8::/32']);
+    expect(v6.contains({ address: '203.0.113.9', family: 'ipv4' })).toBe(false);
   });
 
   it('bounds the number of hops walked', () => {

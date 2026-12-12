@@ -28,6 +28,11 @@ parsing, safe handling of unknown addresses and no permissive default.
 - Each entry is parsed strictly at start-up. A host name, a port, brackets, a zone id, a prefix
   longer than the family allows or a `/0` range (`0.0.0.0/0`, `::/0`) stops the server with a
   configuration error naming the entry. A typo never widens trust and is never silently dropped.
+- Ranges wider than `/8` (IPv4) or `/16` (IPv6) are refused, so "trust everything" cannot be
+  written as two halves (`0.0.0.0/1,128.0.0.0/1`). An IPv6 range that overlaps the
+  IPv4-mapped space `::ffff:0:0/96` is refused too: Node's matcher applies it to IPv4 peers, so
+  `::ffff:0:0/96` would trust every IPv4 address. IPv4 ranges must be written in IPv4 notation.
+  (Phase 3A.3 review finding.)
 - Private, loopback and link-local ranges get no special treatment: they are trusted only if
   listed.
 - `ORVEN_TRUST_PROXY=true` (or `1`) is **refused at start-up** with an error that points to
@@ -47,10 +52,14 @@ parsing, safe handling of unknown addresses and no permissive default.
    we trust. The first entry that is not a trusted proxy is the client. Entries further left are
    client-controlled and never read.
 4. The walk stops at the last trusted hop, which is then used as the client IP, when the header is
-   missing or empty, an entry is malformed (ports, brackets, text, empty entries), the header is
-   longer than 2048 characters, or 20 hops were walked. That address is one we know delivered the
-   request; using it never lets the client pick a bucket.
+   missing or empty, an entry is malformed (ports, brackets, text, empty entries), or 20 hops were
+   walked. That address is one we know delivered the request. Of a header longer than 2048
+   characters only the right-most 2048 are read, from the first comma inside them: the hops our
+   proxies append are on the right, so a client padding the header cannot move itself into the
+   proxy's bucket. (Before the Phase 3A.3 fix, an over-long header resolved to the proxy itself.)
 5. Only `X-Forwarded-For` is read. `Forwarded` (RFC 7239) and `X-Real-IP` are ignored.
+6. A proxy that appends `address:port` produces malformed entries, so every client behind it
+   resolves to the proxy and shares one bucket. Configure proxies to append the bare address.
 
 ### What this does not change
 
@@ -70,15 +79,16 @@ parsing, safe handling of unknown addresses and no permissive default.
 
 ## Threat model
 
-| Threat                                                 | Handling                                                   |
-| ------------------------------------------------------ | ---------------------------------------------------------- |
-| Client connects directly and sends `X-Forwarded-For`   | Peer not trusted: header ignored                           |
-| Client behind the proxy prepends fake entries          | Walk from the right stops at the first untrusted entry     |
-| Client puts a trusted proxy's address in its header    | Only reachable if every hop to its right is trusted        |
-| Malformed or huge header to confuse parsing            | Strict parsing, 2048-character and 20-hop bounds           |
-| Operator typo or "trust everything" (`0.0.0.0/0`, `*`) | Start-up error                                             |
-| Peer address unavailable (non-Node adapter, tests)     | One shared `unknown` bucket (stricter, not looser)         |
-| A trusted proxy is compromised                         | Out of scope: it can choose any client IP, as with any XFF |
+| Threat                                                                                   | Handling                                                   |
+| ---------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Client connects directly and sends `X-Forwarded-For`                                     | Peer not trusted: header ignored                           |
+| Client behind the proxy prepends fake entries                                            | Walk from the right stops at the first untrusted entry     |
+| Client puts a trusted proxy's address in its header                                      | Only reachable if every hop to its right is trusted        |
+| Malformed or huge header to confuse parsing                                              | Strict parsing, 2048-character and 20-hop bounds           |
+| Operator typo or "trust everything" (`0.0.0.0/0`, `*`, `::ffff:0:0/96`, two `/1` halves) | Start-up error                                             |
+| Client pads the header to reach the proxy's bucket                                       | Only the right-most 2048 characters are read               |
+| Peer address unavailable (non-Node adapter, tests)                                       | One shared `unknown` bucket (stricter, not looser)         |
+| A trusted proxy is compromised                                                           | Out of scope: it can choose any client IP, as with any XFF |
 
 ## Verification
 
@@ -89,7 +99,9 @@ parsing, safe handling of unknown addresses and no permissive default.
   login limit; behind a trusted proxy each forwarded client has its own budget and the
   client-supplied left-most entry is ignored.
 - Mutation checks: reading the header from untrusted peers, taking the left-most entry, accepting
-  `/0`, relaxing parsing and stopping after one hop each make tests fail.
+  `/0`, relaxing parsing and stopping after one hop each make tests fail. Phase 3A.3 added:
+  dropping the IPv4-mapped overlap check, the minimum prefix or the right-most truncation each
+  make tests fail.
 
 ## Rollback
 
