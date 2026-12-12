@@ -59,6 +59,50 @@ Dependency maintenance in this continuation (not Phase 3 tasks), each independen
 merged: PR #18 `43627fe` (keep `@types/node` on the runtime major, replaces #13), PR #19 `1f12bc4`
 (actions group, replaces #10), PR #20 `2d3f519` (hono 5.0.1, replaces #11). See section 7.
 
+### PR ledger, 2026-12-12 (verified from GitHub)
+
+Source: `GET pulls?state=closed` (`head.sha`, `merge_commit_sha`, `merged_at`) and
+`GET commits/{sha}/check-runs` on each squash commit, read on 2026-12-12. Rows are in merge order,
+which is not number order (#27 merged before #26, #31–#33 before #30).
+
+Every merge call passed the approved head as `sha`, so GitHub merged only that exact commit. The
+head is the approved commit, and the squash commit is a new commit on `main` that GitHub created.
+
+**No PR has a GitHub review or comment.** Every APPROVE and every REQUEST CHANGES came from the independent Orven-PR-Reviewer,
+an AI reviewer in a separate session with no GitHub identity. Its verdicts are recorded only in
+that session and in this document. They are not GitHub approvals, and no ruleset enforced them
+(section 1 of `docs/operations/repository-settings.md`).
+
+| PR  | Merged (UTC) | Approved head | Earlier reviewed heads (verdict APPROVE unless noted)                     | Squash commit | CI on the squash commit                        |
+| --- | ------------ | ------------- | ------------------------------------------------------------------------- | ------------- | ---------------------------------------------- |
+| #22 | 08:55        | `9243972`     | `7da36d3` (changes requested)                                             | `c757803`     | 3/3 success (the Docker job did not exist yet) |
+| #23 | 09:15        | `0f6f72b`     | `bf7e0e0`                                                                 | `78350dc`     | 4/4 success                                    |
+| #24 | 09:22        | `0563074`     | `0ddf803`                                                                 | `621456e`     | 4/4 success                                    |
+| #25 | 09:28        | `ce19731`     | `0ce5538`                                                                 | `ad2e1bb`     | 4/4 success                                    |
+| #27 | 09:52        | `d917d8a`     | —                                                                         | `0f890e3`     | 4/4 success                                    |
+| #26 | 09:57        | `64ebb9d`     | `4e08a43` (changes requested), `eb740e3` (changes requested), `a982565`   | `2f3800c`     | 4/4 success                                    |
+| #28 | 10:02        | `e58c6c5`     | `aac2fa0`                                                                 | `29f6094`     | 3 success, quality job cancelled (see below)   |
+| #31 | 10:06        | `3302f2b`     | `f1a3bff`                                                                 | `4e1a612`     | 4/4 success                                    |
+| #32 | 10:12        | `c7d9faa`     | `9996997`                                                                 | `07231e7`     | 4/4 success                                    |
+| #33 | 10:17:02     | `b39f95f`     | `ff7e030`                                                                 | `1fb12a4`     | 4/4 cancelled (see below)                      |
+| #30 | 10:17:35     | `a38dad9`     | `2e1ece9` (changes requested), `4ef0fde`, `6bf8826`, `6fb229c`            | `5b24ea7`     | 4/4 success                                    |
+| #34 | 10:25        | `dec16c1`     | `8c31146` (`2625f7b` was an intermediate commit, not reviewed on its own) | `4a3f3d8`     | 4/4 success                                    |
+
+**Cancelled runs.** CI cancels a running `main` build when a newer commit lands on `main`
+(`concurrency: cancel-in-progress`).
+
+- The quality job on `29f6094` (#28) was cancelled. `4e1a612` (#31), which contains `29f6094`, ran
+  it successfully.
+- All four jobs on `1fb12a4` (#33) were cancelled 33 seconds later by `5b24ea7` (#30), which
+  contains `1fb12a4` and passed all four jobs.
+
+No failed run was re-run to obtain green. Before every merge, all four checks also passed on the
+approved head itself.
+
+**Correction.** The final report of the previous session said that ten PRs were merged, but its
+table listed eight. #24 and #25 were missing, although both had been merged after approval (see the
+table). #22 and #23 were merged earlier in the same session.
+
 ## 3. Owner decision register
 
 Only the owner can take these decisions. Nothing in this continuation applies or prejudges them.
