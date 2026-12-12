@@ -8,6 +8,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Security and reliability (production hardening Phase 3)
 
+- **ADM-04 follow-up, dish capabilities (P3-07)**: dish responses and list items gain an additive
+  `capabilities` object (`update`, `publish`, `unpublish`, `delete`, `restoreVersion`) that the
+  server computes for the caller with the same rules it enforces, including ADR 0015's rule that
+  publishing a dish moved to another brand also needs `dish:publish` at the brand of its delivered
+  snapshot. The admin uses it, so it no longer offers actions the server would refuse. Dish
+  responses are now `Cache-Control: private, no-cache`. Existing clients can ignore the field.
 - **OPS-02, OPS-07, DOC-03, Docker CI (P3-03b; decisions D3, D4, D15)**: a new `Docker` workflow
   builds the server image from digest-pinned `mirror.gcr.io` images (no Docker Hub credentials),
   runs a compose smoke test (migrations, hardening, setup, login, media, database outage, restart,

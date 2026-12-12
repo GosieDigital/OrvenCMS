@@ -148,6 +148,34 @@ export const dishListFilterSchema = z.object({
 });
 export type DishListFilter = z.infer<typeof dishListFilterSchema>;
 
+/**
+ * What the caller may do with a dish right now, computed by the server with the
+ * same checks that authorize the request (P3-07). The server still authorizes
+ * every request; these only tell a client which actions to offer.
+ */
+export const dishCapabilitiesSchema = z
+  .object({
+    /** Edit the working copy (`dish:update` at the dish scope). */
+    update: z.boolean(),
+    /**
+     * Publish the working copy: `dish:publish` at the dish scope and, when the
+     * delivered snapshot belongs to another brand, at that brand too (ADR 0015).
+     */
+    publish: z.boolean(),
+    /** Stop delivery: the publish rule, and the dish is published. */
+    unpublish: z.boolean(),
+    /** Delete: `dish:delete`, plus the publish rule once the dish has been published. */
+    delete: z.boolean(),
+    /**
+     * Restore a published snapshot: the dish has one, plus `dish:update` and the
+     * publish rule. Restoring a snapshot of another brand also needs both
+     * permissions at that brand.
+     */
+    restoreVersion: z.boolean(),
+  })
+  .meta({ id: 'DishCapabilities' });
+export type DishCapabilities = z.infer<typeof dishCapabilitiesSchema>;
+
 export const dishDtoSchema = z.object({
   id: idSchema,
   organizationId: idSchema,
@@ -164,16 +192,19 @@ export const dishDtoSchema = z.object({
   publishedVersion: z.int().min(1).nullable(),
   /** The working copy differs from what is delivered; publish to make it live. */
   hasUnpublishedChanges: z.boolean(),
+  /** Actions the caller may take on this dish; see `DishCapabilities`. */
+  capabilities: dishCapabilitiesSchema,
   createdAt: timestampSchema,
   updatedAt: timestampSchema,
 });
 export type DishDto = z.infer<typeof dishDtoSchema>;
 
-export function toDishDto(dish: Dish): DishDto {
+export function toDishDto(dish: Dish, capabilities: DishCapabilities): DishDto {
   const { publishedRevision: _publishedRevision, ...rest } = dish;
   return {
     ...rest,
     hasUnpublishedChanges: hasUnpublishedChanges(dish),
+    capabilities: { ...capabilities },
     publishedAt: dish.publishedAt?.toISOString() ?? null,
     createdAt: dish.createdAt.toISOString(),
     updatedAt: dish.updatedAt.toISOString(),

@@ -15,7 +15,7 @@ import type { Role, RoleAssignment, TenantContext } from '@orven/permissions';
 import {
   createGastronomyReferenceResolvers,
   createGastronomyService,
-  toDishDto,
+  hasUnpublishedChanges,
   type Actor,
   type GastronomyEvents,
 } from './index.js';
@@ -158,7 +158,7 @@ describe('GAS-02: dish publication requires dish:publish (ADR 0015)', () => {
       name: 'Tagliatelle (new recipe)',
     });
     expect(edited).toMatchObject({ status: 'published', allergens: ['gluten'] });
-    expect(toDishDto(edited).hasUnpublishedChanges).toBe(true);
+    expect(hasUnpublishedChanges(edited)).toBe(true);
     // … but guests still get the published snapshot.
     expect(await delivered(dish.id)).toMatchObject({
       name: 'Tagliatelle',
@@ -176,7 +176,7 @@ describe('GAS-02: dish publication requires dish:publish (ADR 0015)', () => {
     // Only an authorized publish makes the change public.
     const republished = await service.dishes.publish(manager, dish.id);
     expect(republished).toMatchObject({ publishedVersion: 2 });
-    expect(toDishDto(republished).hasUnpublishedChanges).toBe(false);
+    expect(hasUnpublishedChanges(republished)).toBe(false);
     expect(await delivered(dish.id)).toMatchObject({
       name: 'Tagliatelle (new recipe)',
       allergens: ['gluten'],
@@ -207,7 +207,7 @@ describe('GAS-02: dish publication requires dish:publish (ADR 0015)', () => {
     const dish = await service.dishes.create(manager, { name: 'Soup', status: 'published' });
     const unpublished = await service.dishes.unpublish(manager, dish.id);
     expect(unpublished.status).toBe('unpublished');
-    expect(toDishDto(unpublished).hasUnpublishedChanges).toBe(false);
+    expect(hasUnpublishedChanges(unpublished)).toBe(false);
     expect(await delivered(dish.id)).toBeUndefined();
     await expect(service.dishes.unpublish(manager, dish.id)).rejects.toBeInstanceOf(
       InvalidStateError,
@@ -233,7 +233,7 @@ describe('GAS-02: dish publication requires dish:publish (ADR 0015)', () => {
     );
     const restored = await service.dishes.restoreVersion(manager, dish.id, 1);
     expect(restored.allergens).toEqual(['celery']);
-    expect(toDishDto(restored).hasUnpublishedChanges).toBe(true);
+    expect(hasUnpublishedChanges(restored)).toBe(true);
     expect(await delivered(dish.id)).toMatchObject({ allergens: ['milk'] });
     await expect(service.dishes.restoreVersion(manager, dish.id, 9)).rejects.toBeInstanceOf(
       NotFoundError,
@@ -349,6 +349,139 @@ describe('GAS-02: publication respects organization, brand and location scopes',
     expect(foreign?.size).toBe(0);
     expect(await delivered(dish.id)).toMatchObject({ name: 'Ours' });
     expect(organization.id).not.toBe(otherOrg.id);
+  });
+});
+
+describe('P3-07: server-computed dish capabilities match enforcement', () => {
+  type Scenario = 'draft A' | 'published A' | 'published org' | 'moved A to B' | 'unpublished A';
+  type TenantName =
+    'owner' | 'editor' | 'manager' | 'viewer' | 'managerA' | 'managerB' | 'locationManager';
+  type Action = 'update' | 'publish' | 'unpublish' | 'delete' | 'restoreVersion';
+
+  const scenarios: Scenario[] = [
+    'draft A',
+    'published A',
+    'published org',
+    'moved A to B',
+    'unpublished A',
+  ];
+  const tenants: TenantName[] = [
+    'owner',
+    'editor',
+    'manager',
+    'viewer',
+    'managerA',
+    'managerB',
+    'locationManager',
+  ];
+  const actions: Action[] = ['update', 'publish', 'unpublish', 'delete', 'restoreVersion'];
+
+  /** A fresh organization with one dish in the given state. */
+  async function arrange(scenario: Scenario) {
+    const ctx = await setup();
+    const { service, owner, brandA, brandB } = ctx;
+    const brandId = scenario === 'published org' ? null : brandA.id;
+    const dish = await service.dishes.create(owner, {
+      brandId,
+      name: 'Dish',
+      status: scenario === 'draft A' ? 'draft' : 'published',
+    });
+    if (scenario === 'moved A to B')
+      await service.dishes.update(owner, dish.id, { brandId: brandB.id });
+    if (scenario === 'unpublished A') await service.dishes.unpublish(owner, dish.id);
+    return { ctx, dish: await service.dishes.get(owner, dish.id) };
+  }
+
+  const attempt = async (ctx: Ctx, tenant: TenantContext, dishId: string, action: Action) => {
+    const { service } = ctx;
+    switch (action) {
+      case 'update':
+        return service.dishes.update(tenant, dishId, { name: 'Renamed' });
+      case 'publish':
+        return service.dishes.publish(tenant, dishId);
+      case 'unpublish':
+        return service.dishes.unpublish(tenant, dishId);
+      case 'delete':
+        return service.dishes.delete(tenant, dishId);
+      case 'restoreVersion':
+        return service.dishes.restoreVersion(tenant, dishId, 1);
+    }
+  };
+
+  for (const scenario of scenarios) {
+    for (const name of tenants) {
+      it(`${scenario}, ${name}: every capability agrees with the server's decision`, async () => {
+        for (const action of actions) {
+          // A fresh arrangement per action: a successful write changes the dish.
+          const { ctx, dish } = await arrange(scenario);
+          const tenant = ctx[name];
+          const [capabilities] = await ctx.service.dishes.capabilities(tenant, [dish]);
+          if (!capabilities) throw new Error('no capabilities');
+          const outcome = await attempt(ctx, tenant, dish.id, action).then(
+            () => 'allowed',
+            (error: unknown) => {
+              // 403, invalid state, or (restore of a never-published dish) no snapshot.
+              if (
+                error instanceof ForbiddenError ||
+                error instanceof InvalidStateError ||
+                (action === 'restoreVersion' && error instanceof NotFoundError)
+              ) {
+                return 'refused';
+              }
+              throw error;
+            },
+          );
+          expect({ action, outcome }).toEqual({
+            action,
+            outcome: capabilities[action] ? 'allowed' : 'refused',
+          });
+        }
+      });
+    }
+  }
+
+  it('brand change: brand B manager may edit but not publish a dish still delivered under brand A', async () => {
+    const { ctx, dish } = await arrange('moved A to B');
+    const [capabilities] = await ctx.service.dishes.capabilities(ctx.managerB, [dish]);
+    expect(capabilities).toEqual({
+      update: true,
+      publish: false,
+      unpublish: false,
+      delete: false,
+      restoreVersion: false,
+    });
+    // Brand A's manager cannot edit the moved working copy, nor publish brand B's scope.
+    const [forA] = await ctx.service.dishes.capabilities(ctx.managerA, [dish]);
+    expect(forA).toEqual({
+      update: false,
+      publish: false,
+      unpublish: false,
+      delete: false,
+      restoreVersion: false,
+    });
+  });
+
+  it('computes a page in input order with one snapshot lookup', async () => {
+    const ctx = await setup();
+    const { service, owner, managerA, brandA, brandB } = ctx;
+    const a = await service.dishes.create(owner, { brandId: brandA.id, name: 'A' });
+    const b = await service.dishes.create(owner, {
+      brandId: brandB.id,
+      name: 'B',
+      status: 'published',
+    });
+    const org = await service.dishes.create(owner, { name: 'Org', status: 'published' });
+    let lookups = 0;
+    const original = ctx.repositories.dishes.findPublishedBrands.bind(ctx.repositories.dishes);
+    ctx.repositories.dishes.findPublishedBrands = (organizationId, ids) => {
+      lookups += 1;
+      expect([...ids].sort()).toEqual([b.id, org.id].sort());
+      return original(organizationId, ids);
+    };
+    const result = await service.dishes.capabilities(managerA, [a, b, org]);
+    expect(lookups).toBe(1);
+    expect(result.map((capability) => capability.publish)).toEqual([true, false, false]);
+    expect(await service.dishes.capabilities(managerA, [])).toEqual([]);
   });
 });
 

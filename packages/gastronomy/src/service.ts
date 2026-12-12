@@ -41,6 +41,7 @@ import {
   updateDishInputSchema,
   type CreateDishInput,
   type Dish,
+  type DishCapabilities,
   type DishListFilter,
   type DishSnapshot,
   type DishVersion,
@@ -99,6 +100,24 @@ function dishScope(dish: Pick<Dish, 'organizationId' | 'brandId'>): ResourceScop
   return dish.brandId === null
     ? organizationScope(dish.organizationId)
     : brandScope(dish.organizationId, dish.brandId);
+}
+
+/**
+ * The scopes a publication decision on `dish` affects (ADR 0015): the working
+ * copy's scope and, if a snapshot is delivered or kept under another brand,
+ * that snapshot's scope (the working copy may have moved since it was
+ * published). `snapshotBrandId` is `undefined` when the dish has no snapshot.
+ * Enforcement and capabilities both use this function.
+ */
+function publicationScopesFor(
+  dish: Dish,
+  snapshotBrandId: string | null | undefined,
+): ResourceScope[] {
+  const scopes = [dishScope(dish)];
+  if (snapshotBrandId !== undefined && snapshotBrandId !== dish.brandId) {
+    scopes.push(dishScope({ organizationId: dish.organizationId, brandId: snapshotBrandId }));
+  }
+  return scopes;
 }
 
 /** Options of dish writes. */
@@ -570,26 +589,17 @@ export function createGastronomyService(options: GastronomyServiceOptions) {
     },
   };
 
-  /**
-   * The scopes a publication decision on `dish` affects: the working copy's
-   * scope and, if a snapshot is delivered or kept, the snapshot's scope (the
-   * working copy may have moved to another brand since it was published).
-   */
+  /** {@link publicationScopesFor} with the snapshot brand loaded from the repository. */
   const publicationScopes = async (dish: Dish): Promise<ResourceScope[]> => {
-    const scopes = [dishScope(dish)];
-    if (dish.publishedVersion !== null) {
-      const version = await repositories.dishes.findVersion(
-        dish.organizationId,
-        dish.id,
-        dish.publishedVersion,
-      );
-      if (version && version.snapshot.brandId !== dish.brandId) {
-        scopes.push(
-          dishScope({ organizationId: dish.organizationId, brandId: version.snapshot.brandId }),
-        );
-      }
-    }
-    return scopes;
+    const version =
+      dish.publishedVersion === null
+        ? null
+        : await repositories.dishes.findVersion(
+            dish.organizationId,
+            dish.id,
+            dish.publishedVersion,
+          );
+    return publicationScopesFor(dish, version?.snapshot.brandId);
   };
 
   const requirePublish = async (tenant: TenantContext, dish: Dish): Promise<void> => {
@@ -840,6 +850,40 @@ export function createGastronomyService(options: GastronomyServiceOptions) {
       );
       await events?.emit('dish.unpublished', { dish, previous, actorUserId: tenant.userId });
       return dish;
+    },
+
+    /**
+     * What `tenant` may do with each dish (P3-07), in input order. Uses the
+     * same scope rules as the write operations above; the snapshot brands of
+     * all dishes are loaded in one query.
+     */
+    async capabilities(tenant: TenantContext, list: readonly Dish[]): Promise<DishCapabilities[]> {
+      assertTenantContext(tenant);
+      const withSnapshot = list
+        .filter((dish) => dish.publishedVersion !== null)
+        .map((dish) => dish.id);
+      const snapshotBrands =
+        withSnapshot.length === 0
+          ? new Map<string, string | null>()
+          : await repositories.dishes.findPublishedBrands(tenant.organizationId, withSnapshot);
+      return list.map((dish) => {
+        const scope = dishScope(dish);
+        const snapshotBrandId = snapshotBrands.has(dish.id)
+          ? (snapshotBrands.get(dish.id) ?? null)
+          : undefined;
+        const publish = publicationScopesFor(dish, snapshotBrandId).every((target) =>
+          tenant.can('dish:publish', target),
+        );
+        const update = tenant.can('dish:update', scope);
+        return {
+          update,
+          publish,
+          unpublish: publish && dish.status === 'published',
+          delete: tenant.can('dish:delete', scope) && (dish.publishedVersion === null || publish),
+          // A snapshot exists once the dish has been published (kept after unpublish).
+          restoreVersion: update && publish && dish.publishedVersion !== null,
+        };
+      });
     },
 
     /** Published snapshots, newest first. */

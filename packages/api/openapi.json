@@ -1345,6 +1345,9 @@
           "hasUnpublishedChanges": {
             "type": "boolean"
           },
+          "capabilities": {
+            "$ref": "#/components/schemas/DishCapabilities"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -1369,8 +1372,36 @@
           "revision",
           "publishedVersion",
           "hasUnpublishedChanges",
+          "capabilities",
           "createdAt",
           "updatedAt"
+        ]
+      },
+      "DishCapabilities": {
+        "type": "object",
+        "properties": {
+          "update": {
+            "type": "boolean"
+          },
+          "publish": {
+            "type": "boolean"
+          },
+          "unpublish": {
+            "type": "boolean"
+          },
+          "delete": {
+            "type": "boolean"
+          },
+          "restoreVersion": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "update",
+          "publish",
+          "unpublish",
+          "delete",
+          "restoreVersion"
         ]
       },
       "CreateDish": {

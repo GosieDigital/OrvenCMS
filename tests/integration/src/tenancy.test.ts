@@ -1070,6 +1070,79 @@ describe('scoped roles inside one organization', () => {
     expect(await statusOf(manager, 'DELETE', dishPath)).toBe(204);
   });
 
+  it('P3-07: dish capabilities follow the original publishing brand after a brand change', async () => {
+    const a = orgPath(A.org);
+    type Capabilities = Record<
+      'update' | 'publish' | 'unpublish' | 'delete' | 'restoreVersion',
+      boolean
+    >;
+    type DishWithCapabilities = Ref & { brandId: string; capabilities: Capabilities };
+    // Published under brand 2 by the owner, then moved to brand 1.
+    const dish = await json<DishWithCapabilities>(
+      request(server, 'POST', `${a}/dishes`, {
+        session: alice,
+        body: { name: 'Wandering dish', brandId: A.brand2, status: 'published' },
+      }),
+      201,
+    );
+    const dishPath = `${a}/dishes/${dish.id}`;
+    await json(
+      request(server, 'PATCH', dishPath, { session: alice, body: { brandId: A.brand1 } }),
+      200,
+    );
+    const read = (session: Session) =>
+      json<DishWithCapabilities>(request(server, 'GET', dishPath, { session }), 200);
+
+    // Brand 1's manager holds dish:publish at brand 1, but the delivered snapshot is brand 2's.
+    const forManager = await read(users.manager);
+    expect(forManager.brandId).toBe(A.brand1);
+    expect(forManager.capabilities).toEqual({
+      update: true,
+      publish: false,
+      unpublish: false,
+      delete: false,
+      restoreVersion: false,
+    });
+    // The capabilities agree with enforcement.
+    expect(await statusOf(users.manager, 'POST', `${dishPath}/publish`)).toBe(403);
+    expect(await statusOf(users.manager, 'POST', `${dishPath}/unpublish`)).toBe(403);
+    expect(await statusOf(users.manager, 'DELETE', dishPath)).toBe(403);
+    // The list reports the same for the same caller.
+    const list = await json<{ data: DishWithCapabilities[] }>(
+      request(server, 'GET', `${a}/dishes?brandId=${A.brand1}&limit=100`, {
+        session: users.manager,
+      }),
+      200,
+    );
+    expect(list.data.find((item) => item.id === dish.id)?.capabilities).toEqual(
+      forManager.capabilities,
+    );
+
+    // Brand 1's editor may edit only; the viewer nothing.
+    expect((await read(users.editor)).capabilities).toEqual({
+      update: true,
+      publish: false,
+      unpublish: false,
+      delete: false,
+      restoreVersion: false,
+    });
+    expect(Object.values((await read(users.viewer)).capabilities)).not.toContain(true);
+
+    // The owner may do everything, and publishing under brand 1 succeeds.
+    expect(Object.values((await read(alice)).capabilities)).not.toContain(false);
+    await json(request(server, 'POST', `${dishPath}/publish`, { session: alice }), 200);
+    // Now the snapshot is brand 1's: brand 1's manager may publish, unpublish and delete.
+    expect((await read(users.manager)).capabilities).toEqual({
+      update: true,
+      publish: true,
+      unpublish: true,
+      delete: true,
+      restoreVersion: true,
+    });
+    expect(await statusOf(users.manager, 'POST', `${dishPath}/unpublish`)).toBe(200);
+    expect(await statusOf(users.manager, 'DELETE', dishPath)).toBe(204);
+  });
+
   it('confines a location editor to its location', async () => {
     const a = orgPath(A.org);
     const session = users.locationEditor;
