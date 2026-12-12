@@ -8,6 +8,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Security and reliability (production hardening Phase 3)
 
+- **OPS-02, OPS-07, DOC-03, Docker CI (P3-03b; decisions D3, D4, D15)**: a new `Docker` workflow
+  builds the server image from digest-pinned `mirror.gcr.io` images (no Docker Hub credentials),
+  runs a compose smoke test (migrations, hardening, setup, login, media, database outage, restart,
+  persistence, no secrets in logs), produces an SPDX SBOM and SLSA provenance, and fails on fixable
+  High or Critical findings from a Trivy image scan. Exceptions live in
+  `infrastructure/docker/image-exceptions.json`; each needs an id, package, reason, owner and an
+  expiry at most 180 days ahead, and an expired one fails CI. The Dockerfile `# syntax=` frontend is
+  now pinned by digest. Nothing is published. The job becomes a required check only once the owner
+  applies the ruleset.
 - **D1/D2, repository protection (P3-00)**: `.github/rulesets/main.json` is the reviewed ruleset for
   `main` (no direct or force pushes, no deletion, linear history, pull requests with resolved
   conversations, squash only, required CI checks bound to GitHub Actions, empty bypass list).
