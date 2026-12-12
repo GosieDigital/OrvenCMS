@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Security and reliability (production hardening Phase 3)
 
+- **P3-06 follow-up (tests only)**: a content service test now fails if any entry write path
+  stops passing the references of its data to the repository, which would silently disable the
+  D7 locks. The in-memory content repository records its writes (`writes`) for such checks.
 - **GAS-03, CNT-08, referenced deletes (P3-06, decision D7)**: deleting a dish or content entry
   that the draft or published data of any content entry references now fails with **409** and
   deletes nothing; remove the reference first. The check is atomic in PostgreSQL: a delete locks
