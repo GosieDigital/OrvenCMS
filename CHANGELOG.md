@@ -28,6 +28,16 @@ All notable changes to this project are documented here. The format follows
 
 ### Security and reliability (production hardening Phase 3)
 
+- **P3-09 follow-up**: a sign-in from a known device no longer clears an account lock that other
+  clients set while that sign-in was in progress; the lock is checked in the same database
+  statement that resets the failure count.
+- **CNT-04, unchanged references (P3-16a)**: saving or restoring an entry checks only the
+  references it adds, and publishing only those that are not live yet. A brand or location editor
+  can now edit an entry that an owner linked to media or entries outside their scope; references
+  they add are still checked against what they can read.
+- **P3-06 follow-up (tests only)**: a content service test now fails if any entry write path
+  stops passing the references of its data to the repository, which would silently disable the
+  D7 locks. The in-memory content repository records its writes (`writes`) for such checks.
 - **CNT-10, publishing names the reviewed revision (D12, stage 1)**: publishing a dish without
   `If-Match`, or a content entry without `revision` in the body, still works but is **deprecated**:
   the response carries a `Deprecation` header (RFC 9745) and the server logs one warning per
@@ -43,8 +53,9 @@ All notable changes to this project are documented here. The format follows
     limit; such a sign-in does not lift the lock for other clients. Five wrong passwords from a device revoke it; a password change or operator reset
     revokes all devices of the user; at most 10 devices per user are kept.
   - Every other client keeps the full protection: 10 failed attempts per 15 minutes per IP, and the
-    15-minute lock after 10 failures. **Behaviour change**: the per-IP limit now counts failures
-    only, and the per-email limit is removed (the account lock bounds guessing).
+    15-minute lock after 10 failures. **Behaviour change**: a successful sign-in now gives its
+    per-IP attempt back, so only failures use up the per-IP budget (every attempt counts while it
+    is in flight), and the per-email limit is removed (the account lock bounds guessing).
   - Every attempt is counted before its password is checked (per IP, per account and per device),
     and successes are refunded, so concurrent bursts get no more password checks than serial ones.
   - Unknown and locked addresses perform the same write as an unlocked one, and the dummy password
@@ -132,6 +143,45 @@ All notable changes to this project are documented here. The format follows
   read-only view instead of a button that the server answers with 403. The server's checks are
   unchanged. A failed access request now shows an error with Retry instead of loading forever, and
   the media upload hint no longer lists SVG, which the server refuses.
+- **Decision package**: `docs/audits/DECISION_PACKAGE.md` puts D13, D9, D10, D6, CNT-05, D14 and D8
+  in priority order by release impact, with code paths, migration risks, cost of delay and
+  acceptance criteria, and records why D12 stage 2 cannot start (stage 1 is not released).
+  Documentation only; nothing is decided.
+- **Field-access regression tests (D6 follow-up)**: `field-access.test.ts` pins where field-level
+  `access` is enforced (top-level content-type and block fields on create, update and version
+  restore; publish ships the checked draft) and where it is not (inside groups, arrays and block
+  groups). Tests only; no behaviour change.
+- **Deprecation link (D12 follow-up)**: a publish without a revision now also answers
+  `Link: <…/docs/guides/publish-revision-migration.md>; rel="deprecation"; type="text/html"`
+  (RFC 9745), pointing at the new migration guide. OpenAPI documents the header. Revision semantics
+  are unchanged.
+- **D12 warning after success**: the `publish without a revision is deprecated (D12)` warning is
+  logged only after the publish succeeded. Refused (403), invalid (400), missing (404) and failed
+  (500) publishes log nothing; they still carry the `Deprecation` and `Link` headers. Concurrent
+  successes still log once per organization and kind.
+- **Ruleset targets `refs/heads/main` (D1)**: `.github/rulesets/main.json` now names `main`
+  explicitly instead of `~DEFAULT_BRANCH`. The guard also rejects any other target, unsupported
+  top-level properties and missing `pull_request` parameters. The runbook documents every rule,
+  the four required checks, the import steps and what GitHub cannot enforce. The ruleset is not
+  active until the owner imports it.
+- **Ruleset read-back (D1, D2)**: the live configuration after the owner imported the ruleset is
+  recorded in `PHASE3_CONTINUATION.md` section 15. The `main` ruleset is active and matches the
+  file, plus one extra import parameter that has no effect at 0 approvals. The D1 merge settings
+  and all D2 security features are not applied yet.
+- **Owner decision briefs**: `docs/audits/PHASE3_CONTINUATION.md` section 3 adds briefs for the
+  open decisions D6, D8, D9, D10, D13 and D14 (question, current behaviour, alternatives,
+  security, compatibility, effort, what is blocked). Documentation only; no decision is taken.
+- **Ruleset guard (D1)**: `pnpm check:ruleset` now also fails when a workflow change could let a
+  required check be skipped (unnamed job, job-level `if:`, missing or filtered `pull_request`
+  trigger, in any workflow file), when stale approvals stop being dismissed, when approvals are
+  required without last-push approval, and on duplicate required checks.
+  `docs/operations/repository-settings.md` records the 2026-12-12 read-back: no ruleset and no D2
+  feature is active yet; the owner applies them.
+- **PR ledger and audit reconciliation**: `PHASE3_CONTINUATION.md` section 2 lists PRs #22–#34
+  in merge order (approved head, squash commit and CI, all read from GitHub), including the
+  cancelled `main` runs. It records that no PR has a GitHub review. The register records OPS-15 as
+  not yet addressed and the P3-03b squash commit. The roadmap no longer says the Docker image is
+  untested in CI, and it lists the field-access, media-delete and D12 limits.
 
 ### Security and reliability (production hardening Phase 2)
 

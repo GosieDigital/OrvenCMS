@@ -2,7 +2,7 @@ import { OrvenApiError } from '@orven/sdk';
 import type { SessionDto } from '@orven/sdk';
 import type { ServiceResult } from '../services/errors';
 import { fail } from '../services/errors';
-import { buildOrvenClient } from './client.server';
+import { assertTabUser, buildOrvenClient } from './client.server';
 import type { ClientOptions, ConnectedConfig } from './client.server';
 import { USER_ID, extractApiDevice, extractApiSession } from './session.server';
 import type { StoredDevice, StoredSession } from './session.server';
@@ -90,7 +90,12 @@ export function syncDeviceAfterSignIn(
 ): void {
   if (!result.ok) return;
   if (result.device) cookie.write(result.device.device, result.device.expiresAt);
-  else cookie.clear();
+  else {
+    // The API sent no usable device cookie (none, or an expiry the showcase refuses). Logged
+    // without values, so a broken device setup is visible instead of silently off.
+    console.warn('[showcase] sign-in returned no usable known-device cookie; cleared it');
+    cookie.clear();
+  }
 }
 
 function signInFailure(error: unknown) {
@@ -136,6 +141,23 @@ export async function signOut(
   } catch (error) {
     return { outcome: isSessionEnded(error) ? 'already-ended' : 'unconfirmed' };
   }
+}
+
+/**
+ * Sign-out requested by one tab. A tab that still shows another account than the cookie's
+ * session (it missed a sign-in in another tab) must not end that other account's session, so
+ * the tab's user is checked first: a mismatch throws `TabContextChangedError` and revokes
+ * nothing. A tab that sends no user (none pinned yet) acts on the cookie's session.
+ */
+export async function signOutForTab(
+  config: Pick<ConnectedConfig, 'apiUrl'>,
+  session: StoredSession | undefined,
+  tabUserId: string | undefined,
+  options: Omit<ClientOptions, 'session'> = {},
+): Promise<{ outcome: SignOutOutcome }> {
+  if (!session) return { outcome: 'already-ended' };
+  assertTabUser(session, tabUserId);
+  return signOut(config, session, options);
 }
 
 /** True for failures that mean "this visitor's session is gone": sign in again. */

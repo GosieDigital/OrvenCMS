@@ -154,8 +154,17 @@ describe('known-device cookie (ADR-0002)', () => {
     expect(found?.expiresAt).toEqual(new Date(NOW.getTime() + 60_000));
   });
 
+  it("caps an expiry slightly beyond 30 days (the API's clock runs ahead)", () => {
+    const skewed = new Date(IN_30_DAYS.getTime() + 5 * 60_000);
+    const found = extractApiDevice(
+      [header('orven_device', TOKEN, `Expires=${skewed.toUTCString()}`)],
+      NOW,
+    );
+    expect(found?.expiresAt).toEqual(IN_30_DAYS);
+  });
+
   it('ignores a device cookie it could outlive or that is already gone', () => {
-    const tooLong = new Date(IN_30_DAYS.getTime() + 60_000);
+    const tooLong = new Date(IN_30_DAYS.getTime() + 60 * 60_000);
     for (const attributes of [
       '', // no expiry: the showcase could not bound it
       'Expires=not a date',

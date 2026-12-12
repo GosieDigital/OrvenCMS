@@ -3,7 +3,8 @@ import { BlockList, isIPv4, isIPv6 } from 'node:net';
 /**
  * The visitor's address behind explicitly trusted reverse proxies (Phase 3A.2, S2).
  *
- * The same rules as OrvenCMS's resolver (core ADR 0018, `apps/server/src/client-ip.ts`), kept
+ * The same rules as OrvenCMS's proposed resolver (core ADR 0018 and `apps/server/src/client-ip.ts`
+ * in PR #48, not merged yet; `main` still has the boolean `ORVEN_TRUST_PROXY`), kept
  * as a copy because the showcase is a client of OrvenCMS and imports only `@orven/sdk`:
  * `X-Forwarded-For` is read only when the socket peer is in `ORVEN_SHOWCASE_TRUSTED_PROXIES`,
  * then walked from the right; the first address that is not a trusted proxy is the visitor.

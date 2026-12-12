@@ -1,5 +1,5 @@
 import { createServerFn } from '@tanstack/react-start';
-import { deleteCookie } from '@tanstack/react-start/server';
+import { deleteCookie, getRequestHeader } from '@tanstack/react-start/server';
 import { z } from 'zod';
 import { safeRedirect, signInSchema } from '../../lib/orven';
 import type { SignInStatus } from '../../lib/orven';
@@ -17,9 +17,12 @@ import {
   isSessionEnded,
   signIn,
   signOut,
+  signOutForTab,
   syncDeviceAfterSignIn,
   type SignOutOutcome,
 } from '../orven/auth.server';
+import { endSessionIfSignedOut } from '../orven/guard.server';
+import { TAB_USER_HEADER } from '../../lib/tab-context';
 import {
   organizationCookieName,
   clearDevice,
@@ -117,7 +120,12 @@ export const signInFn = createServerFn({ method: 'POST' })
       write: (device, expiresAt) => writeDevice(config, device, expiresAt),
       clear: () => clearDevice(config),
     });
-    if (!result.ok) return result;
+    if (!result.ok) {
+      // Only a refused password uses the slot up. An outage, OrvenCMS's own 429 or a malformed
+      // request checked no password, so it gives the slot back.
+      if (result.code !== 'unauthorized') reservation.release();
+      return result;
+    }
     reservation.release();
 
     // Rotation: a sign-in always replaces the previous session, which is ended on the server
@@ -135,10 +143,20 @@ export const signOutFn = createServerFn({ method: 'POST' }).handler(
   async (): Promise<{ ok: true; outcome: SignOutOutcome }> => {
     if (getShowcaseMode() !== 'connected') return { ok: true, outcome: 'already-ended' };
     const config = getConnectedConfig();
-    const session = readSession(config);
-    const { outcome } = session
-      ? await signOut(config, session, visitorMetadata(config))
-      : { outcome: 'already-ended' as const };
+    let outcome: SignOutOutcome;
+    try {
+      ({ outcome } = await signOutForTab(
+        config,
+        readSession(config),
+        getRequestHeader(TAB_USER_HEADER),
+        visitorMetadata(config),
+      ));
+    } catch (error) {
+      // A stale tab of another account: send it to /session-changed and keep the cookies,
+      // which belong to the browser's current, valid session.
+      endSessionIfSignedOut(error);
+      throw error;
+    }
     // Deleted in every case: the visitor asked to leave this device. The known-device cookie
     // stays (ADR-0002): it starts no session and only protects this browser's next sign-in.
     clearSession(config);

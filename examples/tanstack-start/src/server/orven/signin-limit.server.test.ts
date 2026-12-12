@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { UNKNOWN_CLIENT_IP } from '../client-ip.server';
-import { createSignInLimiter } from './signin-limit.server';
+import { createSignInLimiter, visitorKey } from './signin-limit.server';
 
 function setup(options: { limit?: number; windowMs?: number; maxKeys?: number } = {}) {
   let clock = 1_000_000;
@@ -12,6 +12,20 @@ function setup(options: { limit?: number; windowMs?: number; maxKeys?: number } 
   });
   return { limiter, advance: (ms: number) => (clock += ms) };
 }
+
+describe('visitorKey', () => {
+  it('keeps IPv4, groups IPv6 by /64 and refuses anything else', () => {
+    expect(visitorKey('203.0.113.9')).toBe('203.0.113.9');
+    expect(visitorKey('::ffff:203.0.113.9')).toBe('203.0.113.9');
+    expect(visitorKey('2001:db8::1')).toBe('2001:db8:0:0::/64');
+    expect(visitorKey('2001:DB8:0:0:1::')).toBe('2001:db8:0:0::/64');
+    expect(visitorKey('64:ff9b::192.0.2.1')).toBe('64:ff9b:0:0::/64');
+    expect(visitorKey('::1')).toBe('0:0:0:0::/64');
+    for (const bad of ['', 'nope', '2001:db8::1::2', UNKNOWN_CLIENT_IP]) {
+      expect(visitorKey(bad)).toBe(UNKNOWN_CLIENT_IP);
+    }
+  });
+});
 
 describe('sign-in pre-limit', () => {
   it('lets a visitor through up to the limit, then refuses with Retry-After', () => {
@@ -75,17 +89,39 @@ describe('sign-in pre-limit', () => {
     expect(limiter.metrics().unknownVisitor).toBe(2);
   });
 
-  it('never goes unlimited when the table is full: new visitors share the overflow bucket', () => {
-    const { limiter, advance } = setup({ limit: 2, maxKeys: 2 });
+  it('evicts the oldest visitor when the table is full, never sharing one bucket', () => {
+    const { limiter, advance } = setup({ limit: 1, maxKeys: 2 });
     limiter.reserve('203.0.113.1');
     limiter.reserve('203.0.113.2');
+    // A new visitor still gets their own budget; the oldest entry makes room.
     expect(limiter.reserve('203.0.113.3').ok).toBe(true);
+    expect(limiter.reserve('203.0.113.3')).toMatchObject({ ok: false, bucket: 'visitor' });
     expect(limiter.reserve('203.0.113.4').ok).toBe(true);
-    expect(limiter.reserve('203.0.113.5')).toMatchObject({ ok: false, bucket: 'overflow' });
-    expect(limiter.metrics()).toMatchObject({ overflowed: 2, tracked: 3 });
-    // Expired visitors make room again.
+    expect(limiter.metrics()).toMatchObject({ evicted: 2, tracked: 2 });
+    // Expired visitors make room without evictions.
     advance(60_000);
     expect(limiter.reserve('203.0.113.6')).toMatchObject({ ok: true });
-    expect(limiter.metrics().tracked).toBe(1);
+    expect(limiter.metrics()).toMatchObject({ evicted: 2, tracked: 1 });
+  });
+
+  it('never evicts the shared unknown bucket', () => {
+    const { limiter } = setup({ limit: 1, maxKeys: 2 });
+    limiter.reserve(UNKNOWN_CLIENT_IP);
+    limiter.reserve('203.0.113.1');
+    limiter.reserve('203.0.113.2');
+    limiter.reserve('203.0.113.3');
+    expect(limiter.reserve(UNKNOWN_CLIENT_IP)).toMatchObject({ ok: false, bucket: 'unknown' });
+  });
+
+  it('groups IPv6 visitors by /64, so one host cannot rotate its addresses', () => {
+    const { limiter } = setup({ limit: 2 });
+    expect(limiter.reserve('2001:db8:1:2::1').ok).toBe(true);
+    expect(limiter.reserve('2001:db8:1:2:ffff:ffff:ffff:fffe').ok).toBe(true);
+    expect(limiter.reserve('2001:0db8:0001:0002:0:0:0:9')).toMatchObject({
+      ok: false,
+      bucket: 'visitor',
+    });
+    // Another /64 has its own budget.
+    expect(limiter.reserve('2001:db8:1:3::1').ok).toBe(true);
   });
 });
