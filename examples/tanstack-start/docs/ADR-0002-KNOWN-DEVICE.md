@@ -76,8 +76,11 @@ On a successful sign-in, read the device cookie from `Set-Cookie` next to the se
 store it in its own showcase cookie. Forward it only to `POST /v1/auth/login`.
 
 - **Name and scope:** `__Host-orven_showcase_device` when `ORVEN_SHOWCASE_COOKIE_SECURE=true`,
-  `orven_showcase_device` otherwise (same rule as the session cookie). `HttpOnly`, `Secure`,
-  `Path=/`, no `Domain`.
+  `orven_showcase_device` otherwise (same rule as the session cookie). `HttpOnly`, `Path=/`,
+  no `Domain`, and `Secure` whenever `ORVEN_SHOWCASE_COOKIE_SECURE=true`. Production refuses
+  `false`, so a production deployment always serves the showcase over HTTPS with a `Secure`,
+  `__Host-` cookie. `false` exists only for plain-HTTP development off localhost, where the
+  cookie has neither `Secure` nor the prefix.
 - **SameSite:** `Strict`. Only the sign-in server function needs it, and that is always a
   same-origin POST. Following a link into the showcase never needs the device. This matches the
   API's own `SameSite=Strict`.
@@ -140,7 +143,8 @@ store it in its own showcase cookie. Forward it only to `POST /v1/auth/login`.
 ## Decision
 
 Option (b). The showcase stores the OrvenCMS device token in `__Host-orven_showcase_device`
-(`HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`, the API's expiry) and forwards it only on
+(`HttpOnly`, `Secure` with secure cookies, which production requires, `SameSite=Strict`,
+`Path=/`, the API's expiry) and forwards it only on
 `POST /v1/auth/login`.
 
 Guard rails, which the implementation must keep:
@@ -194,7 +198,8 @@ The approval makes these mandatory. Each one, and how it is held:
   from a showcase browser that signed in before: it succeeds. A fresh browser is still refused.
   After 5 wrong passwords from the known browser, it is refused like any other client.
 - **Negative, live:** a device token of account A does not help account B.
-- **E2E:** cookie flags (`HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`, `__Host-` prefix,
+- **E2E:** cookie flags with secure cookies (`HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`,
+  `__Host-` prefix,
   expiry about 30 days); the value never appears in `document.cookie`, storage or responses.
 
 ## Owner decisions on the former open questions
