@@ -127,7 +127,7 @@ function SettingsPage() {
             <Section
               id="connection"
               title="Connection"
-              description="Set on the server (ORVEN_SHOWCASE_MODE, ORVEN_API_URL, ORVEN_TOKEN). The token never reaches the browser."
+              description="Set on the server (ORVEN_SHOWCASE_MODE, ORVEN_API_URL). Every visitor signs in with their own OrvenCMS account; the session stays on the server."
             >
               <ConnectionDetails shell={shell} />
             </Section>

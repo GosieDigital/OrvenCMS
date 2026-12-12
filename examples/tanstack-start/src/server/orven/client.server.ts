@@ -1,13 +1,12 @@
-import { getCookie } from '@tanstack/react-start/server';
+import { getRequestHeader, getRequestIP } from '@tanstack/react-start/server';
 import { createOrvenClient } from '@orven/sdk';
 import type { OrganizationDto, OrvenClient } from '@orven/sdk';
 import { WrongModeError, getShowcaseConfig } from '../config.server';
 import type { ShowcaseConfig } from '../config.server';
+import { readOrganizationPreference, readSession } from './session.server';
+import type { StoredSession } from './session.server';
 
-type ConnectedConfig = Extract<ShowcaseConfig, { mode: 'connected' }>;
-
-/** HTTP-only cookie holding the chosen organization id. Separate from the demo's cookie. */
-export const ORGANIZATION_COOKIE = 'orven_organization';
+export type ConnectedConfig = Extract<ShowcaseConfig, { mode: 'connected' }>;
 
 export function getConnectedConfig(): ConnectedConfig {
   const config = getShowcaseConfig();
@@ -15,21 +14,38 @@ export function getConnectedConfig(): ConnectedConfig {
   return config;
 }
 
+export interface ClientOptions {
+  /** The visitor's OrvenCMS session. Omitted only for sign-in itself. */
+  session?: StoredSession | undefined;
+  /** The visitor's address, forwarded so OrvenCMS rate-limits per visitor (`ORVEN_TRUST_PROXY`). */
+  forwardedFor?: string | undefined;
+  /** The visitor's user agent, which OrvenCMS records on new sessions. */
+  userAgent?: string | undefined;
+  fetch?: typeof globalThis.fetch | undefined;
+}
+
 /**
- * Builds the SDK client. One bearer token, no cookies and no CSRF state, so a single client per
- * process is safe to share between requests. `fetch` is injectable for tests.
+ * Builds an SDK client that acts as one visitor: their OrvenCMS session travels as the API's
+ * session cookie, and the SDK adds their CSRF token to unsafe requests. Built per request and
+ * never shared, so no visitor can act with another's session. `fetch` is injectable for tests.
  */
 export function buildOrvenClient(
-  config: Pick<ConnectedConfig, 'apiUrl' | 'token'>,
-  fetchImpl?: typeof globalThis.fetch,
+  config: Pick<ConnectedConfig, 'apiUrl'>,
+  options: ClientOptions = {},
 ): OrvenClient {
+  const headers: Record<string, string> = {};
+  if (options.session) {
+    headers.cookie = `${options.session.apiCookie}=${options.session.token}`;
+  }
+  if (options.forwardedFor) headers['x-forwarded-for'] = options.forwardedFor;
+  if (options.userAgent) headers['user-agent'] = options.userAgent.slice(0, 300);
   return createOrvenClient({
     baseUrl: config.apiUrl,
-    // A function, so the token is read at request time and never stored on the client object.
-    token: () => config.token,
-    ...(fetchImpl && { fetch: fetchImpl }),
+    headers,
+    ...(options.session && { csrfToken: options.session.csrfToken }),
+    ...(options.fetch && { fetch: options.fetch }),
     onError: (error, request) => {
-      // Method, path and status only: never headers (the token) or bodies.
+      // Method, path and status only: never headers (the session) or bodies (passwords).
       console.warn(
         `[orven] ${request.method} ${request.path} → ${String(error.status)} ${error.code}` +
           (error.problem?.requestId ? ` (request ${error.problem.requestId})` : ''),
@@ -38,23 +54,45 @@ export function buildOrvenClient(
   });
 }
 
-let client: OrvenClient | undefined;
-
-export function getOrvenClient(): OrvenClient {
-  client ??= buildOrvenClient(getConnectedConfig());
-  return client;
+/**
+ * The visitor's address. Without a trusted proxy, the socket peer; behind one, the right-most
+ * `X-Forwarded-For` entry (the one that proxy appended), never the client-controlled left-most.
+ */
+export function visitorAddress(trustProxy: boolean): string | undefined {
+  if (trustProxy) {
+    const last = getRequestHeader('x-forwarded-for')?.split(',').at(-1)?.trim();
+    if (last) return last;
+  }
+  return getRequestIP();
 }
 
-/** For tests: replaces the process-wide client. */
-export function setOrvenClientForTesting(next: OrvenClient | undefined): void {
-  client = next;
+/** Request context forwarded to OrvenCMS for rate limiting and session metadata. */
+export function visitorMetadata(config: Pick<ConnectedConfig, 'trustProxy'>) {
+  return {
+    forwardedFor: visitorAddress(config.trustProxy),
+    userAgent: getRequestHeader('user-agent'),
+  };
+}
+
+/** No showcase session cookie (never signed in, signed out, or a malformed cookie). */
+export class SignedOutError extends Error {
+  constructor() {
+    super('Sign in to continue.');
+    this.name = 'SignedOutError';
+  }
+}
+
+/** The SDK client for the current request's visitor. Throws `SignedOutError` without a session. */
+export function getRequestOrvenClient(): OrvenClient {
+  const config = getConnectedConfig();
+  const session = readSession(config);
+  if (!session) throw new SignedOutError();
+  return buildOrvenClient(config, { session, ...visitorMetadata(config) });
 }
 
 export class NoOrganizationError extends Error {
   constructor() {
-    super(
-      'The configured token is not a member of any OrvenCMS organization. Grant it a role first.',
-    );
+    super('Your OrvenCMS account is not a member of any organization. Ask an owner to add you.');
     this.name = 'NoOrganizationError';
   }
 }
@@ -70,12 +108,16 @@ export interface OrvenContext {
  * Resolves the active organization for one request.
  *
  * The id from the cookie is only a preference. It is used only when the organization appears in
- * `organizations.list()`, which the OrvenCMS server computes from the token's memberships. Every
- * later call is also authorized by the server itself (404 for non-members, 403 without the
- * permission), so a forged cookie cannot reach another tenant.
+ * `organizations.list()`, which the OrvenCMS server computes from the signed-in user's
+ * memberships. Every later call is also authorized by the server itself (404 for non-members,
+ * 403 without the permission), so a forged cookie cannot reach another tenant.
  */
 export function resolveOrvenContext(): Promise<OrvenContext> {
-  return selectOrvenContext(getOrvenClient(), getConnectedConfig(), getCookie(ORGANIZATION_COOKIE));
+  return selectOrvenContext(
+    getRequestOrvenClient(),
+    getConnectedConfig(),
+    readOrganizationPreference(),
+  );
 }
 
 /** The request-independent part of `resolveOrvenContext`, for tests. */

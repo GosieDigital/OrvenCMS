@@ -103,7 +103,7 @@ export interface ConnectedOverview {
 
 /** A media asset as the UI gets it: `url` is the public OrvenCMS URL. */
 export interface ConnectedMediaAsset extends MediaAssetDto {
-  /** Same-origin thumbnail URL for images (see `src/routes/orven-media/$.ts`); null otherwise. */
+  /** Thumbnail URL for images (the public OrvenCMS file URL); null otherwise. */
   previewUrl: string | null;
 }
 
@@ -122,4 +122,58 @@ export const MEDIA_UPLOAD_LIMITS = {
 
 export function can(access: Pick<AccessDto, 'permissions'> | undefined, permission: string) {
   return access?.permissions.includes(permission) ?? false;
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* Sign-in (connected mode)                                                                   */
+/* ------------------------------------------------------------------------------------------ */
+
+/** Same limits as OrvenCMS's `loginInputSchema` (`packages/accounts`), checked again there. */
+export const signInSchema = z.object({
+  email: z.email('Enter a valid email address.').max(254),
+  password: z.string().min(1, 'Enter your password.').max(1024),
+});
+export type SignInInput = z.infer<typeof signInSchema>;
+
+/** Why the sign-in page is shown. */
+export const SIGN_IN_REASONS = ['expired', 'signed-out'] as const;
+export type SignInReason = (typeof SIGN_IN_REASONS)[number];
+
+/**
+ * Where to go after signing in. Only same-origin paths are accepted: they must start with one
+ * `/`, may not contain backslashes or control characters (browsers treat `/\host` and
+ * `/\t/host` as other origins), and never point back at the sign-in page.
+ */
+export function safeRedirect(target: unknown): string {
+  if (typeof target !== 'string' || target.length > 512) return '/';
+  if (!target.startsWith('/') || target.startsWith('//')) return '/';
+  // eslint-disable-next-line no-control-regex -- control characters are exactly what we reject
+  if (/[\\\u0000-\u001f\u007f]/.test(target)) return '/';
+  try {
+    const url = new URL(target, 'http://showcase.invalid');
+    if (url.origin !== 'http://showcase.invalid') return '/';
+    if (url.pathname === '/sign-in' || url.pathname.startsWith('/sign-in/')) return '/';
+    return `${url.pathname}${url.search}${url.hash}`;
+  } catch {
+    return '/';
+  }
+}
+
+export const signInSearchSchema = z.object({
+  reason: z.enum(SIGN_IN_REASONS).optional().catch(undefined),
+  redirect: z
+    .string()
+    .optional()
+    .catch(undefined)
+    .transform((value) => (value === undefined ? undefined : safeRedirect(value))),
+});
+
+/** What the sign-in page needs to know about the OrvenCMS server. */
+export interface SignInStatus {
+  apiHost: string;
+  /** False on cloud deployments (OIDC only) and when setup is still open. */
+  passwordLogin: boolean;
+  setupAvailable: boolean;
+  /** Set when OrvenCMS could not be reached. */
+  unreachable: boolean;
 }

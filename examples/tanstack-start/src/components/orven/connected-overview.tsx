@@ -11,7 +11,7 @@ import { useOrvenPermissions } from './use-orven-permissions';
 const countLabel = (count: number, more: boolean) => `${formatNumber(count)}${more ? '+' : ''}`;
 
 /**
- * Connected-mode overview: what this token can see in the active OrvenCMS organization. Counts
+ * Connected-mode overview: what the signed-in user can see in the active OrvenCMS organization. Counts
  * come from the first page of each list (up to 200), because the API has no totals endpoint.
  */
 export function ConnectedOverview({ org }: { org: string }) {

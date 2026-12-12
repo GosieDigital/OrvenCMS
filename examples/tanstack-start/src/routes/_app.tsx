@@ -1,4 +1,4 @@
-import { Outlet, createFileRoute, redirect } from '@tanstack/react-router';
+import { Outlet, createFileRoute, isRedirect, redirect } from '@tanstack/react-router';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import { AppSidebar } from '@/components/shell/app-sidebar';
@@ -7,6 +7,7 @@ import { GlobalHotkeys } from '@/components/shell/global-hotkeys';
 import { CommandPalette, CommandPaletteProvider } from '@/components/shell/command-palette';
 import { ShortcutsDialog, ShortcutsDialogProvider } from '@/components/shell/shortcuts-dialog';
 import { shellQuery } from '@/lib/queries';
+import { withReturnPath } from '@/lib/session-redirect';
 
 /**
  * Each mode reaches only its own pages. The mode comes from the server (shell query), and the
@@ -32,7 +33,11 @@ const CONNECTED_TO_DEMO: [RegExp, '/content/new' | '/content' | '/media' | '/'][
 /** Pathless layout: the editorial shell (sidebar, header, palette) around every workspace page. */
 export const Route = createFileRoute('/_app')({
   beforeLoad: async ({ context, location }) => {
-    const shell = await context.queryClient.ensureQueryData(shellQuery);
+    // Connected mode without a valid session: the shell's server function throws a redirect to
+    // the sign-in page; remember where the visitor wanted to go.
+    const shell = await context.queryClient.ensureQueryData(shellQuery).catch((error: unknown) => {
+      throw isRedirect(error) ? withReturnPath(error, location.href) : error;
+    });
     const map = shell.mode === 'connected' ? DEMO_TO_CONNECTED : CONNECTED_TO_DEMO;
     const target = map.find(([pattern]) => pattern.test(location.pathname))?.[1];
     if (target) throw redirect({ to: target, replace: true });

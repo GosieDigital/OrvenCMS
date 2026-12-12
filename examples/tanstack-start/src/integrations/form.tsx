@@ -61,6 +61,8 @@ function TextField({
   max,
   prefix,
   inputClassName,
+  type = 'text',
+  autoComplete,
 }: {
   label: string;
   description?: ReactNode;
@@ -68,6 +70,8 @@ function TextField({
   max?: number;
   prefix?: string;
   inputClassName?: string;
+  type?: 'text' | 'email' | 'password';
+  autoComplete?: string;
 }) {
   const { field, errors, invalid, id } = useFieldA11y();
   const value = String(field.state.value ?? '');
@@ -86,6 +90,8 @@ function TextField({
         <Input
           id={id}
           name={field.name}
+          type={type}
+          autoComplete={autoComplete}
           value={value}
           placeholder={placeholder}
           aria-invalid={invalid || undefined}

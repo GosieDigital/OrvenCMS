@@ -6,6 +6,7 @@ import { ENTRY_INTENTS, ORVEN_STATUSES } from '../../lib/orven';
 import { getConnectedConfig, resolveOrvenContext } from '../orven/client.server';
 import type { OrvenContext } from '../orven/client.server';
 import { rethrowSafe, toServiceFailure } from '../orven/errors';
+import { endSessionIfSignedOut, endSessionIfUnauthorized } from '../orven/guard.server';
 import {
   changeEntry,
   deleteMedia,
@@ -21,11 +22,13 @@ import {
 
 /**
  * Connected-mode server functions: the RPC edge. Each validates its input with Zod, resolves the
- * request's OrvenCMS context on the server (config + organization cookie checked against the
- * token's memberships) and calls one service. The bearer token never leaves this process.
+ * request's OrvenCMS context on the server (the visitor's own session, and the organization
+ * cookie checked against their memberships) and calls one service as that visitor. The session
+ * never leaves this process.
  *
  * Reads throw client-safe errors (route error boundaries show them); writes return
- * `ServiceResult` so forms can show field errors.
+ * `ServiceResult` so forms can show field errors. Both turn a missing or expired session into a
+ * sign-in redirect.
  */
 
 const id = z.uuid();
@@ -34,18 +37,23 @@ async function read<T>(run: (ctx: OrvenContext) => Promise<T>): Promise<T> {
   try {
     return await run(await resolveOrvenContext());
   } catch (error) {
+    endSessionIfSignedOut(error);
     if (error instanceof OrvenApiError && error.status === 404) throw notFound();
     return rethrowSafe(error);
   }
 }
 
-async function write<T>(run: (ctx: OrvenContext) => Promise<T>) {
+async function write<T extends { ok: boolean }>(run: (ctx: OrvenContext) => Promise<T>) {
+  let result: T;
   try {
-    return await run(await resolveOrvenContext());
+    result = await run(await resolveOrvenContext());
   } catch (error) {
-    // resolveOrvenContext failures (server down, bad token) as a ServiceFailure.
+    endSessionIfSignedOut(error);
+    // resolveOrvenContext failures (server down) as a ServiceFailure.
     return toServiceFailure(error);
   }
+  // Outside the try: the redirect it throws must reach the caller.
+  return endSessionIfUnauthorized(result);
 }
 
 export const getOrvenOverviewFn = createServerFn({ method: 'GET' }).handler(() =>

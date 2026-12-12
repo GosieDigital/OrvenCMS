@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { OrvenApiError } from '@orven/sdk';
-import { defaultFieldName, rethrowSafe, toServiceFailure } from './errors';
+import { SESSION_EXPIRED_MESSAGE, defaultFieldName, rethrowSafe, toServiceFailure } from './errors';
 import { draftFieldName } from './content-mapping';
 
 function apiError(
@@ -8,6 +8,7 @@ function apiError(
   code: string,
   detail: string,
   issues?: { path: (string | number)[]; message: string }[],
+  extra: { reason?: string; details?: { field?: string; currentRevision?: number } } = {},
 ) {
   return new OrvenApiError(
     status,
@@ -18,6 +19,7 @@ function apiError(
       detail,
       code,
       ...(issues && { issues }),
+      ...extra,
     },
     `HTTP ${String(status)}`,
   );
@@ -41,29 +43,45 @@ describe('toServiceFailure', () => {
     });
   });
 
-  it('separates slug conflicts from stale revisions', () => {
-    expect(
-      toServiceFailure(apiError(409, 'conflict', 'Slug already in use'), draftFieldName),
-    ).toEqual({
+  it('maps conflicts by their stable reason, never by the message text', () => {
+    const slug = (reason: string, detail: string) =>
+      toServiceFailure(
+        apiError(409, 'conflict', detail, undefined, { reason, details: { field: 'slug' } }),
+        draftFieldName,
+      );
+    expect(slug('slug_taken', 'anything')).toEqual({
       ok: false,
       code: 'validation',
-      message: 'Slug already in use',
-      fieldErrors: { slug: 'Slug already in use' },
+      message: 'Another entry already uses this slug.',
+      fieldErrors: { slug: 'Another entry already uses this slug.' },
+    });
+    expect(slug('published_slug_taken', 'anything')).toMatchObject({
+      code: 'validation',
+      fieldErrors: { slug: 'A published entry already uses this slug.' },
     });
     expect(
       toServiceFailure(
-        apiError(409, 'conflict', 'The entry was changed by someone else; reload and retry'),
+        apiError(409, 'conflict', 'x', undefined, {
+          reason: 'stale_revision',
+          details: { currentRevision: 3 },
+        }),
       ),
-    ).toMatchObject({ code: 'conflict' });
+    ).toMatchObject({ code: 'conflict', message: expect.stringContaining('Someone else changed') });
+    expect(
+      toServiceFailure(apiError(409, 'conflict', 'x', undefined, { reason: 'media_in_use' })),
+    ).toMatchObject({ code: 'conflict', message: expect.stringContaining('used by content') });
+  });
+
+  it('no longer guesses from the message: a slug-like text without a reason is a conflict', () => {
+    expect(
+      toServiceFailure(apiError(409, 'conflict', 'Slug already in use'), draftFieldName),
+    ).toEqual({ ok: false, code: 'conflict', message: 'Slug already in use' });
   });
 
   it('maps auth, permission and missing resources', () => {
     expect(
       toServiceFailure(apiError(401, 'unauthenticated', 'Authentication required')),
-    ).toMatchObject({
-      code: 'unauthorized',
-      message: expect.stringContaining('ORVEN_TOKEN'),
-    });
+    ).toMatchObject({ code: 'unauthorized', message: SESSION_EXPIRED_MESSAGE });
     expect(toServiceFailure(apiError(403, 'forbidden', 'Missing permission'))).toMatchObject({
       code: 'forbidden',
       message: 'Missing permission',

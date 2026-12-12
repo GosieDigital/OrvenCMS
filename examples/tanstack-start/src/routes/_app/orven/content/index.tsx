@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, createFileRoute } from '@tanstack/react-router';
-import { useInfiniteQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
-import { useServerFn } from '@tanstack/react-start';
+import { Link, createFileRoute, isRedirect } from '@tanstack/react-router';
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+  useSuspenseQuery,
+} from '@tanstack/react-query';
 import { useDebouncer } from '@tanstack/react-pacer';
 import { useHotkey } from '@tanstack/react-hotkeys';
 import { z } from 'zod';
@@ -72,7 +76,6 @@ function ConnectedContentPage() {
   const navigate = Route.useNavigate();
   const queryClient = useQueryClient();
   const permissions = useOrvenPermissions();
-  const changeFn = useServerFn(changeOrvenEntryFn);
   const { data: types } = useSuspenseQuery(orvenContentTypesQuery(org));
   const type = pickType(types, search.type);
   const entries = useInfiniteQuery({
@@ -111,9 +114,20 @@ function ConnectedContentPage() {
         });
 
   const [pendingDelete, setPendingDelete] = useState<ContentEntrySummaryDto | null>(null);
+  // A mutation, so that a session-ended redirect reaches the router's mutation cache, which
+  // sends the user to sign-in with a return path.
+  const { mutateAsync: changeEntry } = useMutation({
+    mutationFn: (input: { id: string; action: EntryAction }) => changeOrvenEntryFn({ data: input }),
+  });
   const runAction = useCallback(
     async (entry: ContentEntrySummaryDto, action: EntryAction) => {
-      const result = await changeFn({ data: { id: entry.id, action } });
+      let result: Awaited<ReturnType<typeof changeOrvenEntryFn>>;
+      try {
+        result = await changeEntry({ id: entry.id, action });
+      } catch (error) {
+        if (!isRedirect(error)) toast.error('Not changed', { description: 'Try again.' });
+        return;
+      }
       if (!result.ok) {
         toast.error('Not changed', { description: result.message });
         return;
@@ -123,7 +137,7 @@ function ConnectedContentPage() {
       await queryClient.invalidateQueries({ queryKey: qk.orven.entries(org) });
       void queryClient.invalidateQueries({ queryKey: qk.orven.overview(org) });
     },
-    [changeFn, org, queryClient],
+    [changeEntry, org, queryClient],
   );
   const onAction = useCallback(
     (entry: ContentEntrySummaryDto, action: EntryAction) => {

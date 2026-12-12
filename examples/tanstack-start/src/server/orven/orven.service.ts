@@ -24,21 +24,17 @@ import { toServiceFailure } from './errors';
 
 /**
  * Connected-mode use cases. Each takes the request's `OrvenContext` (SDK client + the
- * organization the server resolved) and calls the SDK. Authorization is the OrvenCMS server's
- * job: every call is checked there against the token's memberships and permissions.
+ * organization the server resolved) and calls the SDK as the signed-in visitor. Authorization is
+ * the OrvenCMS server's job: every call is checked there against that user's memberships and
+ * permissions.
  */
 
-const SCHEMA_TTL_MS = 60_000;
-let schemaCache: { at: number; client: OrvenClient; value: ContentSchemaDto } | undefined;
-
-/** The server's content schema, cached briefly per client (it changes only on deploy). */
-async function loadSchema(client: OrvenClient, now = Date.now()): Promise<ContentSchemaDto> {
-  if (schemaCache && schemaCache.client === client && now - schemaCache.at < SCHEMA_TTL_MS) {
-    return schemaCache.value;
-  }
-  const value = await client.content.schema();
-  schemaCache = { at: now, client, value };
-  return value;
+/**
+ * The server's content schema. Not cached across requests: the API marks it `private`, and a
+ * process-wide cache would be shared between visitors.
+ */
+function loadSchema(client: OrvenClient): Promise<ContentSchemaDto> {
+  return client.content.schema();
 }
 
 /** True when the server's definition has the fields this editor maps. */
@@ -243,18 +239,16 @@ export async function changeEntry(
 }
 
 /**
- * Media URLs are server-relative ("/media/<org>/<asset>.png"): `url` is resolved against the API
- * for copying, `previewUrl` goes through this app's same-origin image route.
+ * Media for the browser. OrvenCMS serves files publicly at `/media/*` with
+ * `Cross-Origin-Resource-Policy: cross-origin`, so the editor shows them straight from the API's
+ * origin: `url` is absolute, and `previewUrl` is the same URL for images (null otherwise).
  */
 export function toConnectedAsset(
   ctx: Pick<OrvenContext, 'client'>,
   asset: MediaAssetDto,
 ): ConnectedMediaAsset {
-  const previewUrl =
-    asset.contentType.startsWith('image/') && asset.url.startsWith('/media/')
-      ? `/orven-media/${asset.url.slice('/media/'.length)}`
-      : null;
-  return { ...asset, url: ctx.client.resolveUrl(asset.url), previewUrl };
+  const url = ctx.client.resolveUrl(asset.url);
+  return { ...asset, url, previewUrl: asset.contentType.startsWith('image/') ? url : null };
 }
 
 export async function listMedia(ctx: OrvenContext, input: { cursor?: string | undefined }) {

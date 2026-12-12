@@ -5,9 +5,10 @@ import { z } from 'zod';
  * and nowhere else: no request, cookie or search parameter can switch it.
  *
  * - `demo` (default): the local SQLite workspace. Needs no credentials.
- * - `connected`: a real OrvenCMS server through `@orven/sdk`, authenticated with a bearer
- *   token (an OIDC access token, or a local development token from `pnpm --filter
- *   @orven/server token`). The variable names follow the other OrvenCMS examples.
+ * - `connected`: a real OrvenCMS server through `@orven/sdk`. Every visitor signs in with their
+ *   own OrvenCMS account (self-hosted password login); the server keeps their OrvenCMS session
+ *   in an HttpOnly cookie and calls the API as them. There is no shared server credential.
+ *   The API variable names follow the other OrvenCMS examples.
  */
 export const SHOWCASE_MODES = ['demo', 'connected'] as const;
 export type ShowcaseMode = (typeof SHOWCASE_MODES)[number];
@@ -18,8 +19,17 @@ export type ShowcaseConfig =
       mode: 'connected';
       /** Base URL of the OrvenCMS API, without `/v1`. */
       apiUrl: string;
-      /** Bearer token. Server-only; never serialized to the client. */
-      token: string;
+      /**
+       * Mark the showcase's cookies `Secure` (and use the `__Host-` session cookie name).
+       * Default true; browsers accept secure cookies on http://localhost. Only plain-HTTP
+       * development on another host needs false, and production refuses it.
+       */
+      cookieSecure: boolean;
+      /**
+       * The showcase runs behind one trusted reverse proxy: take the client address from the
+       * right-most `X-Forwarded-For` entry (the proxy's), as OrvenCMS does.
+       */
+      trustProxy: boolean;
       /** Organization to open when the visitor has not chosen one. */
       defaultOrganizationId: string | undefined;
       /** Content locale. Defaults to the organization's default locale. */
@@ -46,9 +56,24 @@ const connectedSchema = z.object({
   ORVEN_TOKEN: z.preprocess(
     blankToUndefined,
     z
-      .string({ error: 'ORVEN_TOKEN is required in connected mode.' })
-      .min(16, 'ORVEN_TOKEN looks too short to be a bearer token.')
-      .refine((value) => !/\s/.test(value), 'ORVEN_TOKEN must not contain whitespace.'),
+      .undefined({
+        error:
+          'ORVEN_TOKEN is no longer used: connected mode signs every user in with their own ' +
+          'OrvenCMS account. Remove it.',
+      })
+      .optional(),
+  ),
+  ORVEN_SHOWCASE_COOKIE_SECURE: z.preprocess(
+    blankToUndefined,
+    z
+      .enum(['true', 'false'], { error: 'ORVEN_SHOWCASE_COOKIE_SECURE must be true or false.' })
+      .default('true'),
+  ),
+  ORVEN_SHOWCASE_TRUST_PROXY: z.preprocess(
+    blankToUndefined,
+    z
+      .enum(['true', 'false'], { error: 'ORVEN_SHOWCASE_TRUST_PROXY must be true or false.' })
+      .default('false'),
   ),
   ORVEN_ORGANIZATION_ID: z.preprocess(
     blankToUndefined,
@@ -76,10 +101,17 @@ export function loadShowcaseConfig(env: Record<string, string | undefined>): Sho
   if (!parsed.success) {
     throw new ConfigurationError(parsed.error.issues.map((issue) => issue.message));
   }
+  const cookieSecure = parsed.data.ORVEN_SHOWCASE_COOKIE_SECURE === 'true';
+  if (!cookieSecure && env.NODE_ENV === 'production') {
+    throw new ConfigurationError([
+      'ORVEN_SHOWCASE_COOKIE_SECURE must not be false in production (HTTPS is required).',
+    ]);
+  }
   return {
     mode: 'connected',
     apiUrl: parsed.data.ORVEN_API_URL.replace(/\/+$/, ''),
-    token: parsed.data.ORVEN_TOKEN,
+    cookieSecure,
+    trustProxy: parsed.data.ORVEN_SHOWCASE_TRUST_PROXY === 'true',
     defaultOrganizationId: parsed.data.ORVEN_ORGANIZATION_ID,
     locale: parsed.data.ORVEN_LOCALE,
   };

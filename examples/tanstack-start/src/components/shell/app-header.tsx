@@ -6,6 +6,7 @@ import {
   CheckIcon,
   ChevronsUpDownIcon,
   KeyboardIcon,
+  LogOutIcon,
   MonitorIcon,
   MoonIcon,
   SearchIcon,
@@ -30,9 +31,10 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { toast } from '@/components/ui/toast';
 import { AppHotkeyKbd } from '@/components/app/hotkey-kbd';
 import { RelativeTime } from '@/components/app/relative-time';
+import { signOutFn } from '@/server/functions/auth.functions';
 import { switchWorkspace } from '@/server/functions/shell.functions';
 import { markNotificationsReadFn } from '@/server/functions/workspace.functions';
-import { notificationsQuery } from '@/lib/queries';
+import { notificationsQuery, shellQuery } from '@/lib/queries';
 import { qk } from '@/lib/query-keys';
 import { initials } from '@/lib/format';
 import { THEMES, useTheme } from '@/lib/theme';
@@ -89,8 +91,13 @@ function WorkspaceSwitcher({ shell }: { shell: ShellData }) {
   const mutation = useMutation({
     mutationFn: (workspaceId: string) => switchFn({ data: { workspaceId } }),
     onSuccess: async (workspace) => {
-      // Every cached query belongs to the old workspace.
-      queryClient.clear();
+      // Every cached query belongs to the old workspace. The shell is reset in place rather than
+      // removed: clear() would detach the mounted header's observer from the shell query, so the
+      // header would keep showing the old workspace until a reload.
+      queryClient.removeQueries({
+        predicate: (query) => query.queryKey[0] !== shellQuery.queryKey[0],
+      });
+      await queryClient.resetQueries({ queryKey: shellQuery.queryKey });
       // Detail pages (an entry, a collection) don't exist in the other workspace.
       const [first = '', second = ''] = pathname.split('/').slice(1);
       const section = first === 'orven' ? `/orven/${second}` : `/${first}`;
@@ -286,6 +293,21 @@ function ThemeMenu() {
 
 function UserMenu({ shell }: { shell: ShellData }) {
   const shortcuts = useShortcutsDialog();
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const signOut = useServerFn(signOutFn);
+  const signOutMutation = useMutation({
+    mutationFn: () => signOut(),
+    onSuccess: async ({ revoked }) => {
+      // Navigate first so no mounted query refetches with the ended session, then forget
+      // everything cached for this user.
+      await navigate({ to: '/sign-in', search: { reason: 'signed-out' }, replace: true });
+      queryClient.clear();
+      if (!revoked)
+        toast.info('Signed out on this device. The OrvenCMS session had already ended.');
+    },
+    onError: () => toast.error('Could not sign out. Try again.'),
+  });
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -300,7 +322,12 @@ function UserMenu({ shell }: { shell: ShellData }) {
       <DropdownMenuContent align="end" className="w-64">
         <DropdownMenuGroup>
           <DropdownMenuLabel className="flex flex-col gap-0.5 py-2">
-            <span className="text-sm font-medium text-foreground">{shell.user.name}</span>
+            <span className="text-sm font-medium text-foreground" data-testid="current-user">
+              {shell.user.name}
+            </span>
+            {shell.mode === 'connected' && shell.user.email ? (
+              <span className="truncate text-xs">{shell.user.email}</span>
+            ) : null}
             <span className="text-xs">
               {shell.user.title} · {USER_ROLE_LABELS[shell.user.role]}
             </span>
@@ -317,9 +344,19 @@ function UserMenu({ shell }: { shell: ShellData }) {
           Settings
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <p className="px-2 py-1.5 text-xs text-pretty text-muted-foreground">
-          Local demo: there is no sign-in. Everyone using this server acts as {shell.user.name}.
-        </p>
+        {shell.mode === 'connected' ? (
+          <DropdownMenuItem
+            disabled={signOutMutation.isPending}
+            onClick={() => signOutMutation.mutate()}
+          >
+            <LogOutIcon />
+            {signOutMutation.isPending ? 'Signing out…' : 'Sign out'}
+          </DropdownMenuItem>
+        ) : (
+          <p className="px-2 py-1.5 text-xs text-pretty text-muted-foreground">
+            Local demo: there is no sign-in. Everyone using this server acts as {shell.user.name}.
+          </p>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

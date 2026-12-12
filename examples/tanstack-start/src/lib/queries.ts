@@ -1,4 +1,5 @@
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
+import { isRedirect } from '@tanstack/react-router';
 import { getLookups, getShell } from '@/server/functions/shell.functions';
 import { getContentFn, listContentFn } from '@/server/functions/content.functions';
 import { listMediaFn } from '@/server/functions/media.functions';
@@ -113,11 +114,11 @@ export const activityQuery = (ws: string, filters: ActivityFilters) =>
 export const ORVEN_PAGE_SIZE = 50;
 
 /**
- * One retry: enough for a blip, without hammering the API when the token is rejected (401),
- * a permission is missing (403) or the server is down. Server functions turn those into errors
- * with safe messages, which the error states show.
+ * One retry: enough for a blip, without hammering the API when a permission is missing (403)
+ * or the server is down. Server functions turn those into errors with safe messages, which the
+ * error states show. An ended session (401) arrives as a redirect to sign-in: never retried.
  */
-const ORVEN_RETRY = 1;
+const ORVEN_RETRY = (failures: number, error: unknown) => !isRedirect(error) && failures < 1;
 
 export const orvenOverviewQuery = (org: string) =>
   queryOptions({

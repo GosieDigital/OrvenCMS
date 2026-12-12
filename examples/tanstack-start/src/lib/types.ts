@@ -33,7 +33,7 @@ export interface ShellData {
   workspaces: Workspace[];
   user: CurrentUser;
   sidebarOpen: boolean;
-  /** Connected mode only: what the OrvenCMS server reports for the configured token. */
+  /** Connected mode only: what the OrvenCMS server reports for the signed-in user. */
   connection: {
     apiHost: string;
     locale: string;

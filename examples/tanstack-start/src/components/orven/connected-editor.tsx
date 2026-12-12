@@ -1,7 +1,6 @@
 import { useRef, useState } from 'react';
-import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
+import { Link, isRedirect, useBlocker, useNavigate } from '@tanstack/react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useServerFn } from '@tanstack/react-start';
 import { useStore } from '@tanstack/react-form';
 import { useHotkey } from '@tanstack/react-hotkeys';
 import {
@@ -94,8 +93,6 @@ export function ConnectedEditor({
   const org = useWorkspaceId();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const saveFn = useServerFn(saveOrvenEntryFn);
-  const changeFn = useServerFn(changeOrvenEntryFn);
   const permissions = useOrvenPermissions();
   const isNew = entry === null;
   const editable = contentType.editable;
@@ -121,7 +118,7 @@ export function ConnectedEditor({
         revision: saved?.entry.revision,
         intent: input.intent,
       };
-      return saveFn({
+      return saveOrvenEntryFn({
         data: editable
           ? {
               ...base,
@@ -144,7 +141,15 @@ export function ConnectedEditor({
     validators: { onChange: editable ? connectedDraftSchema : basicsFormSchema },
     onSubmitMeta: DEFAULT_SUBMIT_META,
     onSubmit: async ({ value, meta, formApi }) => {
-      const result = await mutation.mutateAsync({ intent: meta.intent, draft: value });
+      let result: Awaited<ReturnType<typeof saveOrvenEntryFn>>;
+      try {
+        result = await mutation.mutateAsync({ intent: meta.intent, draft: value });
+      } catch (error) {
+        // A session-ended redirect is handled by the router's mutation cache (sign-in, with a
+        // return path). The unsaved changes are lost: nothing can be saved without a session.
+        if (!isRedirect(error)) toast.error('Not saved', { description: 'Try again.' });
+        return;
+      }
       if (!result.ok) {
         for (const [name, message] of Object.entries(result.fieldErrors ?? {})) {
           if (name in value) {
@@ -207,7 +212,7 @@ export function ConnectedEditor({
 
   const change = useMutation({
     mutationFn: (action: 'unpublish' | 'delete') =>
-      changeFn({ data: { id: saved?.entry.id ?? '', action } }),
+      changeOrvenEntryFn({ data: { id: saved?.entry.id ?? '', action } }),
     onSuccess: async (result, action) => {
       if (!result.ok) {
         toast.error('Not changed', { description: result.message });

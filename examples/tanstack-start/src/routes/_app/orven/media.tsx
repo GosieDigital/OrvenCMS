@@ -1,7 +1,6 @@
 import { useRef, useState } from 'react';
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, isRedirect } from '@tanstack/react-router';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useServerFn } from '@tanstack/react-start';
 import { CopyIcon, FileTextIcon, PencilIcon, Trash2Icon, UploadIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -47,9 +46,6 @@ function ConnectedMediaPage() {
   const media = useInfiniteQuery(orvenMediaQuery(org));
   const assets = media.data?.pages.flatMap((page) => page.data) ?? [];
   const fileInput = useRef<HTMLInputElement>(null);
-  const uploadFn = useServerFn(uploadOrvenMediaFn);
-  const updateFn = useServerFn(updateOrvenMediaFn);
-  const deleteFn = useServerFn(deleteOrvenMediaFn);
   const [editing, setEditing] = useState<ConnectedMediaAsset | null>(null);
   const [alt, setAlt] = useState('');
   const [deleting, setDeleting] = useState<ConnectedMediaAsset | null>(null);
@@ -72,7 +68,7 @@ function ConnectedMediaPage() {
         }
         const body = new FormData();
         body.set('file', file);
-        const result = await uploadFn({ data: body });
+        const result = await uploadOrvenMediaFn({ data: body });
         if (result.ok) uploaded += 1;
         else toast.error(`${file.name} was not uploaded`, { description: result.message });
       }
@@ -84,8 +80,11 @@ function ConnectedMediaPage() {
     },
   });
 
+  const remove = useMutation({
+    mutationFn: (id: string) => deleteOrvenMediaFn({ data: { id } }),
+  });
   const saveAlt = useMutation({
-    mutationFn: (input: { id: string; alt: string }) => updateFn({ data: input }),
+    mutationFn: (input: { id: string; alt: string }) => updateOrvenMediaFn({ data: input }),
     onSuccess: async (result) => {
       if (!result.ok) {
         toast.error('Not saved', { description: result.message });
@@ -247,7 +246,15 @@ function ConnectedMediaPage() {
         confirmLabel="Delete"
         onConfirm={async () => {
           if (!deleting) return;
-          const result = await deleteFn({ data: { id: deleting.id } });
+          let result: Awaited<ReturnType<typeof deleteOrvenMediaFn>>;
+          try {
+            result = await remove.mutateAsync(deleting.id);
+          } catch (error) {
+            // A session-ended redirect is handled by the router's mutation cache.
+            if (!isRedirect(error)) toast.error('Not deleted', { description: 'Try again.' });
+            setDeleting(null);
+            return;
+          }
           if (result.ok) {
             toast.success('Deleted');
             await refresh();

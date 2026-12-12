@@ -11,12 +11,13 @@ import {
 import { getShowcaseMode } from '../config.server';
 import {
   NoOrganizationError,
-  ORGANIZATION_COOKIE,
   getConnectedConfig,
-  getOrvenClient,
+  getRequestOrvenClient,
   resolveOrvenContext,
 } from '../orven/client.server';
 import { rethrowSafe } from '../orven/errors';
+import { endSessionIfSignedOut } from '../orven/guard.server';
+import { writeOrganizationPreference } from '../orven/session.server';
 import { USER_ROLES } from '../../lib/domain';
 import type { UserRole } from '../../lib/domain';
 import type { LookupData, ShellData, Workspace } from '../../lib/types';
@@ -35,7 +36,7 @@ const toWorkspace = (organization: OrganizationDto): Workspace => ({
   description: `OrvenCMS organization · ${organization.defaultLocale} · ${organization.defaultCurrency}`,
 });
 
-/** The highest of the token's roles, for display only. Authorization stays on the server. */
+/** The highest of the user's roles, for display only. Authorization stays on the server. */
 function displayRole(roles: string[]): UserRole {
   return USER_ROLES.find((role) => roles.includes(role)) ?? 'viewer';
 }
@@ -54,9 +55,9 @@ async function connectedShell(): Promise<ShellData> {
       workspaces: ctx.organizations.map(toWorkspace),
       user: {
         id: session.user.id,
-        name: session.user.displayName ?? session.user.email ?? 'API user',
+        name: session.user.displayName ?? session.user.email ?? 'OrvenCMS user',
         email: session.user.email ?? '',
-        title: `${access.roles.join(', ') || 'no role'} · ${session.authMethod} token`,
+        title: access.roles.join(', ') || 'no role',
         role: displayRole(access.roles),
       },
       sidebarOpen: getCookie(SIDEBAR_COOKIE) !== 'false',
@@ -68,6 +69,7 @@ async function connectedShell(): Promise<ShellData> {
       },
     };
   } catch (error) {
+    endSessionIfSignedOut(error);
     if (error instanceof NoOrganizationError) throw error;
     return rethrowSafe(error);
   }
@@ -92,13 +94,16 @@ export const switchWorkspace = createServerFn({ method: 'POST' })
     if (getShowcaseMode() === 'connected') {
       const id = z.uuid().safeParse(data.workspaceId);
       if (!id.success) throw new Error('That organization does not exist.');
-      // Only organizations the token is a member of are accepted (the server answers 404 otherwise).
-      const organization = await getOrvenClient()
-        .organizations.get(id.data)
-        .catch(() => {
-          throw new Error('That organization does not exist or the token is not a member.');
-        });
-      setCookie(ORGANIZATION_COOKIE, organization.id, COOKIE_OPTIONS);
+      // Only organizations the signed-in user is a member of are accepted: OrvenCMS answers 404
+      // for every other id, whether it exists or not.
+      let organization: OrganizationDto;
+      try {
+        organization = await getRequestOrvenClient().organizations.get(id.data);
+      } catch (error) {
+        endSessionIfSignedOut(error);
+        throw new Error('That organization does not exist or you are not a member.');
+      }
+      writeOrganizationPreference(getConnectedConfig(), organization.id);
       return toWorkspace(organization);
     }
     const { repo } = getInfrastructure();

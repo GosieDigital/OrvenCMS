@@ -3,7 +3,7 @@ export type ServiceFailure = {
   ok: false;
   /**
    * `unauthorized`, `forbidden` and `unavailable` occur only in connected mode: the OrvenCMS
-   * server rejected the token, denied the permission, or could not be reached.
+   * server ended the session, denied the permission, or could not be reached.
    */
   code: 'not_found' | 'conflict' | 'validation' | 'unauthorized' | 'forbidden' | 'unavailable';
   message: string;

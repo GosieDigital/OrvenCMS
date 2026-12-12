@@ -5,10 +5,11 @@
  * live suite (`orven.live.test.ts`) does that.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { ORG_A, ORG_B, ORG_FOREIGN, TOKEN, createFakeOrven } from '../../test/fake-orven';
+import { ALICE, ORG_A, ORG_B, ORG_FOREIGN, VICTOR, createFakeOrven } from '../../test/fake-orven';
 import type { FakeOrvenOptions } from '../../test/fake-orven';
 import type { ConnectedDraft } from '../../lib/orven';
 import { NoOrganizationError, buildOrvenClient, selectOrvenContext } from './client.server';
+import { signIn } from './auth.server';
 import {
   changeEntry,
   deleteMedia,
@@ -26,10 +27,26 @@ const API = 'https://cms.example.test';
 
 function setup(options: FakeOrvenOptions = {}, cookie?: string, defaultOrganizationId?: string) {
   const fake = createFakeOrven(options);
-  const client = buildOrvenClient({ apiUrl: API, token: TOKEN }, fake.fetch);
-  const context = () =>
-    selectOrvenContext(client, { defaultOrganizationId, locale: undefined }, cookie);
-  return { fake, client, context };
+  /** Signs a user in through the real sign-in path and returns their per-request client. */
+  const signedIn = async (who: { email: string; password: string } = ALICE) => {
+    const result = await signIn(
+      { apiUrl: API },
+      { email: who.email, password: who.password },
+      { fetch: fake.fetch },
+    );
+    if (!result.ok) throw new Error(result.message);
+    return {
+      session: result.session,
+      client: buildOrvenClient({ apiUrl: API }, { session: result.session, fetch: fake.fetch }),
+    };
+  };
+  const context = async (who?: { email: string; password: string }) =>
+    selectOrvenContext(
+      (await signedIn(who)).client,
+      { defaultOrganizationId, locale: undefined },
+      cookie,
+    );
+  return { fake, signedIn, context };
 }
 
 const draft = (over: Partial<ConnectedDraft> = {}): ConnectedDraft => ({
@@ -61,14 +78,14 @@ const createPost = async (
 const png = () => new File([new Uint8Array([137, 80, 78, 71])], 'dish.png', { type: 'image/png' });
 
 describe('workspace resolution', () => {
-  it('uses the organization from the cookie when the token is a member', async () => {
+  it('uses the organization from the cookie when the user is a member', async () => {
     const { context } = setup({}, ORG_B);
     const ctx = await context();
     expect(ctx.organization.id).toBe(ORG_B);
     expect(ctx.locale).toBe('en');
   });
 
-  it('ignores a forged cookie for an organization the token does not belong to', async () => {
+  it('ignores a forged cookie for an organization the user does not belong to', async () => {
     const { context, fake } = setup({}, ORG_FOREIGN, ORG_B);
     const ctx = await context();
     expect(ctx.organization.id).toBe(ORG_B);
@@ -83,11 +100,53 @@ describe('workspace resolution', () => {
     await expect(context()).rejects.toBeInstanceOf(NoOrganizationError);
   });
 
-  it('sends the token only as a bearer header to the configured server', async () => {
-    const { context, fake } = setup();
-    await listEntries(await context(), { contentType: 'blogPost', limit: 10 });
-    expect(fake.calls.length).toBeGreaterThan(0);
-    for (const call of fake.calls) expect(call.authorization).toBe(`Bearer ${TOKEN}`);
+  it('acts as the signed-in user: their session cookie, never a bearer token', async () => {
+    const { signedIn, fake } = setup();
+    const { client, session } = await signedIn();
+    const ctx = await selectOrvenContext(
+      client,
+      { defaultOrganizationId: undefined, locale: undefined },
+      undefined,
+    );
+    await listEntries(ctx, { contentType: 'blogPost', limit: 10 });
+    const authenticated = fake.calls.filter((call) => call.path !== '/v1/auth/login');
+    expect(authenticated.length).toBeGreaterThan(0);
+    for (const call of authenticated) {
+      expect(call.authorization).toBeNull();
+      expect(call.cookie).toBe(`orven_session=${session.token}`);
+    }
+  });
+
+  it('shows each user only their own organizations', async () => {
+    const { context, signedIn } = setup({}, ORG_A);
+    // Victor is a member of ORG_B only: his ORG_A preference is ignored.
+    const victor = await context(VICTOR);
+    expect(victor.organizations.map((o) => o.id)).toEqual([ORG_B]);
+    expect(victor.organization.id).toBe(ORG_B);
+    // Asking for ORG_A directly as Victor: 404, as for an organization that does not exist.
+    const { client } = await signedIn(VICTOR);
+    await expect(client.organizations.get(ORG_A)).rejects.toMatchObject({ status: 404 });
+    const alice = await context(ALICE);
+    expect(alice.organizations.map((o) => o.id)).toEqual([ORG_A, ORG_B]);
+  });
+
+  it('sends the CSRF token of the session on unsafe requests only', async () => {
+    const { signedIn, fake } = setup();
+    const { client, session } = await signedIn();
+    const ctx = await selectOrvenContext(
+      client,
+      { defaultOrganizationId: ORG_A, locale: undefined },
+      undefined,
+    );
+    await createPost(ctx);
+    const post = fake.calls.find(
+      (call) => call.method === 'POST' && call.path.endsWith('/content/entries'),
+    );
+    expect(post?.csrf).toBe(session.csrfToken);
+    const get = fake.calls.find(
+      (call) => call.method === 'GET' && call.path === '/v1/organizations',
+    );
+    expect(get?.csrf).toBeNull();
   });
 });
 
@@ -179,7 +238,7 @@ describe('content', () => {
     expect(duplicate).toMatchObject({
       ok: false,
       code: 'validation',
-      fieldErrors: { slug: 'Slug already in use' },
+      fieldErrors: { slug: 'Another entry already uses this slug.' },
     });
 
     // Title-and-slug saves send no data; the fake rejects the missing body with 422 issues.
@@ -261,7 +320,8 @@ describe('content', () => {
   });
 
   it('keeps organizations apart', async () => {
-    const { client, fake } = setup();
+    const { signedIn, fake } = setup();
+    const { client } = await signedIn();
     const ctxA = await selectOrvenContext(
       client,
       { defaultOrganizationId: ORG_A, locale: undefined },
@@ -297,9 +357,17 @@ describe('errors', () => {
     expect(result).toMatchObject({ ok: false, code: 'forbidden' });
   });
 
-  it('maps a rejected token to unauthorized and logs without the token', async () => {
+  it('reports an ended session (401) and logs without the session token', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const { client } = setup({ rejectToken: true });
+    const { signedIn, fake } = setup();
+    const { client, session } = await signedIn();
+    const ctx = await selectOrvenContext(
+      client,
+      { defaultOrganizationId: undefined, locale: undefined },
+      undefined,
+    );
+    // Logged out elsewhere, password changed, or expired: OrvenCMS forgets the session.
+    fake.revokeSessionsOf(ALICE.id);
     await expect(
       selectOrvenContext(
         client,
@@ -307,21 +375,33 @@ describe('errors', () => {
         undefined,
       ),
     ).rejects.toMatchObject({ status: 401 });
+    const saved = await saveEntry(ctx, {
+      kind: 'basics',
+      contentType: 'page',
+      intent: 'save',
+      draft: { title: 'x', slug: 'x' },
+    });
+    expect(saved).toMatchObject({ ok: false, code: 'unauthorized' });
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('GET /v1/organizations → 401'));
-    expect(JSON.stringify(warn.mock.calls)).not.toContain(TOKEN);
+    const logged = JSON.stringify(warn.mock.calls);
+    expect(logged).not.toContain(session.token);
+    expect(logged).not.toContain(session.csrfToken);
+    warn.mockRestore();
   });
 
   it('maps an unreachable server to unavailable', async () => {
-    const { client } = setup();
-    const ctx = await selectOrvenContext(
-      client,
-      { defaultOrganizationId: undefined, locale: undefined },
-      undefined,
-    );
+    const { context } = setup();
+    const ctx = await context();
     const offline = createFakeOrven({ offline: true });
     const offlineCtx = {
       ...ctx,
-      client: buildOrvenClient({ apiUrl: API, token: TOKEN }, offline.fetch),
+      client: buildOrvenClient(
+        { apiUrl: API },
+        {
+          session: { apiCookie: 'orven_session', token: 'x'.repeat(43), csrfToken: 'y'.repeat(43) },
+          fetch: offline.fetch,
+        },
+      ),
     };
     const result = await saveEntry(offlineCtx, {
       kind: 'basics',
@@ -344,7 +424,7 @@ describe('media', () => {
       fileName: 'dish.png',
       alt: 'Soup',
       url: `${API}/media/${ORG_A}/${uploaded.asset.id}.png`,
-      previewUrl: `/orven-media/${ORG_A}/${uploaded.asset.id}.png`,
+      previewUrl: `${API}/media/${ORG_A}/${uploaded.asset.id}.png`,
     });
     expect(await updateMediaAlt(ctx, { id: uploaded.asset.id, alt: '' })).toMatchObject({
       ok: true,

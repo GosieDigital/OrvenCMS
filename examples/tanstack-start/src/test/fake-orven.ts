@@ -1,22 +1,36 @@
 /**
  * A small in-memory stand-in for the OrvenCMS HTTP API, used as the `fetch` of a real
  * `@orven/sdk` client in tests. It implements only the routes the showcase calls, with the
- * status codes and problem+json bodies the real API uses (`packages/api`). Tests that use it
- * prove the showcase's handling of those responses; they say nothing about a live server.
+ * status codes, problem+json bodies and cookie-session rules the real API uses
+ * (`packages/api`): password login that sets the session only in `Set-Cookie`, per-session
+ * CSRF tokens on unsafe requests, 401 for missing or ended sessions, 404 for organizations the
+ * user is not a member of, 403 without the permission. Tests that use it prove the showcase's
+ * handling of those responses; they say nothing about a live server.
  */
+import { randomBytes } from 'node:crypto';
 import type {
   AccessDto,
   ContentEntryDto,
   ContentSchemaDto,
   MediaAssetDto,
   OrganizationDto,
+  SessionDto,
+  SetupStatus,
 } from '@orven/sdk';
 
 export const ORG_A = '01a00000-0000-7000-8000-00000000000a';
 export const ORG_B = '01a00000-0000-7000-8000-00000000000b';
-/** Exists on the server, but the token is not a member. */
+/** Exists on the server, but no test user is a member. */
 export const ORG_FOREIGN = '01a00000-0000-7000-8000-0000000000ff';
-export const TOKEN = 'test-token-0123456789abcdef';
+
+/** Alice: editor in ORG_A (permissions configurable) and ORG_B. */
+export const ALICE = { id: 'user-alice', email: 'alice@example.com', password: 'alice-password-1' };
+/** Victor: viewer in ORG_B only. */
+export const VICTOR = {
+  id: 'user-victor',
+  email: 'victor@example.com',
+  password: 'victor-pass-123',
+};
 
 const organization = (id: string, name: string, locale = 'de'): OrganizationDto => ({
   id,
@@ -64,19 +78,31 @@ const SCHEMA = {
 } as unknown as ContentSchemaDto;
 
 export interface FakeOrvenOptions {
-  /** Permissions in ORG_A (default: everything). */
+  /** Alice's permissions in ORG_A (default: everything). */
   permissions?: string[];
-  /** Rejects every request with 401 (a revoked or wrong token). */
-  rejectToken?: boolean;
   /** Fails like an unreachable server. */
   offline?: boolean;
+  /** The API's `ORVEN_COOKIE_SECURE` (default false: the `orven_session` cookie). */
+  secureCookies?: boolean;
+  /** `GET /v1/setup/status` (default: an installed self-hosted server). */
+  setup?: Partial<SetupStatus>;
 }
 
 interface Call {
   method: string;
   path: string;
   authorization: string | null;
+  cookie: string | null;
+  csrf: string | null;
+  forwardedFor: string | null;
 }
+
+interface FakeSession {
+  userId: string;
+  csrfToken: string;
+}
+
+const READ_PERMISSIONS = ['organization:read', 'media:read', 'content:read'];
 
 const ALL_PERMISSIONS = [
   'organization:read',
@@ -100,6 +126,29 @@ export function createFakeOrven(options: FakeOrvenOptions = {}) {
   let seq = 0;
   const nextId = () => `01b00000-0000-7000-8000-${String(++seq).padStart(12, '0')}`;
   const permissions = options.permissions ?? ALL_PERMISSIONS;
+  const cookieName = options.secureCookies ? '__Host-orven_session' : 'orven_session';
+  const setup: SetupStatus = {
+    deploymentMode: 'self-hosted',
+    installed: true,
+    setupAvailable: false,
+    requiresSetupToken: false,
+    passwordLogin: true,
+    ...options.setup,
+  };
+  const users = [ALICE, VICTOR];
+  /** userId → organizationId → { roles, permissions } */
+  const memberships = new Map<string, Map<string, { roles: string[]; permissions: string[] }>>([
+    [
+      ALICE.id,
+      new Map([
+        [ORG_A, { roles: ['editor'], permissions }],
+        [ORG_B, { roles: ['editor'], permissions: ALL_PERMISSIONS }],
+      ]),
+    ],
+    [VICTOR.id, new Map([[ORG_B, { roles: ['viewer'], permissions: READ_PERMISSIONS }]])],
+  ]);
+  /** OrvenCMS stores only a hash; the fake keys by token, which is enough for tests. */
+  const sessions = new Map<string, FakeSession>();
 
   const json = (status: number, body: unknown) =>
     new Response(body === undefined ? null : JSON.stringify(body), {
@@ -111,6 +160,7 @@ export function createFakeOrven(options: FakeOrvenOptions = {}) {
     code: string,
     detail: string,
     issues?: { path: (string | number)[]; message: string }[],
+    extra?: { reason: string; details?: Record<string, unknown> },
   ) =>
     new Response(
       JSON.stringify({
@@ -121,11 +171,38 @@ export function createFakeOrven(options: FakeOrvenOptions = {}) {
         code,
         requestId: 'req-test',
         ...(issues && { issues }),
+        ...extra,
       }),
       { status, headers: { 'content-type': 'application/problem+json' } },
     );
 
-  const can = (permission: string) => permissions.includes(permission);
+  const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+  const token = () => randomBytes(32).toString('base64url');
+
+  function sessionView(userId: string, session: FakeSession): SessionDto {
+    const user = users.find((candidate) => candidate.id === userId);
+    return {
+      user: {
+        id: userId,
+        email: user?.email ?? null,
+        displayName: user ? `${user.email.split('@')[0]}` : null,
+      },
+      authMethod: 'session',
+      csrfToken: session.csrfToken,
+      expiresAt: new Date(Date.now() + 2 * 3_600_000).toISOString(),
+      memberships: [],
+      permissions: ALL_PERMISSIONS,
+    } as unknown as SessionDto;
+  }
+
+  /** The session cookie of the request, the way the API reads it. */
+  function sessionTokenOf(request: Request): string | undefined {
+    for (const part of (request.headers.get('cookie') ?? '').split(';')) {
+      const [name, ...value] = part.trim().split('=');
+      if (name === cookieName) return value.join('=');
+    }
+    return undefined;
+  }
 
   function summary(entry: ContentEntryDto) {
     const { data: _data, ...rest } = entry;
@@ -139,15 +216,58 @@ export function createFakeOrven(options: FakeOrvenOptions = {}) {
       method: request.method,
       path,
       authorization: request.headers.get('authorization'),
+      cookie: request.headers.get('cookie'),
+      csrf: request.headers.get('x-orven-csrf'),
+      forwardedFor: request.headers.get('x-forwarded-for'),
     });
     if (options.offline) throw new TypeError('fetch failed: connect ECONNREFUSED 10.0.0.7:4000');
-    if (request.headers.get('authorization') !== `Bearer ${TOKEN}` || options.rejectToken) {
-      return problem(401, 'unauthenticated', 'Authentication required');
+
+    // Public routes.
+    if (path === '/v1/setup/status') return json(200, setup);
+    if (path === '/v1/auth/login' && request.method === 'POST') {
+      if (setup.deploymentMode === 'cloud') {
+        return problem(409, 'invalid_state', 'Password login is not available in cloud mode');
+      }
+      const input = (await request.json()) as { email?: string; password?: string };
+      const user = users.find((u) => u.email === input.email?.toLowerCase());
+      if (!user || user.password !== input.password) {
+        return problem(401, 'unauthenticated', 'Invalid email or password');
+      }
+      const sessionToken = token();
+      const session = { userId: user.id, csrfToken: token() };
+      sessions.set(sessionToken, session);
+      const response = json(200, sessionView(user.id, session));
+      response.headers.append(
+        'set-cookie',
+        `${cookieName}=${sessionToken}; Path=/; HttpOnly; SameSite=Strict` +
+          (options.secureCookies ? '; Secure' : ''),
+      );
+      return response;
     }
 
+    // Everything else needs a session (the showcase never sends bearer tokens).
+    const sessionToken = sessionTokenOf(request);
+    const session = sessionToken === undefined ? undefined : sessions.get(sessionToken);
+    if (request.headers.get('authorization') !== null || !session || sessionToken === undefined) {
+      return problem(401, 'unauthenticated', 'Session expired or invalid');
+    }
+    if (UNSAFE.has(request.method) && request.headers.get('x-orven-csrf') !== session.csrfToken) {
+      return problem(403, 'forbidden', 'Missing or invalid CSRF token');
+    }
+    const userOrgs = memberships.get(session.userId) ?? new Map();
+
+    if (path === '/v1/auth/session') return json(200, sessionView(session.userId, session));
+    if (path === '/v1/auth/logout' && request.method === 'POST') {
+      sessions.delete(sessionToken);
+      return new Response(null, {
+        status: 204,
+        headers: { 'set-cookie': `${cookieName}=; Path=/; Max-Age=0` },
+      });
+    }
     if (path === '/v1/content/schema') return json(200, SCHEMA);
     if (path === '/v1/organizations' && request.method === 'GET') {
-      return json(200, { data: [...organizations.values()], nextCursor: null });
+      const data = [...organizations.values()].filter((o) => userOrgs.has(o.id));
+      return json(200, { data, nextCursor: null });
     }
 
     const match = /^\/v1\/organizations\/([^/]+)(\/.*)?$/.exec(path);
@@ -155,16 +275,18 @@ export function createFakeOrven(options: FakeOrvenOptions = {}) {
     const orgId = decodeURIComponent(match[1] ?? '');
     const rest = match[2] ?? '';
     // Non-members get 404, as in the real API (tenancy is not revealed).
-    if (!organizations.has(orgId)) return problem(404, 'not_found', 'Organization not found');
-    const inOrgA = orgId === ORG_A;
-    const allowed = (permission: string) => (inOrgA ? can(permission) : true);
+    const membership = userOrgs.get(orgId);
+    if (!organizations.has(orgId) || !membership) {
+      return problem(404, 'not_found', 'Organization not found');
+    }
+    const allowed = (permission: string) => membership.permissions.includes(permission);
 
     if (rest === '') return json(200, organizations.get(orgId));
     if (rest === '/access') {
       const access: AccessDto = {
         organizationId: orgId,
-        roles: ['editor'],
-        permissions: inOrgA ? permissions : ALL_PERMISSIONS,
+        roles: membership.roles,
+        permissions: membership.permissions,
       } as unknown as AccessDto;
       return json(200, access);
     }
@@ -198,7 +320,12 @@ export function createFakeOrven(options: FakeOrvenOptions = {}) {
       const slugTaken = [...entries.values()].some(
         (e) => e.organizationId === orgId && e.slug === input.slug && e.locale === input.locale,
       );
-      if (slugTaken) return problem(409, 'conflict', 'Slug already in use');
+      if (slugTaken) {
+        return problem(409, 'conflict', 'Slug already in use', undefined, {
+          reason: 'slug_taken',
+          details: { field: 'slug' },
+        });
+      }
       const body = input.data?.body;
       if (input.contentType === 'blogPost' && !body) {
         return problem(422, 'validation_failed', 'Invalid content', [
@@ -246,6 +373,8 @@ export function createFakeOrven(options: FakeOrvenOptions = {}) {
             409,
             'conflict',
             'The entry was changed by someone else; reload and retry',
+            undefined,
+            { reason: 'stale_revision', details: { currentRevision: entry.revision } },
           );
         }
         const next = {
@@ -317,6 +446,8 @@ export function createFakeOrven(options: FakeOrvenOptions = {}) {
             409,
             'conflict',
             'This file is used by content; remove it from the content first',
+            undefined,
+            { reason: 'media_in_use' },
           );
         }
         media.delete(asset.id);
@@ -335,5 +466,18 @@ export function createFakeOrven(options: FakeOrvenOptions = {}) {
   const fetchImpl: typeof globalThis.fetch = (input, init) =>
     handle(input instanceof Request ? input : new Request(input, init));
 
-  return { fetch: fetchImpl, calls, entries, media, organizations };
+  return {
+    fetch: fetchImpl,
+    calls,
+    entries,
+    media,
+    organizations,
+    /** Live OrvenCMS sessions by token (only the test sees tokens). */
+    sessions,
+    cookieName,
+    /** Ends every session of a user on the "server" (logout elsewhere, password change). */
+    revokeSessionsOf(userId: string) {
+      for (const [key, value] of sessions) if (value.userId === userId) sessions.delete(key);
+    },
+  };
 }

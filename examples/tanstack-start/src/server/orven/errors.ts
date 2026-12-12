@@ -2,6 +2,8 @@ import { OrvenApiError } from '@orven/sdk';
 import type { ServiceFailure } from '../services/errors';
 import { fail } from '../services/errors';
 
+export const SESSION_EXPIRED_MESSAGE = 'Your session has expired. Sign in again.';
+
 /**
  * Maps whatever the SDK threw to a `ServiceFailure` the UI already knows how to show.
  *
@@ -35,22 +37,40 @@ export function toServiceFailure(
       );
     }
     case 401:
-      return fail(
-        'unauthorized',
-        'The OrvenCMS server rejected the configured token. Check ORVEN_TOKEN on the server.',
-      );
+      // The visitor's OrvenCMS session expired or was revoked (logout elsewhere, password
+      // change, operator purge). The server functions turn this into a sign-in redirect.
+      return fail('unauthorized', SESSION_EXPIRED_MESSAGE);
     case 403:
       return fail('forbidden', detail);
     case 404:
       return fail('not_found', detail);
     case 409: {
-      // Stale revisions and unique slugs both answer `code: conflict`, and problem documents
-      // carry no details, so the detail text is the only way to tell them apart. The slug
-      // messages come from `packages/database/src/repositories/content.ts`.
-      const slugField = /\bslug\b/i.test(detail) ? fieldName(['slug']) : undefined;
-      return slugField
-        ? fail('validation', detail, { [slugField]: detail })
-        : fail('conflict', detail);
+      // Branch on the stable `reason` (ADR 0005), never on the detail text.
+      switch (error.reason) {
+        case 'slug_taken':
+        case 'published_slug_taken': {
+          const field = fieldName([error.problem?.details?.field ?? 'slug']);
+          const message =
+            error.reason === 'slug_taken'
+              ? 'Another entry already uses this slug.'
+              : 'A published entry already uses this slug.';
+          return field
+            ? fail('validation', message, { [field]: message })
+            : fail('conflict', message);
+        }
+        case 'stale_revision':
+          return fail(
+            'conflict',
+            'Someone else changed this entry since you opened it. Reload to see their version.',
+          );
+        case 'media_in_use':
+          return fail(
+            'conflict',
+            'This file is used by content. Remove it from the content first.',
+          );
+        default:
+          return fail('conflict', detail);
+      }
     }
     default:
       return fail('unavailable', `OrvenCMS answered with status ${String(error.status)}.`);
