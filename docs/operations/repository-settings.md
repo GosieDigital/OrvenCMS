@@ -65,13 +65,18 @@ admin rights on the repository (the owner has them).
 The reviewed source of the ruleset is [`.github/rulesets/main.json`](../../.github/rulesets/main.json).
 `pnpm check:ruleset` (also run by CI) fails if the file loses one of the protections below, or if a
 required check no longer names a workflow job. It reads every file in `.github/workflows/`, not only
-`ci.yml`. It also fails if a workflow change could let a required check be skipped, because GitHub
-counts a skipped required check as passing:
+`ci.yml`. It also fails if a workflow change could switch a required check off or leave it unable
+to report:
 
-- a job without an explicit `name:`;
+- a required job with a job-level `if:`. GitHub counts a skipped required check as passing, so
+  this could switch a gate off;
 - a required job whose workflow does not run on `pull_request`, or runs on it only with `branches`,
-  `paths` or `types` filters;
-- a required job with a job-level `if:`.
+  `paths` or `types` filters. Such a check never reports on some pull requests, so they wait for it
+  forever ("Expected") instead of merging;
+- a job without an explicit `name:`, because a rename of the job id would change its check name;
+- a workflow form the line-based reader does not understand: quoted or spaced keys are read as
+  YAML reads them, while flow mappings, merge keys (`<<`) and complex keys (`?`) are reported
+  rather than guessed.
 
 On the ruleset side, it fails if:
 

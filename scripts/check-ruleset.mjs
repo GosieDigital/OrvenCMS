@@ -26,84 +26,111 @@ const GITHUB_ACTIONS_APP_ID = 15368;
 /** Workflow jobs that are deliberately not required checks (none today). */
 export const OPTIONAL_JOBS = [];
 
-/** Job display names (`name:` directly under a job) in a workflow file. */
-export function jobNames(text) {
-  const names = [];
-  let inJobs = false;
-  let inJob = false;
-  for (const line of text.split('\n')) {
-    if (/^\S/.test(line)) {
-      inJobs = /^jobs:\s*$/.test(line);
-      inJob = false;
-      continue;
-    }
-    if (!inJobs) continue;
-    if (/^ {2}[A-Za-z0-9_-]+:\s*$/.test(line)) {
-      inJob = true;
-      continue;
-    }
-    const match = inJob ? /^ {4}name:\s*['"]?(.+?)['"]?\s*$/.exec(line) : null;
-    if (match) names.push(match[1]);
+/**
+ * One `key: value` line of a block mapping: indentation, the key (quotes
+ * removed, so `"if"`, `'if'` and `if :` all read as `if`) and the value with a
+ * trailing comment removed. Returns null for anything else (sequence items,
+ * `? ` complex keys, continuation lines).
+ */
+function mappingLine(line) {
+  const match =
+    /^( *)(?:"([^"]*)"|'([^']*)'|([^\s"'#?:-][^:#]*?|-[^\s:#][^:#]*?))\s*:(?:\s+(.*?))?\s*$/.exec(
+      line,
+    );
+  if (!match) return null;
+  let value = (match[5] ?? '').trim();
+  if (/^["']/.test(value)) {
+    const quoted = /^(["'])(.*)\1(\s+#.*)?$/.exec(value);
+    value = quoted ? quoted[2] : value;
+  } else {
+    value = value.replace(/\s+#.*$/, '').replace(/^#.*$/, '');
   }
-  return names;
+  return { indent: match[1].length, key: (match[2] ?? match[3] ?? match[4]).trim(), value };
 }
 
 /**
  * The parts of a workflow file this guard needs: whether it runs on every pull
  * request, and each job's id, display name and whether it has a job-level `if:`.
- * Line-based on purpose (no YAML dependency); the forms it does not understand
- * are reported as problems instead of being guessed.
+ * Line-based on purpose (no YAML dependency). It fails closed: a form it does
+ * not understand (flow mappings, merge keys `<<`, complex keys `?`, anchors on
+ * a job, any key under `pull_request:`) is reported, never guessed.
  */
 export function parseWorkflow(text) {
-  const lines = text.split('\n');
   const jobs = [];
-  let section = null;
-  let job = null;
   let pullRequest = { present: false, filtered: false, unparsed: false };
+  let section = null;
+  let eventIndent = null;
   let inPullRequest = false;
-  for (const line of lines) {
+  let jobIndent = null;
+  let keyIndent = null;
+  let job = null;
+  for (const line of text.split('\n')) {
     if (/^\s*(#.*)?$/.test(line)) continue;
-    if (/^\S/.test(line)) {
-      const top = /^(['"]?)(on|jobs|[A-Za-z0-9_-]+)\1:\s*(.*?)\s*$/.exec(line);
-      section = top ? top[2] : null;
-      job = null;
+    const indent = /^ */.exec(line)[0].length;
+    const entry = mappingLine(line);
+    if (indent === 0) {
+      section = entry?.key ?? null;
+      eventIndent = null;
       inPullRequest = false;
-      if (section === 'on' && top[3] !== '') {
+      jobIndent = null;
+      job = null;
+      if (section === 'on' && entry.value !== '') {
         // Inline forms: `on: pull_request` or `on: [push, pull_request]`.
-        const inline = top[3].replace(/[[\]\s]/g, '').split(',');
-        if (inline.includes('pull_request')) pullRequest = { ...pullRequest, present: true };
-        else if (top[3].startsWith('{')) pullRequest = { ...pullRequest, unparsed: true };
+        if (/^[[\w]/.test(entry.value) && !/[{}&*]/.test(entry.value)) {
+          const events = entry.value.replace(/[[\]\s]/g, '').split(',');
+          if (events.includes('pull_request')) pullRequest = { ...pullRequest, present: true };
+        } else {
+          pullRequest = { ...pullRequest, unparsed: true };
+        }
       }
       continue;
     }
     if (section === 'on') {
-      const event = /^ {2}([A-Za-z_]+):\s*(.*?)\s*$/.exec(line);
-      if (event) {
-        inPullRequest = event[1] === 'pull_request';
-        if (inPullRequest) {
+      eventIndent ??= indent;
+      if (indent === eventIndent) {
+        inPullRequest = entry?.key === 'pull_request';
+        if (!entry) pullRequest = { ...pullRequest, unparsed: true };
+        else if (inPullRequest) {
           pullRequest = { ...pullRequest, present: true };
-          if (event[2] !== '' && event[2] !== 'null' && event[2] !== '{}')
+          if (entry.value !== '' && entry.value !== 'null' && entry.value !== '{}')
             pullRequest = { ...pullRequest, unparsed: true };
         }
-        continue;
+      } else if (inPullRequest && indent > eventIndent) {
+        // Every key pull_request accepts (branches, branches-ignore, paths,
+        // paths-ignore, types) narrows it; anything else is not understood.
+        if (entry && /^(branches|branches-ignore|paths|paths-ignore|types)$/.test(entry.key))
+          pullRequest = { ...pullRequest, filtered: true };
+        else pullRequest = { ...pullRequest, unparsed: true };
       }
-      if (inPullRequest && /^ {4}(branches|branches-ignore|paths|paths-ignore|types):/.test(line))
-        pullRequest = { ...pullRequest, filtered: true };
       continue;
     }
     if (section !== 'jobs') continue;
-    const id = /^ {2}([A-Za-z0-9_-]+):\s*$/.exec(line);
-    if (id) {
-      job = { id: id[1], name: null, conditional: false };
+    jobIndent ??= indent;
+    if (indent === jobIndent) {
+      job = { id: entry?.key ?? line.trim(), name: null, conditional: false, unparsed: !entry };
+      if (entry && entry.value !== '') job.unparsed = true;
       jobs.push(job);
+      keyIndent = null;
       continue;
     }
-    if (!job) continue;
-    const name = /^ {4}name:\s*['"]?(.+?)['"]?\s*$/.exec(line);
-    if (name) job.name = name[1];
-    if (/^ {4}if:/.test(line)) job.conditional = true;
+    if (!job || indent < jobIndent) continue;
+    keyIndent ??= indent;
+    if (indent !== keyIndent) continue;
+    if (!entry || entry.key === '<<') {
+      job.unparsed = true;
+      continue;
+    }
+    if (entry.key === 'name') job.name = entry.value === '' ? null : entry.value;
+    if (entry.key === 'if') job.conditional = true;
   }
   return { pullRequest, jobs };
+}
+
+/** Job display names (`name:` directly under a job) in a workflow file. */
+export function jobNames(text) {
+  return parseWorkflow(text)
+    .jobs.map((job) => job.name)
+    .filter((name) => name !== null);
 }
 
 /** Problems that would let a required check be skipped, renamed or never run. */
@@ -112,6 +139,10 @@ export function checkWorkflows(workflows) {
   for (const { file, text } of workflows) {
     const { pullRequest, jobs } = parseWorkflow(text);
     for (const job of jobs) {
+      if (job.unparsed) {
+        problems.push(`${file}: job "${job.id}" could not be read; use plain block mappings`);
+        continue;
+      }
       if (job.name === null) {
         problems.push(`${file}: job "${job.id}" has no explicit name:`);
         continue;
@@ -126,7 +157,9 @@ export function checkWorkflows(workflows) {
           `${file}: the pull_request trigger has branch, path or type filters, so required job "${job.name}" may never report`,
         );
       if (pullRequest.unparsed)
-        problems.push(`${file}: the pull_request trigger could not be read; use the block form`);
+        problems.push(
+          `${file}: the pull_request trigger could not be read; use the plain block form`,
+        );
       if (job.conditional)
         problems.push(
           `${file}: required job "${job.name}" has a job-level if: (a skipped required check counts as passing)`,

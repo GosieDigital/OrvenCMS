@@ -186,6 +186,45 @@ test('workflow changes that could switch a required check off fail', () => {
   for (const [text, expected] of cases) {
     assert.match(checkWorkflows([{ file: 'w.yml', text }]).join('\n'), expected);
   }
+  // Key spellings YAML (and GitHub) read the same way must not slip through (review of #35).
+  const probes = [
+    [workflow(['on:', '  pull_request:'], [...job, '    "if": false']), /job-level if:/],
+    [workflow(['on:', '  pull_request:'], [...job, "    'if': false"]), /job-level if:/],
+    [workflow(['on:', '  pull_request:'], [...job, '    if : false']), /job-level if:/],
+    [workflow(['on:', '  pull_request:', '    "paths": [docs/**]'], job), /filters/],
+    [workflow(['on:', '  pull_request:', "    'branches': [nope]"], job), /filters/],
+    [workflow(['on:', '  pull_request:', '    <<: *filters'], job), /could not be read/],
+    [workflow(['on:', '  pull_request:'], [...job, '    <<: *defaults']), /could not be read/],
+    [
+      workflow(['on:', '  pull_request:'], [...job, '    ? if', '    : false']),
+      /could not be read/,
+    ],
+    [
+      workflow(['on:', '  pull_request:'], ['  build: { name: Build, if: false }']),
+      /could not be read/,
+    ],
+    [workflow(['on: { pull_request: { paths: [x] } }'], job), /could not be read/],
+  ];
+  for (const [text, expected] of probes) {
+    assert.match(checkWorkflows([{ file: 'w.yml', text }]).join('\n'), expected, text);
+  }
+  // Four-space indentation is read the same way.
+  assert.match(
+    checkWorkflows([
+      {
+        file: 'w.yml',
+        text: [
+          'on:',
+          '    pull_request:',
+          'jobs:',
+          '    build:',
+          '        name: Build',
+          '        if: false',
+        ].join('\n'),
+      },
+    ]).join('\n'),
+    /job-level if:/,
+  );
   // A step-level if: is fine.
   assert.deepEqual(
     checkWorkflows([
@@ -199,4 +238,18 @@ test('workflow changes that could switch a required check off fail', () => {
     ]),
     [],
   );
+});
+
+test('comments do not hide jobs or break the trigger', () => {
+  const text = [
+    'on:',
+    '  pull_request: # every pull request',
+    'jobs:',
+    '# the gate',
+    '  build:',
+    '    name: Build # shown in GitHub',
+    '    runs-on: ubuntu-latest',
+  ].join('\n');
+  assert.deepEqual(checkWorkflows([{ file: 'w.yml', text }]), []);
+  assert.deepEqual(jobNames(text), ['Build']);
 });
