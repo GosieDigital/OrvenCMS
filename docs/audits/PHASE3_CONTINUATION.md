@@ -834,8 +834,10 @@ the plan. Each write is an owner action (`docs/operations/repository-settings.md
 
 ### Changes made in the repository (this PR)
 
-- `.github/rulesets/main.json` now sets `require_extra_approval_for_unattributed_changes: true`
-  (owner decision: keep it). The file now equals the live ruleset, apart from the empty defaults
+- `.github/rulesets/main.json` now sets `require_extra_approval_for_unattributed_changes: true`.
+  **Owner decision, 2026-12-12**, given in the P3-00 mandate to the session (section 8, "Decision:
+  Keep the setting enabled"): keep it, and record it in the file and the documentation. This closes
+  the open choice of section 15. The file now equals the live ruleset, apart from the empty defaults
   `required_reviewers: []` and `dismissal_restriction: {enabled: false}` that GitHub adds.
 - `pnpm check:ruleset` fails if that parameter is not `true`, and a test covers it.
 - The runbook lists the D1 and D2 targets as tables, including non-provider patterns and validity

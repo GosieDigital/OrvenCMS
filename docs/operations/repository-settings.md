@@ -6,9 +6,10 @@ actually applied them.
 
 **Why the owner has to do this:** this repository's automation cannot apply the settings. The
 Claude Code session that prepared them is refused by its GitHub proxy, which answers every
-settings write with HTTP 403. The session's token itself reports `admin: true`, so the refusal is
-not a GitHub permission, organization policy or plan limit. Calls refused on 2026-12-12T13:49Z,
-with the proxy's message:
+settings write with HTTP 403. The message names the proxy, so these calls never reached GitHub.
+The refusal therefore says nothing about GitHub permissions, organization policy or the plan. (The
+session's token reports `admin: true` on the repository.) Calls refused on 2026-12-12T13:49Z, with
+the proxy's message:
 
 | Call                                                                                | Proxy answer (HTTP 403)                                                  |
 | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
