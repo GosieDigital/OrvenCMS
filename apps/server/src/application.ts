@@ -40,6 +40,7 @@ import { createLogger, type Logger } from '@orven/logger';
 import { collectPluginContentModules, createPluginModules, type OrvenPlugin } from '@orven/plugins';
 import { createLocalStorage, type StorageAdapter } from '@orven/storage';
 import { createAdminStaticHandler } from './admin-static.js';
+import { resolveClientIp, type TrustedProxies } from './client-ip.js';
 import type { AuthConfig, ServerConfig } from './config.js';
 
 export const ORVEN_VERSION = API_VERSION;
@@ -98,23 +99,20 @@ function createMediaStore(storage: StorageAdapter, publicUrl: string): MediaStor
 }
 
 /**
- * Client IP for rate limiting. Without a trusted proxy the socket address is
- * used; behind one reverse proxy, the right-most `X-Forwarded-For` entry (the
- * one appended by that proxy) – never the client-controlled left-most entry.
+ * Client IP for rate limiting: the socket peer, or, when the peer is one of the
+ * configured trusted proxies, the right-most untrusted `X-Forwarded-For` entry
+ * (see `client-ip.ts`).
  */
-function clientIpResolver(trustProxy: boolean) {
+function clientIpResolver(trusted: TrustedProxies) {
   return (c: Parameters<typeof getConnInfo>[0]): string => {
-    if (trustProxy) {
-      const forwarded = c.req.header('x-forwarded-for');
-      const last = forwarded?.split(',').at(-1)?.trim();
-      if (last) return last;
-    }
+    let peer: string | undefined;
     try {
-      return getConnInfo(c).remote.address ?? 'unknown';
+      peer = getConnInfo(c).remote.address;
     } catch {
       // Not running on the Node.js adapter (e.g. `app.fetch` in tests).
-      return 'unknown';
+      peer = undefined;
     }
+    return resolveClientIp(peer, c.req.header('x-forwarded-for'), trusted);
   };
 }
 
@@ -225,7 +223,7 @@ export function createOrvenApplication(
         return file ? { data: file.data, contentType: file.contentType } : null;
       },
     },
-    clientIp: clientIpResolver(config.trustProxy),
+    clientIp: clientIpResolver(config.trustedProxies),
     readinessCheck,
     corsOrigins: config.corsOrigins,
   });

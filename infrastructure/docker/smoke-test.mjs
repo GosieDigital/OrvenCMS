@@ -53,7 +53,7 @@ writeFileSync(
   [
     ...Object.entries(secrets).map(([key, value]) => `${key}=${value}`),
     `ORVEN_PUBLIC_URL=https://cms.smoke.invalid`,
-    'ORVEN_TRUST_PROXY=false',
+    'ORVEN_TRUSTED_PROXIES=',
     `ORVEN_IMAGE=${image}`,
     'ORVEN_PUBLISH_ADDRESS=127.0.0.1',
     `ORVEN_PUBLISH_PORT=${String(port)}`,

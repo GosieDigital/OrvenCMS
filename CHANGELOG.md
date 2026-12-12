@@ -8,6 +8,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Security and reliability (production hardening Phase 3)
 
+- **U1, trusted proxies (breaking configuration)**: `X-Forwarded-For` is read only when the
+  socket peer is listed in the new `ORVEN_TRUSTED_PROXIES` (IP addresses and CIDR ranges, empty by
+  default). The header is walked from the right through trusted hops; entries a client added are
+  ignored, malformed entries stop the walk, and `/0` ranges or invalid entries stop the server.
+  `ORVEN_TRUST_PROXY=true`, which trusted every peer, is now refused at start-up; `false` is still
+  accepted. See ADR 0018.
 - **P3-09 follow-up**: a sign-in from a known device no longer clears an account lock that other
   clients set while that sign-in was in progress; the lock is checked in the same database
   statement that resets the failure count.

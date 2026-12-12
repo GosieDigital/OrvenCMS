@@ -22,6 +22,7 @@ Significant architecture decisions are recorded here in a lightweight
 | [0015](0015-dish-publication.md)                     | Dish publication model                                   | Accepted |
 | [0016](0016-container-supply-chain-and-docker-ci.md) | Container supply chain and Docker CI                     | Accepted |
 | [0017](0017-hospitality-lifecycle.md)                | Organization, brand and location lifecycle               | Accepted |
+| [0018](0018-trusted-proxies.md)                      | Trusted reverse proxies for client IPs                   | Accepted |
 
 To propose a change, add a new ADR with the next number and status `Proposed`. When it replaces an
 earlier decision, mark the old ADR `Superseded by NNNN` instead of rewriting it.

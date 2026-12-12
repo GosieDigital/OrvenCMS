@@ -3,6 +3,7 @@ import { PASSWORD_ACCOUNT_ISSUER } from '@orven/auth';
 import { ConfigurationError, toValidationIssues } from '@orven/core';
 import { LOG_LEVELS } from '@orven/logger';
 import { z } from 'zod';
+import { parseTrustedProxies, TrustedProxyConfigError, type TrustedProxies } from './client-ip.js';
 
 const booleanString = z
   .enum(['true', 'false', '1', '0'])
@@ -30,8 +31,13 @@ const envSchema = z.object({
   ORVEN_AUTO_MIGRATE: booleanString.default(false),
   /** Public base URL (e.g. https://cms.example.com). Used for preview and media links. */
   ORVEN_PUBLIC_URL: z.url().optional(),
-  /** Trust `X-Forwarded-For` from a reverse proxy for client IPs (rate limiting). */
-  ORVEN_TRUST_PROXY: booleanString.default(false),
+  /**
+   * Reverse proxies (IP addresses or CIDR ranges) whose `X-Forwarded-For` is
+   * trusted for client IPs (rate limiting). Empty: no proxy is trusted.
+   */
+  ORVEN_TRUSTED_PROXIES: csv.default([]),
+  /** Removed: trusted any peer. Only `false` is still accepted. */
+  ORVEN_TRUST_PROXY: booleanString.optional(),
 
   DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, 'Expected a postgres:// connection string'),
   ORVEN_DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(200).default(10),
@@ -109,7 +115,8 @@ export interface ServerConfig {
   corsOrigins: string[];
   autoMigrate: boolean;
   publicUrl: string | undefined;
-  trustProxy: boolean;
+  /** Trusted reverse proxies; see `client-ip.ts`. */
+  trustedProxies: TrustedProxies;
   database: {
     url: string;
     poolMax: number;
@@ -152,6 +159,22 @@ export function loadConfig(env: Record<string, string | undefined>): ServerConfi
     new ConfigurationError(`Invalid server configuration: ${path} ${message}`, [
       { path: [path], message },
     ]);
+
+  // U1: only an explicit allowlist decides whose X-Forwarded-For is read.
+  if (values.ORVEN_TRUST_PROXY === true) {
+    throw problem(
+      'ORVEN_TRUST_PROXY',
+      'is no longer supported because it trusted any peer; list your reverse proxies in ORVEN_TRUSTED_PROXIES (IP addresses or CIDR ranges) and remove ORVEN_TRUST_PROXY',
+    );
+  }
+  let trustedProxies: TrustedProxies;
+  try {
+    trustedProxies = parseTrustedProxies(values.ORVEN_TRUSTED_PROXIES);
+  } catch (error) {
+    if (error instanceof TrustedProxyConfigError)
+      throw problem('ORVEN_TRUSTED_PROXIES', error.message);
+    throw error;
+  }
 
   // Self-hosted: sessions are the primary login; bearer tokens are optional.
   // Cloud: identity comes from the cloud IdP, so OIDC is mandatory.
@@ -224,7 +247,7 @@ export function loadConfig(env: Record<string, string | undefined>): ServerConfi
     corsOrigins: values.ORVEN_CORS_ORIGINS,
     autoMigrate: values.ORVEN_AUTO_MIGRATE,
     publicUrl: values.ORVEN_PUBLIC_URL?.replace(/\/+$/, ''),
-    trustProxy: values.ORVEN_TRUST_PROXY,
+    trustedProxies,
     database: {
       url: values.DATABASE_URL,
       poolMax: values.ORVEN_DATABASE_POOL_MAX,
