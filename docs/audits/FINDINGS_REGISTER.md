@@ -88,6 +88,7 @@ test shows that the original behaviour is no longer possible; each record has th
 | ADM-04 | Fixed (P3-07: admin offers only permitted actions)             | `985d094` |
 | ADM-05 | Fixed (P3-07: access error with retry)                         | `985d094` |
 | ADM-06 | Fixed (P3-07: upload hint matches the server)                  | `985d094` |
+| ARC-07 | Partially fixed (P3-14: committed OpenAPI snapshot)            | `f550fd5` |
 
 Owner decisions D1, D2 and D6 are recorded as ADR 0014, 0015 and 0016.
 
@@ -971,7 +972,7 @@ over HTTP`); `tests/integration/src/tenancy.test.ts` (`GAS-02: …`, real server
   moved to another brand, the server also requires `dish:publish` at the published snapshot's brand
   (`publicationScopes`, ADR 0015), which the dish DTO does not expose. A user with `dish:publish`
   only at the new brand is offered publish, unpublish and delete, and the server answers 403. The
-  proposed API change is in `PHASE3_CONTINUATION.md` section 7.
+  proposed API change is in `PHASE3_CONTINUATION.md` section 6.
 
 #### ADM-05 · Low · admin
 
@@ -1101,7 +1102,7 @@ over HTTP`); `tests/integration/src/tenancy.test.ts` (`GAS-02: …`, real server
 - **Remediation**: commit `openapi.json` and diff in CI; generate or test SDK types against it; one
   versioning policy before 1.0; optional typed delivery codegen.
 - **Blocker**: Yes (cond.: before claiming a stable public API); No for 0.x. · **Prior**: —.
-- **Status (P3-14)**: **Partly remediated** (pending independent review). The generated document is
+- **Status (P3-14)**: **Partly remediated** (`f550fd5`, independently reviewed). The generated document is
   committed as `packages/api/openapi.json` and `src/openapi.snapshot.test.ts` (part of `pnpm test`
   and CI) fails on any difference, so contract changes appear in pull request diffs. Still open:
   SDK types are hand-written and not tested against the document, content payloads stay untyped,

@@ -50,14 +50,14 @@ register); those are different decisions.
 | P3-11  | ARC-08, PERF-01, OPS-08, OPS-12, OPS-14, SEC-14, DOC-02 | **Blocked**                                                                                       | P3-03b     | D10              |
 | P3-12  | OPS-06, OPS-13, OPS-05, DB-08                           | **Blocked**                                                                                       | P3-03b     | D9               |
 | P3-13  | CNT-06 (interim)                                        | **Blocked**                                                                                       | —          | D6               |
-| P3-14  | ARC-07 (snapshot part)                                  | **Proposed**: PR #17                                                                              | —          | —                |
+| P3-14  | ARC-07 (snapshot part)                                  | Completed (`f550fd5`)                                                                             | —          | —                |
 | P3-15  | OPS-10                                                  | **Blocked**                                                                                       | P3-11      | D8               |
 | P3-16  | CNT-04, CNT-05                                          | Not started                                                                                       | P3-06      | (via D7)         |
 | P3-17  | DB-06 (RESTRICT FKs, guard test)                        | Not started                                                                                       | P3-10a     | (via D13)        |
 
-Dependency maintenance in this continuation (not Phase 3 tasks): PR #18 (keep `@types/node` on the
-runtime major, replaces #13), PR #19 (actions group, replaces #10), PR #20 (hono 5.0.1, replaces
-#11). See section 7.
+Dependency maintenance in this continuation (not Phase 3 tasks), each independently reviewed and
+merged: PR #18 `43627fe` (keep `@types/node` on the runtime major, replaces #13), PR #19 `1f12bc4`
+(actions group, replaces #10), PR #20 `2d3f519` (hono 5.0.1, replaces #11). See section 7.
 
 ## 3. Owner decision register
 
@@ -246,10 +246,13 @@ Current contract (verified at `985d094`):
   (`packages/api/src/routes/content.ts:318-341`). Without a JSON content type the body is ignored.
   A wrong revision returns **409** (`ConflictError`, `details.currentRevision`); a missing one
   publishes the current draft (`packages/content/src/service/service.ts:778-789`).
-- Dish publish has the same shape (`DishWriteOptions.revision` optional in the SDK,
-  `packages/sdk/src/client.ts:419-433`), but a stale revision answers **412**
-  (`PreconditionFailedError`, `packages/gastronomy/src/service.ts:123-131`). The two optimistic
-  concurrency errors differ; unifying them would be a separate breaking change and is not proposed.
+- Dish publish uses different mechanics: the revision travels as an **`If-Match` header**
+  (`DishWriteHeaders`, `packages/api/src/routes/dishes.ts`; the SDK turns `options.revision` into
+  `If-Match` with `ifMatch(options)`, `packages/sdk/src/client.ts:419-433`), the header is optional,
+  and a stale revision answers **412** (`PreconditionFailedError` from `checkRevision`,
+  `packages/gastronomy/src/service.ts:142-148`). The two optimistic concurrency mechanisms differ
+  (body field and 409 versus `If-Match` and 412); unifying them would be a separate breaking change
+  and is not proposed.
 - Clients: the admin always sends the revision (`EntryEditorPage.tsx:298`, `DishesPage.tsx:219`);
   the SDK keeps it optional (`client.content.entries.publish(org, id, { revision? })`); the guide
   `docs/guides/dynamic-content.md:83` sends it; no other caller in the repository omits it.
@@ -272,7 +275,9 @@ Migration strategy (D12 alternative (a)):
 - Rollback: release N is a pure addition; release N+1 can be reverted without data changes.
 
 What D12 must decide: (1) required or not; (2) immediate (b) or two-step (a); (3) whether dish
-publish follows the same rule in the same releases (recommended: yes, same mechanics).
+publish follows the same rule in the same releases (recommended: yes). For dishes the equivalent is a
+required `If-Match` header: a missing header would answer **428 Precondition Required** (RFC 6585),
+not 400, and the transition release would send the same `Deprecation` header and warning.
 
 ## 6. P3-07 residual gap – published dish moved to another brand
 
@@ -291,7 +296,7 @@ Options:
    an N+1 lookup on lists: either a join on `dish_versions` for `published_version`, or a column
    `dishes.published_brand_id` written by publish/unpublish (additive migration, backfill from
    versions). The admin then checks both scopes. Drawback: the client repeats the rule "publication
-   needs both brands", which the user asked not to duplicate.
+   needs both brands": it duplicates a server rule in the client.
 2. **Server-computed capabilities** (recommended): an additive `capabilities` object on dish
    responses, for example `{ update, publish, unpublish, delete, restoreVersion }` booleans,
    computed by the gastronomy service with the same functions that enforce
@@ -302,17 +307,17 @@ Options:
 3. Explain the 403 in the UI only (no API change): smallest, but keeps offering actions that fail.
 
 Compatibility: options 1 and 2 add fields; existing clients ignore them; the OpenAPI snapshot
-(P3-14) records the change; SDK types gain an optional field. No owner decision is required for an
-additive field, but it is an API change and should be its own PR after P3-14 lands, with tests that
+(P3-14) records the change; SDK types gain an optional field. It is proposed as a
+non-breaking addition (the owner may confirm), but it is an API change and should be its own PR (P3-14 has landed, so the snapshot shows it), with tests that
 a user with `dish:publish` only at the new brand gets `publish: false` and the server still answers 403.
 
 ## 7. Dependabot pull requests
 
-| PR  | Update                                                                                                   | CI on its head                                                                        | Verdict                | Action                                                                |
-| --- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ---------------------- | --------------------------------------------------------------------- |
-| #10 | checkout 4.4.0→7.0.1, pnpm/action-setup 4.3.0→6.1.1, setup-node 4.4.0→7.2.0, upload-artifact 4.6.2→7.0.2 | 3/3 green (base `2d5e076`)                                                            | **Safe** for our usage | Re-validated on current `main` as PR #19; close #10 after merge       |
-| #11 | hono 4.13.24→5.0.0                                                                                       | Quality red (3 `no-deprecated` errors: `createMiddleware`); integration and E2E green | **Needs changes**      | PR #20: plain `MiddlewareHandler`s, hono 5.0.1; close #11 after merge |
-| #13 | @types/node 22.20.7→26.6.11                                                                              | 3/3 green                                                                             | **Reject**             | PR #18: ignore semver-major for `@types/node`; close #13              |
+| PR  | Update                                                                                                   | CI on its head                                                                        | Verdict                | Action                                                                                                           |
+| --- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| #10 | checkout 4.4.0→7.0.1, pnpm/action-setup 4.3.0→6.1.1, setup-node 4.4.0→7.2.0, upload-artifact 4.6.2→7.0.2 | 3/3 green (base `2d5e076`)                                                            | **Safe** for our usage | Merged as PR #19 (`1f12bc4`); #10 closed by Dependabot                                                           |
+| #11 | hono 4.13.24→5.0.0                                                                                       | Quality red (3 `no-deprecated` errors: `createMiddleware`); integration and E2E green | **Needs changes**      | Merged as PR #20 (`2d3f519`): plain `MiddlewareHandler`s, hono 5.0.1; #11 still open, to be closed as superseded |
+| #13 | @types/node 22.20.7→26.6.11                                                                              | 3/3 green                                                                             | **Reject**             | Merged as PR #18 (`43627fe`): ignore semver-major for `@types/node`; #13 closed by Dependabot                    |
 
 Details and evidence are in each PR body: SHA-to-tag verification (`git ls-remote`) and the breaking
 changes of each action against our usage (#19); the Hono v5 migration guide checked line by line, a
@@ -339,6 +344,7 @@ recorded.
 ## 9. Production readiness (delta to the readiness assessment)
 
 Fixed since the assessment: DB-01, OPS-09, OPS-07 (image filesystem), OPS-03 (pinning part),
-ADM-04/05/06. Still release-blocking per the plan's section 8: P3-00 (D1, D2), the Docker job and
+ADM-04/05/06, ARC-07 (snapshot part); dependencies current (actions v7/v6, hono 5.0.1). Still
+release-blocking per the plan's section 8: P3-00 (D1, D2), the Docker job and
 image gate (D3, D4, D15), P3-06 (D7), P3-10a (D13), the backup drill (P3-12, D9) and the readiness
 flip with timeouts (P3-11, D10). OrvenCMS is **not** production-ready until those are resolved.
