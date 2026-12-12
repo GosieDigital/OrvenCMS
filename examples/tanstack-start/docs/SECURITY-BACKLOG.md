@@ -30,7 +30,7 @@ No item has a named person yet; assigning one is an owner action.
 | B8  | Core rate-limit keys IPv6 per address, not per /64      | P2       | Core                | yes                    | no                                                 |
 | B9  | Rate-limit store: isolation retries and memory warning  | P3       | Core                | yes                    | no                                                 |
 | B10 | Request bodies buffered before authentication           | P2       | Showcase, Operator  | no                     | no, if the proxy limits body size                  |
-| B11 | API host shown on the sign-in page                      | P3       | Showcase            | no                     | no                                                 |
+| B11 | API host shown on the sign-in page                      | P3       | Showcase            | no                     | fixed in #29 (4f327a5); closes on merge            |
 | B12 | `.env.example` files not updated for 3A.2/3A.3 settings | P2       | Owner               | no                     | no; docs list the settings                         |
 
 ## B1. Session-token replay if the showcase server is compromised
@@ -202,8 +202,9 @@ No item has a named person yet; assigning one is an owner action.
 
 - **Risk.** The connected sign-in page names the OrvenCMS host. That discloses the API's
   address to anyone, which matters only if it is meant to be private.
-- **Proposed solution.** Show it only after sign-in, or make it configurable. **Blocks
-  production.** No. **Priority.** P3.
+- **Status.** Fixed in #29 (4f327a5): the signed-out page and its status call no longer name
+  the host; connected E2E "the sign-in page does not disclose the OrvenCMS host to signed-out
+  visitors" fails against the old code. Closes when #29 merges. **Priority.** P3.
 
 ## B12. `.env.example` files
 
