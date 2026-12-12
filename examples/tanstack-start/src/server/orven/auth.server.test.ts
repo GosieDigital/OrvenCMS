@@ -217,11 +217,13 @@ describe('signOutForTab', () => {
     expect(fake.sessions.has(session.token)).toBe(false);
   });
 
-  it('acts on the cookie session when the tab has not pinned a user yet', async () => {
+  it('refuses a request that names no user and revokes nothing', async () => {
     const { fake, session } = await signedIn();
     await expect(
       signOutForTab({ apiUrl: API }, session, undefined, { fetch: fake.fetch }),
-    ).resolves.toEqual({ outcome: 'revoked' });
+    ).rejects.toBeInstanceOf(TabContextChangedError);
+    expect(fake.sessions.has(session.token)).toBe(true);
+    expect(fake.calls.some((call) => call.path === '/v1/auth/logout')).toBe(false);
   });
 
   it('reports an already-ended session without calling the API', async () => {
