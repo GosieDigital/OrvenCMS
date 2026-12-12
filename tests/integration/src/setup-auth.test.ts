@@ -98,16 +98,20 @@ describe('self-hosted setup and sessions', () => {
     ]);
   });
 
-  it('sets an HttpOnly, SameSite=Strict session cookie and never returns secrets', () => {
-    expect(winner.setCookie).toHaveLength(1);
-    const header = winner.setCookie[0] ?? '';
-    expect(header).toMatch(/^orven_session=[^;]{20,}/);
-    expect(header).toMatch(/;\s*HttpOnly/i);
-    expect(header).toMatch(/;\s*SameSite=Strict/i);
-    expect(header).toMatch(/;\s*Path=\//i);
-    const token = header.split(';')[0]?.split('=')[1] ?? '';
+  it('sets HttpOnly, SameSite=Strict session and device cookies and never returns secrets', () => {
+    // The session cookie, then the known-device cookie (P3-09).
+    expect(winner.setCookie).toHaveLength(2);
+    const [session, device] = winner.setCookie;
+    expect(session).toMatch(/^orven_session=[^;]{20,}/);
+    expect(device).toMatch(/^orven_device=[^;]{20,}/);
     expect(winner.body).not.toContain(ADMIN_PASSWORD);
-    expect(winner.body).not.toContain(token);
+    for (const header of [session ?? '', device ?? '']) {
+      expect(header).toMatch(/;\s*HttpOnly/i);
+      expect(header).toMatch(/;\s*SameSite=Strict/i);
+      expect(header).toMatch(/;\s*Path=\//i);
+      const token = header.split(';')[0]?.split('=')[1] ?? '';
+      expect(winner.body).not.toContain(token);
+    }
     expect(JSON.parse(winner.body)).toMatchObject({
       user: { email: winner.email, displayName: 'Maria Rossi' },
       authMethod: 'session',

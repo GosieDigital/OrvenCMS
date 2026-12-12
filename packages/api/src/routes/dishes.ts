@@ -22,6 +22,8 @@ import {
   UpdateDish,
 } from '../schemas.js';
 import {
+  createDeprecatedPublishSignal,
+  deprecationHeader,
   expectedRevision,
   jsonBody,
   jsonResponse,
@@ -144,10 +146,16 @@ const publishDish = createRoute({
   summary: 'Publish a dish',
   description:
     'Publishes the working copy as a new immutable snapshot, which delivery then serves. ' +
-    'Requires `dish:publish`. Publishing an unchanged published dish is a no-op.',
+    'Requires `dish:publish`. Publishing an unchanged published dish is a no-op. Send ' +
+    '`If-Match` with the revision you reviewed: a stale one answers 412. Publishing without ' +
+    '`If-Match` is deprecated (the response carries a `Deprecation` header) and will be ' +
+    'refused with 428.',
   request: { params: DishParams, headers: DishWriteHeaders },
   responses: {
-    200: { ...jsonResponse(Dish, 'The published dish'), headers: etag },
+    200: {
+      ...jsonResponse(Dish, 'The published dish'),
+      headers: { ...etag, ...deprecationHeader },
+    },
     ...errorResponses,
     ...conflictResponse,
     ...preconditionFailedResponse,
@@ -202,6 +210,7 @@ const restoreDishVersion = createRoute({
 });
 
 export function dishRoutes(service: GastronomyService) {
+  const signalDeprecatedPublish = createDeprecatedPublishSignal('dish');
   /** Sets the dish revision as a strong ETag (for `If-Match`) and returns the DTO. */
   const withEtag = async (c: Context<ApiEnv>, dish: DishRecord) => {
     const [dto] = await present(service, tenantOf(c), [dish]);
@@ -242,9 +251,10 @@ export function dishRoutes(service: GastronomyService) {
     })
     .openapi(publishDish, async (c) => {
       const { dishId } = c.req.valid('param');
-      const dish = await service.dishes.publish(tenantOf(c), dishId, {
-        expectedRevision: expectedRevision(c.req.valid('header')),
-      });
+      const tenant = tenantOf(c);
+      const revision = expectedRevision(c.req.valid('header'));
+      if (revision === undefined) signalDeprecatedPublish(c, tenant.organizationId);
+      const dish = await service.dishes.publish(tenant, dishId, { expectedRevision: revision });
       return c.json(await withEtag(c, dish), 200);
     })
     .openapi(unpublishDish, async (c) => {

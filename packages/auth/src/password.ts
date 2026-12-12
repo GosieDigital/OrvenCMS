@@ -160,6 +160,17 @@ export function needsRehash(
 let dummyHash: Promise<string> | undefined;
 
 /**
+ * Computes the dummy hash ahead of the first unknown-email login (SEC-10), so
+ * that request is not slower than the others. Safe to call more than once.
+ */
+export function warmUpDummyPassword(): void {
+  dummyHash ??= hashPassword('orven-dummy-password-for-timing');
+  dummyHash.catch(() => {
+    dummyHash = undefined;
+  });
+}
+
+/**
  * Spends the same time as a real verification. Call it when the account does
  * not exist, so response times do not reveal which emails are registered.
  */

@@ -31,29 +31,29 @@ register); those are different decisions.
 
 ## 2. Phase 3 task status
 
-| Task   | Findings                                                | State                                                                                                | Depends on | Owner decision        |
-| ------ | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ---------- | --------------------- |
-| P3-00  | OPS-15                                                  | **Blocked** (owner action, not a PR)                                                                 | —          | D1, D2                |
-| P3-01  | register, DOC-01, ARC-11                                | Completed (`ef0333a`)                                                                                | —          | —                     |
-| P3-02  | OPS-03, ARC-01                                          | Completed in part (`2d5e076`); CodeQL, CODEOWNERS, `pnpm audit` step and Turbo `transit` not done    | —          | — (CodeQL: none)      |
-| P3-03a | OPS-07                                                  | Completed (`952d583`)                                                                                | —          | —                     |
-| P3-03b | OPS-02, DOC-03                                          | Completed (`78350dc`); a required check once the owner imports the ruleset                           | P3-02      | D3, D4, D15 (decided) |
-| P3-04  | OPS-09                                                  | Completed (`856792c`)                                                                                | —          | —                     |
-| P3-05a | DB-01                                                   | Completed (`43ca2fc`)                                                                                | —          | —                     |
-| P3-05b | CNT-10                                                  | **Blocked**; assessment in section 5                                                                 | P3-05a     | D12                   |
-| P3-06  | GAS-03, CNT-08 (CNT-04, CNT-05 later)                   | In review: referenced dish/entry delete → 409, no cascade, row-lock protocol (see section 11)        | —          | D7 (decided)          |
-| P3-07  | ADM-04, ADM-05, ADM-06                                  | Completed (`985d094`); residual gap (section 6) closed by server-computed dish capabilities (P3-07b) | —          | —                     |
-| P3-08  | SEC-07, SEC-11, SEC-16 (part)                           | In review: unverified IdP email cleared, reserved issuer refused, local tokens capped at 7 days      | —          | —                     |
-| P3-09  | SEC-05, SEC-10                                          | Not started; no decision needed                                                                      | —          | —                     |
-| P3-10a | DB-04 (media two-phase delete)                          | **Blocked**                                                                                          | —          | D13                   |
-| P3-10b | orphan reconciliation                                   | **Blocked**                                                                                          | P3-10a     | D14                   |
-| P3-11  | ARC-08, PERF-01, OPS-08, OPS-12, OPS-14, SEC-14, DOC-02 | **Blocked**                                                                                          | P3-03b     | D10                   |
-| P3-12  | OPS-06, OPS-13, OPS-05, DB-08                           | **Blocked**                                                                                          | P3-03b     | D9                    |
-| P3-13  | CNT-06 (interim)                                        | **Blocked**                                                                                          | —          | D6                    |
-| P3-14  | ARC-07 (snapshot part)                                  | Completed (`f550fd5`)                                                                                | —          | —                     |
-| P3-15  | OPS-10                                                  | **Blocked**                                                                                          | P3-11      | D8                    |
-| P3-16  | CNT-04, CNT-05                                          | Not started                                                                                          | P3-06      | (via D7)              |
-| P3-17  | DB-06 (RESTRICT FKs, guard test)                        | Not started                                                                                          | P3-10a     | (via D13)             |
+| Task   | Findings                                                | State                                                                                                                                                                | Depends on | Owner decision        |
+| ------ | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | --------------------- |
+| P3-00  | OPS-15                                                  | **Blocked** (owner action, not a PR)                                                                                                                                 | —          | D1, D2                |
+| P3-01  | register, DOC-01, ARC-11                                | Completed (`ef0333a`)                                                                                                                                                | —          | —                     |
+| P3-02  | OPS-03, ARC-01                                          | Completed in part (`2d5e076`); CodeQL, CODEOWNERS, `pnpm audit` step and Turbo `transit` not done                                                                    | —          | — (CodeQL: none)      |
+| P3-03a | OPS-07                                                  | Completed (`952d583`)                                                                                                                                                | —          | —                     |
+| P3-03b | OPS-02, DOC-03                                          | Completed (`78350dc`); a required check once the owner imports the ruleset                                                                                           | P3-02      | D3, D4, D15 (decided) |
+| P3-04  | OPS-09                                                  | Completed (`856792c`)                                                                                                                                                | —          | —                     |
+| P3-05a | DB-01                                                   | Completed (`43ca2fc`)                                                                                                                                                | —          | —                     |
+| P3-05b | CNT-10                                                  | Stage 1 in review (deprecation signal, SDK, docs, tests; section 12); stage 2 after the migration window                                                             | P3-05a     | D12                   |
+| P3-06  | GAS-03, CNT-08 (CNT-04, CNT-05 later)                   | Completed (`0f890e3`): referenced dish/entry delete → 409, no cascade, row-lock protocol (see section 11)                                                            | —          | D7 (decided)          |
+| P3-07  | ADM-04, ADM-05, ADM-06                                  | Completed (`985d094`); residual gap (section 6) closed by server-computed dish capabilities (P3-07b, `621456e`)                                                      | —          | —                     |
+| P3-08  | SEC-07, SEC-11, SEC-16 (part)                           | Completed (`ad2e1bb`): unverified IdP email cleared, reserved issuer refused, local tokens capped at 7 days                                                          | —          | —                     |
+| P3-09  | SEC-05, SEC-10                                          | Completed (`2f3800c`): known-device exemption from lockout and per-IP limit, failures-only IP limiter, equal failure writes, dummy hash at start-up (see section 10) | —          | —                     |
+| P3-10a | DB-04 (media two-phase delete)                          | **Blocked**                                                                                                                                                          | —          | D13                   |
+| P3-10b | orphan reconciliation                                   | **Blocked**                                                                                                                                                          | P3-10a     | D14                   |
+| P3-11  | ARC-08, PERF-01, OPS-08, OPS-12, OPS-14, SEC-14, DOC-02 | **Blocked**                                                                                                                                                          | P3-03b     | D10                   |
+| P3-12  | OPS-06, OPS-13, OPS-05, DB-08                           | **Blocked**                                                                                                                                                          | P3-03b     | D9                    |
+| P3-13  | CNT-06 (interim)                                        | **Blocked**                                                                                                                                                          | —          | D6                    |
+| P3-14  | ARC-07 (snapshot part)                                  | Completed (`f550fd5`)                                                                                                                                                | —          | —                     |
+| P3-15  | OPS-10                                                  | **Blocked**                                                                                                                                                          | P3-11      | D8                    |
+| P3-16  | CNT-04, CNT-05                                          | Not started                                                                                                                                                          | P3-06      | (via D7)              |
+| P3-17  | DB-06 (RESTRICT FKs, guard test)                        | Not started                                                                                                                                                          | P3-10a     | (via D13)             |
 
 Dependency maintenance in this continuation (not Phase 3 tasks), each independently reviewed and
 merged: PR #18 `43627fe` (keep `@types/node` on the runtime major, replaces #13), PR #19 `1f12bc4`
@@ -352,6 +352,32 @@ release-blocking per the plan's section 8: P3-00 (D1, D2), the Docker job and
 image gate (D3, D4, D15), P3-06 (D7), P3-10a (D13), the backup drill (P3-12, D9) and the readiness
 flip with timeouts (P3-11, D10). OrvenCMS is **not** production-ready until those are resolved.
 
+## 10. P3-09 design: known devices instead of a per-(IP, account) backoff
+
+- **Objective**: someone who knows an address must not be able to keep its owner out (SEC-05),
+  without weakening the bound on password guessing; close the timing differences of SEC-10.
+- **Before**: 10 failures locked the account for everyone for 15 minutes; the per-IP limiter
+  counted successful sign-ins; a per-email limiter counted before the password check (about 10
+  requests per 15 minutes kept any address locked).
+- **After**: a successful sign-in sets a known-device cookie (token hashed in `known_devices`,
+  migration `0008`, 30 days, at most 10 per user). Attempts with a valid device of that account skip
+  the account lock and the per-IP limiter; 5 wrong passwords revoke the device; password change and
+  operator reset revoke all devices. All other clients keep the per-IP limit (failures only) and
+  the 10-failure / 15-minute lock. The per-email limiter is removed.
+- **Concurrency** (review finding H1): each budget is reserved before the password check in one
+  atomic step (per IP: an in-process counter with a refund on success; account and device: an
+  `UPDATE … RETURNING` that refuses once the limit is reached), so concurrent bursts are bounded
+  like serial attempts.
+- **Why not the backoff planned in section 8**: a per-(IP, account) backoff with no account-wide lock lets
+  a distributed guesser try from many addresses. The device approach (OWASP "device cookies") keeps
+  the account-wide bound for untrusted clients and only exempts browsers that have proven the
+  password before.
+- **Compatibility**: additive migration; one extra cookie; the login response is unchanged. No
+  open owner decision is involved.
+- **Rollback**: revert the PR; migration `0008` has a `down` that drops `known_devices`.
+- **Residual**: a user without a device can still be locked for 15 minutes; the limiter is per
+  process (ARC-08); `ORVEN_TRUST_PROXY` must be set behind a proxy.
+
 ## 11. P3-06 design: refusing referenced deletes (D7)
 
 - **Objective** (owner decision D7): deleting a dish or content entry that content references fails
@@ -377,3 +403,27 @@ flip with timeouts (P3-11, D10). OrvenCMS is **not** production-ready until thos
 - **Residual**: unpublishing a referenced dish still drops it from delivery, and publish does not
   yet validate references in published mode (CNT-05, P3-16); entry version history is still
   hard-deleted with an unreferenced entry (CNT-08, CNT-09).
+
+## 12. D12 stage 1: publishing without a revision is deprecated
+
+- **Decision (D12, binding)**: dish publish names the revision with `If-Match` (missing → 428 in
+  stage 2, stale → 412); content publish names it in the body (missing → 400 in stage 2, stale →
+  409). Two stages: stage 1 signals, stage 2 enforces after the migration period.
+- **Stage 1 (this change)**: a publish without a revision still publishes. The response carries
+  `Deprecation: @1797033600` (2026-12-12, RFC 9745) and the server logs one warning per organization
+  and kind (`kind`, `organizationId`; no user or token data). With a revision nothing changes. The
+  OpenAPI descriptions say the revision will be required. The SDK's `publish` for dishes and
+  entries requires `{ revision }` (a TypeScript-level break for SDK users, in the CHANGELOG). The
+  admin already sends the revision. Other dish writes (update, delete, unpublish, restore) keep the
+  optional `If-Match`; D12 covers publish only.
+- **Tests**: API (header present only without a revision, one warning per organization and kind,
+  concurrent publishes of one revision: dish `[200, 412, 412]`, content `[200, 409, 409]`); SDK
+  (`@ts-expect-error` on publish without a revision, `If-Match` and body sent); real server with
+  PostgreSQL (`publish-revision.test.ts`: header, 5 concurrent publishes → exactly one 200 and one
+  stored version).
+- **Migration window (proposal; the owner may change it)**: stage 2 is merged no earlier than
+  30 days after stage 1 is released and not in the same release. Before stage 2, check the
+  warning log for organizations that still publish without a revision.
+- **Stage 2 (later PR)**: content `revision` required (`400` problem+json when missing), dish
+  publish without `If-Match` → `428 Precondition Required`; OpenAPI snapshot shows the change.
+- **Rollback**: stage 1 is additive (header, log, SDK types); revert the PR.

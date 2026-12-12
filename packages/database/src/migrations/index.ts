@@ -12,6 +12,7 @@ import * as m0004 from './0004_media_scope.js';
 import * as m0005 from './0005_platform_grants.js';
 import * as m0006 from './0006_dish_publication.js';
 import * as m0007 from './0007_hospitality_lifecycle.js';
+import * as m0008 from './0008_known_devices.js';
 
 /**
  * Static migration registry. Migrations are imported explicitly (instead of
@@ -26,6 +27,7 @@ export const migrations: Record<string, Migration> = {
   '0005_platform_grants': m0005,
   '0006_dish_publication': m0006,
   '0007_hospitality_lifecycle': m0007,
+  '0008_known_devices': m0008,
 };
 
 const provider: MigrationProvider = {

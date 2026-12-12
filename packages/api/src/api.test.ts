@@ -43,6 +43,7 @@ function setup(
     rateLimits?: { login?: { limit: number; windowMs: number } };
     /** Token subjects holding both platform grants (ADR 0014). */
     platformOperators?: readonly string[];
+    logger?: ReturnType<typeof createNoopLogger>;
   } = {},
 ) {
   const store = createInMemoryGastronomyRepositories();
@@ -94,7 +95,7 @@ function setup(
     users: identity.users,
     roleAssignments: identity.roleAssignments,
     platformGrants,
-    logger: createNoopLogger(),
+    logger: options.logger ?? createNoopLogger(),
     previewSecret: 'preview-secret-for-tests-32-chars-long',
     publicUrl: 'http://cms.test',
     secureCookies: false,
@@ -626,6 +627,71 @@ describe('setup wizard and cookie sessions over HTTP', () => {
     expect(limited.headers.get('retry-after')).toMatch(/^\d+$/);
   });
 
+  it('keeps the owner signed in from a known device while others are limited and locked (P3-09)', async () => {
+    const { app } = setup({ rateLimits: { login: { limit: 3, windowMs: 60_000 } } });
+    const installed = await app.request('/v1/setup', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(setupBody),
+    });
+    expect(installed.status).toBe(201);
+    const deviceHeader = installed.headers
+      .getSetCookie()
+      .find((cookie) => cookie.startsWith('orven_device='));
+    expect(deviceHeader).toMatch(/HttpOnly/i);
+    expect(deviceHeader).toMatch(/SameSite=Strict/i);
+    expect(deviceHeader).toMatch(/Path=\//);
+    const device = (deviceHeader ?? '').split(';')[0] ?? '';
+    const login = (password: string, cookie?: string) =>
+      app.request('/v1/auth/login', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...(cookie && { cookie }) },
+        body: JSON.stringify({ email: setupBody.admin.email, password }),
+      });
+    // Successful sign-ins do not use up the per-client budget.
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      expect((await login(setupBody.admin.password)).status).toBe(200);
+    }
+    // An attacker on the same client address exhausts the budget…
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      expect((await login('wrong password!!')).status).toBe(401);
+    }
+    expect((await login(setupBody.admin.password)).status).toBe(429);
+    // …but the owner's browser is not limited.
+    const owner = await login(setupBody.admin.password, device);
+    expect(owner.status).toBe(200);
+    expect(owner.headers.getSetCookie().some((cookie) => cookie.startsWith(device))).toBe(true);
+    // A forged device cookie is treated as no device.
+    expect(
+      (await login(setupBody.admin.password, 'orven_device=forged-token-0123456789')).status,
+    ).toBe(429);
+  });
+
+  it('counts a concurrent burst before checking passwords (P3-09, SEC-05)', async () => {
+    const { app } = setup({ rateLimits: { login: { limit: 3, windowMs: 60_000 } } });
+    await app.request('/v1/setup', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(setupBody),
+    });
+    const statuses = await Promise.all(
+      Array.from({ length: 40 }, async () => {
+        const response = await app.request('/v1/auth/login', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ email: setupBody.admin.email, password: 'wrong password!!' }),
+        });
+        return response.status;
+      }),
+    );
+    const counts = statuses.reduce<Record<number, number>>((all, status) => {
+      all[status] = (all[status] ?? 0) + 1;
+      return all;
+    }, {});
+    // Only the per-address budget reaches the password check.
+    expect(counts).toEqual({ 401: 3, 429: 37 });
+  });
+
   it('has no setup or password login in cloud mode', async () => {
     const { app } = setup({ mode: 'cloud' });
     expect(await (await app.request('/v1/setup/status')).json()).toMatchObject({
@@ -714,6 +780,104 @@ describe('content over HTTP', () => {
     ).json()) as DishDto;
     return { ...context, organization, base, brand, location, dish, draftDish };
   }
+
+  it('marks publishing without a revision as deprecated and serializes concurrent publishes (D12)', async () => {
+    const warnings: { message: string; fields: unknown }[] = [];
+    const quiet = createNoopLogger();
+    const logger = {
+      ...quiet,
+      warn: (message: string, fields?: unknown) => warnings.push({ message, fields }),
+      child: () => logger,
+    };
+    const context = setup({ logger });
+    const { request } = context;
+    const organization = (await (
+      await request('POST', '/v1/organizations', 'alice', { name: 'Trattoria Group' })
+    ).json()) as OrganizationDto;
+    const base = `/v1/organizations/${organization.id}`;
+    const newDish = async (name: string) =>
+      (await (await request('POST', `${base}/dishes`, 'alice', { name })).json()) as DishDto;
+    const newPage = async (slug: string) =>
+      (await (
+        await request('POST', `${base}/content/entries`, 'alice', {
+          contentType: 'page',
+          locale: 'en',
+          title: slug,
+          slug,
+          data: { layout: [] },
+        })
+      ).json()) as { id: string; revision: number };
+
+    // Dish: without If-Match it still publishes, with a Deprecation header.
+    const first = await newDish('Tagliatelle');
+    const untagged = await request('POST', `${base}/dishes/${first.id}/publish`, 'alice');
+    expect(untagged.status).toBe(200);
+    expect(untagged.headers.get('deprecation')).toMatch(/^@\d+$/);
+    const second = await newDish('Ravioli');
+    const tagged = await request(
+      'POST',
+      `${base}/dishes/${second.id}/publish`,
+      'alice',
+      undefined,
+      {
+        'if-match': `"${String(second.revision)}"`,
+      },
+    );
+    expect(tagged.status).toBe(200);
+    expect(tagged.headers.get('deprecation')).toBeNull();
+
+    // Content: without a revision it still publishes, with a Deprecation header.
+    const page = await newPage('about');
+    const bare = await request('POST', `${base}/content/entries/${page.id}/publish`, 'alice');
+    expect(bare.status).toBe(200);
+    expect(bare.headers.get('deprecation')).toMatch(/^@\d+$/);
+    const other = await newPage('menu');
+    const named = await request('POST', `${base}/content/entries/${other.id}/publish`, 'alice', {
+      revision: other.revision,
+    });
+    expect(named.status).toBe(200);
+    expect(named.headers.get('deprecation')).toBeNull();
+
+    // One warning per kind and organization, without user or token data.
+    await request('POST', `${base}/content/entries/${page.id}/publish`, 'alice');
+    const deprecations = warnings.filter((warning) => warning.message.includes('D12'));
+    expect(deprecations).toEqual([
+      {
+        message: expect.any(String) as unknown,
+        fields: { kind: 'dish', organizationId: organization.id },
+      },
+      {
+        message: expect.any(String) as unknown,
+        fields: { kind: 'content', organizationId: organization.id },
+      },
+    ]);
+
+    // Concurrent publishes of the same reviewed revision: exactly one wins.
+    const race = await newDish('Lasagne');
+    const dishStatuses = await Promise.all(
+      [0, 1, 2].map(
+        async () =>
+          (
+            await request('POST', `${base}/dishes/${race.id}/publish`, 'alice', undefined, {
+              'if-match': `"${String(race.revision)}"`,
+            })
+          ).status,
+      ),
+    );
+    expect(dishStatuses.sort()).toEqual([200, 412, 412]);
+    const racePage = await newPage('race');
+    const pageStatuses = await Promise.all(
+      [0, 1, 2].map(
+        async () =>
+          (
+            await request('POST', `${base}/content/entries/${racePage.id}/publish`, 'alice', {
+              revision: racePage.revision,
+            })
+          ).status,
+      ),
+    );
+    expect(pageStatuses.sort()).toEqual([200, 409, 409]);
+  });
 
   it('answers 409 when deleting a dish or entry that content references (D7)', async () => {
     const { request, base, brand, draftDish } = await installedWithDish();
