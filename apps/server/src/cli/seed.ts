@@ -124,10 +124,12 @@ try {
     ...auth,
     subject: 'dev',
     name: 'Developer',
-    expiresIn: '30d',
+    // The longest lifetime local tokens may have (SEC-11); re-run the seed or the token CLI for
+    // a new one.
+    expiresIn: '7d',
   });
   // Printed to stdout, not to the (possibly collected) log stream.
-  process.stdout.write(`Development bearer token for user "dev" (valid 30 days):\n${token}\n`);
+  process.stdout.write(`Development bearer token for user "dev" (valid 7 days):\n${token}\n`);
 } catch (error) {
   logger.fatal('Seeding failed', { err: error });
   process.exitCode = 1;
