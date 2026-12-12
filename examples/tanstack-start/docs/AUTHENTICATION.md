@@ -75,9 +75,12 @@ that a viewer's direct write to the API is refused with 403.
 
 **CSRF.** There is one layer per hop:
 
-- **Browser → showcase:** TanStack Start's default CSRF middleware covers every server
-  function, GET included. It checks `Sec-Fetch-Site`, then `Origin`, then `Referer`, and
-  rejects a request that has none of them. The cookie is also `SameSite=Lax`.
+- **Browser → showcase:** the CSRF middleware configured in `src/start.ts` covers every server
+  function, GET included. It requires `Sec-Fetch-Site: same-origin`; without that header, a
+  same-origin `Origin`; without that, a same-origin `Referer`. A request with none of them is
+  rejected. Pages are not checked (links from other sites must open them), and the cookie is
+  `SameSite=Lax`. Start drops its own default once `src/start.ts` exists, so the middleware is
+  listed there explicitly.
 - **Showcase → OrvenCMS:** the session's CSRF token is sent as `X-Orven-CSRF` on unsafe methods.
 
 **Redirect targets** after sign-in go through `safeRedirect` (`src/lib/orven.ts`). It accepts

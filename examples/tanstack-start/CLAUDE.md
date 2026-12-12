@@ -34,6 +34,8 @@ pnpm test:e2e:connected  # opt-in: ORVEN_E2E_API_URL, ORVEN_E2E_EMAIL, ORVEN_E2E
   showcase keeps the session in `session.server.ts` and adds no token format, session store or
   expiry of its own. Server functions that call OrvenCMS go through `endSessionIfSignedOut` /
   `endSessionIfUnauthorized` (`guard.server.ts`), so a 401 ends in a sign-in redirect.
+- `src/start.ts` lists the request middleware. Keep `csrfMiddleware` in it: Start adds no
+  default once that file exists. Frame protection is set there too.
 - Conflicts map by the API's `reason` (`errors.ts`), never by message text.
 - In components, call connected server functions inside `useMutation`/queries, not through
   `useServerFn`: the router's cache handler then adds the return path and skips the editor's
