@@ -177,7 +177,7 @@ export function createInMemoryContentEntryRepository(): ContentEntryRepository &
           (JSON.stringify(row.data).includes(id) ||
             JSON.stringify(row.publishedData ?? {}).includes(id)),
       );
-      if (referenced) throw new ConflictError(ENTRY_IN_USE);
+      if (referenced) throw new ConflictError(ENTRY_IN_USE, { reason: 'reference_conflict' });
       rows.delete(id);
       for (let index = versions.length - 1; index >= 0; index -= 1) {
         if (versions[index]?.entryId === id) versions.splice(index, 1);

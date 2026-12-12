@@ -144,7 +144,11 @@ describe('deleting referenced dishes (D7)', () => {
     ]);
     await expect(
       repos.gastronomy.dishes.delete(organizationId, dish.id, dish.revision),
-    ).rejects.toMatchObject({ code: 'conflict', message: DISH_IN_USE });
+    ).rejects.toMatchObject({
+      code: 'conflict',
+      reason: 'reference_conflict',
+      message: DISH_IN_USE,
+    });
     expect(await dishExists(dish.id)).toBe(true);
   });
 
@@ -266,6 +270,7 @@ describe('deleting referenced content entries (D7)', () => {
     ]);
     await expect(repos.contentEntries.delete(organizationId, target.id)).rejects.toMatchObject({
       code: 'conflict',
+      reason: 'reference_conflict',
       message: ENTRY_IN_USE,
     });
     expect(await repos.contentEntries.findById(organizationId, target.id)).not.toBeNull();

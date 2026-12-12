@@ -811,9 +811,9 @@ describe('content over HTTP', () => {
       'if-match': `"${String(draftDish.revision)}"`,
     });
     expect(refused.status).toBe(409);
-    expect(((await refused.json()) as Problem).detail).toBe(
-      'This dish is used by content; remove it from the content first',
-    );
+    const refusal = (await refused.json()) as Problem;
+    expect(refusal.detail).toBe('This dish is used by content; remove it from the content first');
+    expect(refusal.reason).toBe('reference_conflict');
     expect((await request('GET', `${base}/dishes/${draftDish.id}`, 'alice')).status).toBe(200);
     // Deleting the page removes the reference; then the dish can go.
     expect((await request('DELETE', `${base}/content/entries/${entry.id}`, 'alice')).status).toBe(

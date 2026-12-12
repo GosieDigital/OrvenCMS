@@ -318,7 +318,7 @@ export function createContentEntryRepository(db: OrvenKysely): ContentEntryRepos
           .executeTakeFirst();
         if (!row) return;
         if (await contentReferences(trx, organizationId, id, id)) {
-          throw new ConflictError(ENTRY_IN_USE);
+          throw new ConflictError(ENTRY_IN_USE, { reason: 'reference_conflict' });
         }
         // Versions are removed by the composite foreign key (ON DELETE CASCADE).
         await trx

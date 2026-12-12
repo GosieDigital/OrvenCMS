@@ -13,6 +13,8 @@ All notable changes to this project are documented here. The format follows
   `single_entry_exists`, `media_in_use`, `already_exists`, `reference_conflict`) and an
   allowlisted `details` object (`field`, `currentRevision`). `code` stays `conflict`, so existing
   clients keep working. Clients should branch on `code` and `reason`, never on `detail` text.
+  Stale writes to dishes and gastronomy records carry `stale_revision`; deleting a dish or entry
+  that content still references carries `reference_conflict`.
   `@orven/sdk` exposes `OrvenApiError.reason` and the `ConflictReason` type; the SDK README's
   `entries.create` example is corrected and tested.
 - **Media embedding**: `GET`/`HEAD /media/*` now send `Cross-Origin-Resource-Policy:

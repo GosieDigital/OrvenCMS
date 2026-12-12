@@ -205,7 +205,10 @@ describe('gastronomy content module', () => {
       data: page([pasta.id, secret.id]),
     });
     // Draft reference: refused, nothing is deleted.
-    await expect(gastronomy.dishes.delete(tenant, secret.id)).rejects.toThrow(ConflictError);
+    await expect(gastronomy.dishes.delete(tenant, secret.id)).rejects.toMatchObject({
+      constructor: ConflictError,
+      reason: 'reference_conflict',
+    });
     expect(await gastronomy.dishes.get(tenant, secret.id)).toMatchObject({ id: secret.id });
 
     // Published reference that the draft no longer has: still refused.

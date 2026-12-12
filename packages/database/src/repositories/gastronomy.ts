@@ -469,7 +469,10 @@ export function createGastronomyRepositories(db: OrvenKysely): GastronomyReposit
             .forUpdate()
             .executeTakeFirst();
           if (row && (await contentReferences(trx, organizationId, dishId))) {
-            throw new ConflictError(DISH_IN_USE, { details: { id: dishId } });
+            throw new ConflictError(DISH_IN_USE, {
+              reason: 'reference_conflict',
+              details: { id: dishId },
+            });
           }
           // Snapshots are removed by the composite foreign key (ON DELETE CASCADE).
           const result = await trx

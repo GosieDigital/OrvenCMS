@@ -335,7 +335,7 @@ export function createInMemoryGastronomyRepositories(): InMemoryGastronomyStore 
           existing?.organizationId === organizationId &&
           (await contentReferences(organizationId, dishId))
         ) {
-          throw new ConflictError(DISH_IN_USE);
+          throw new ConflictError(DISH_IN_USE, { reason: 'reference_conflict' });
         }
         if (existing?.organizationId !== organizationId || existing.revision !== expectedRevision) {
           throw new ConflictError(STALE_DISH, { reason: 'stale_revision' });
