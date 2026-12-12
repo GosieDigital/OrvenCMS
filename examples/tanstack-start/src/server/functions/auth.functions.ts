@@ -9,7 +9,7 @@ import { fail } from '../services/errors';
 import { buildOrvenClient, getConnectedConfig, visitorMetadata } from '../orven/client.server';
 import { isSessionEnded, signIn, signOut, type SignOutOutcome } from '../orven/auth.server';
 import {
-  ORGANIZATION_COOKIE,
+  organizationCookieName,
   clearSession,
   cookieAttributes,
   readSession,
@@ -77,7 +77,7 @@ export const getSignInStatusFn = createServerFn({ method: 'GET' }).handler(
 
 export const signInFn = createServerFn({ method: 'POST' })
   .validator(signInSchema.extend({ redirect: z.string().max(512).optional() }))
-  .handler(async ({ data }): Promise<ServiceResult<{ redirect: string }>> => {
+  .handler(async ({ data }): Promise<ServiceResult<{ redirect: string; userId: string }>> => {
     if (getShowcaseMode() !== 'connected') {
       return fail('forbidden', 'The demo has no sign-in.');
     }
@@ -92,8 +92,9 @@ export const signInFn = createServerFn({ method: 'POST' })
     if (previous) await signOut(config, previous, meta);
     writeSession(config, result.session);
     // Organization preferences belong to the previous user.
-    deleteCookie(ORGANIZATION_COOKIE, cookieAttributes(config));
-    return { ok: true, redirect: safeRedirect(data.redirect) };
+    deleteCookie(organizationCookieName(config), cookieAttributes(config));
+    // The user id is not secret (the shell shows it); the page tells other tabs who signed in.
+    return { ok: true, redirect: safeRedirect(data.redirect), userId: result.session.userId };
   });
 
 export const signOutFn = createServerFn({ method: 'POST' }).handler(

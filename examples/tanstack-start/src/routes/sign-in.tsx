@@ -18,6 +18,8 @@ import { useAppForm } from '@/integrations/form';
 import { signInSchema, signInSearchSchema } from '@/lib/orven';
 import type { SignInReason } from '@/lib/orven';
 import { getSignInStatusFn, signInFn } from '@/server/functions/auth.functions';
+import { announceSession } from '@/lib/session-channel';
+import { clearTabContext, getTabContext } from '@/lib/tab-context';
 
 /**
  * Connected mode: sign in with an OrvenCMS account (self-hosted password login). The password
@@ -63,6 +65,12 @@ function SignInPage() {
         form.setFieldValue('password', '');
         return;
       }
+      // A different account: this tab forgets its organization and user, and the next shell pins
+      // the new ones. The same user signing in again keeps the tab's organization (the server
+      // re-checks the membership on every request).
+      if (getTabContext()?.userId !== result.userId) clearTabContext();
+      // Other tabs that show another account close their content (src/routes/_app.tsx).
+      announceSession({ type: 'signed-in', userId: result.userId });
       // Nothing cached for a previous visitor may survive into this session.
       queryClient.clear();
       await router.invalidate();

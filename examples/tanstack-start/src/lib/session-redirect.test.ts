@@ -70,3 +70,16 @@ describe('withReturnPath', () => {
     expect(next.options).toMatchObject({ search: { reason: 'signed-out', redirect: '/' } });
   });
 });
+
+describe('isSessionChanged', () => {
+  it('recognises only redirects to /session-changed', async () => {
+    const { isSessionChanged } = await import('./session-redirect');
+    expect(
+      isSessionChanged(redirect({ to: '/session-changed', search: { reason: 'account' } })),
+    ).toBe(true);
+    expect(isSessionChanged(redirect({ to: '/sign-in', search: { reason: 'expired' } }))).toBe(
+      false,
+    );
+    expect(isSessionChanged(redirect({ to: '/' }))).toBe(false);
+  });
+});

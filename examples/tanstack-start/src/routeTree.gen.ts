@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
+import { Route as SessionChangedRouteImport } from './routes/session-changed'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppActivityRouteImport } from './routes/_app/activity'
@@ -37,6 +38,11 @@ import { Route as AppOrvenContentNewRouteImport } from './routes/_app/orven/cont
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SessionChangedRoute = SessionChangedRouteImport.update({
+  id: '/session-changed',
+  path: '/session-changed',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SignInRoute = SignInRouteImport.update({
@@ -162,6 +168,7 @@ const AppOrvenContentNewRoute = AppOrvenContentNewRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
+  '/session-changed': typeof SessionChangedRoute
   '/sign-in': typeof SignInRoute
   '/activity': typeof AppActivityRoute
   '/authors': typeof AppAuthorsRoute
@@ -187,6 +194,7 @@ export interface FileRoutesByFullPath {
   '/orven/content/': typeof AppOrvenContentIndexRoute
 }
 export interface FileRoutesByTo {
+  '/session-changed': typeof SessionChangedRoute
   '/sign-in': typeof SignInRoute
   '/activity': typeof AppActivityRoute
   '/authors': typeof AppAuthorsRoute
@@ -212,6 +220,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
+  '/session-changed': typeof SessionChangedRoute
   '/sign-in': typeof SignInRoute
   '/_app/activity': typeof AppActivityRoute
   '/_app/authors': typeof AppAuthorsRoute
@@ -241,6 +250,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/session-changed'
     | '/sign-in'
     | '/activity'
     | '/authors'
@@ -266,6 +276,7 @@ export interface FileRouteTypes {
     | '/orven/content/'
   fileRoutesByTo: FileRoutesByTo
   to:
+    | '/session-changed'
     | '/sign-in'
     | '/activity'
     | '/authors'
@@ -290,6 +301,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/_app'
+    | '/session-changed'
     | '/sign-in'
     | '/_app/activity'
     | '/_app/authors'
@@ -318,6 +330,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
+  SessionChangedRoute: typeof SessionChangedRoute
   SignInRoute: typeof SignInRoute
   PreviewIdRoute: typeof PreviewIdRoute
   UploadsSplatRoute: typeof UploadsSplatRoute
@@ -330,6 +343,13 @@ declare module '@tanstack/react-router' {
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof AppRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/session-changed': {
+      id: '/session-changed'
+      path: '/session-changed'
+      fullPath: '/session-changed'
+      preLoaderRoute: typeof SessionChangedRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/sign-in': {
@@ -585,6 +605,7 @@ const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
+  SessionChangedRoute: SessionChangedRoute,
   SignInRoute: SignInRoute,
   PreviewIdRoute: PreviewIdRoute,
   UploadsSplatRoute: UploadsSplatRoute,

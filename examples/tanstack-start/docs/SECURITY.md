@@ -27,6 +27,7 @@ Authentication details are in `AUTHENTICATION.md`.
 | Framing                | `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY` on every page and server-function response                                                                                                                                                                            | E2E: headers, and a page that frames the showcase is refused                                                             |
 | Open redirects         | `safeRedirect` accepts same-origin paths only                                                                                                                                                                                                                                                       | unit tests; E2E with `//evil.example`                                                                                    |
 | Organization switching | A forged or foreign organization cookie falls back to a real membership. Nothing is requested from the foreign organization                                                                                                                                                                         | mocked integration test; E2E with a forged cookie                                                                        |
+| Tabs (F7, F8)          | Each tab sends the organization and user it shows. A tab's organization must be a membership (no fallback); a tab of another user than the session is refused and sent to `/session-changed`. Sign-in and sign-out are broadcast to other tabs                                                      | unit tests; E2E with two tabs, with and without `BroadcastChannel`                                                       |
 | Authorization          | Disabled buttons are convenience only. A viewer's direct API write with their own session gets 403                                                                                                                                                                                                  | E2E                                                                                                                      |
 | Error messages         | Conflicts map by the API's stable `reason`, never by message text. Network failures become generic messages. OrvenCMS `detail` is shown only for problems the API exposes (non-5xx)                                                                                                                 | unit tests                                                                                                               |
 | Secrets in logs        | SDK error logs contain method, path, status, code and request id only. Config errors name variables, not values. Sign-in failures never echo the password                                                                                                                                           | unit tests with spies                                                                                                    |
@@ -66,18 +67,18 @@ Authentication details are in `AUTHENTICATION.md`.
 - **Forwarded addresses.** With `ORVEN_SHOWCASE_TRUST_PROXY=true`, the showcase trusts the
   right-most `X-Forwarded-For` entry. Enable it only behind a proxy that sets that header, or
   clients can choose their own rate-limit bucket.
-- **Organization preference cookie (F7).** It is not signed and has no `__Host-` prefix. A
-  sibling subdomain could set it (cookie tossing), but it can only choose among the user's own
-  memberships. A related, more likely problem: the cookie is shared by all tabs, so a page
-  opened for organization A can save into organization B after another tab switched. The
-  server still checks membership and permissions, so this is a wrong-target write by the same
-  user, not an authorization bypass.
+- **Organization preference cookie (F7).** Fixed in Phase 3A.1
+  ([ADR 0003](ADR-0003-PER-TAB-CONTEXT.md)): each tab sends the organization it shows, and the
+  server uses it only if the user is a member, refusing instead of falling back. The cookie is
+  `__Host-` prefixed when cookies are secure. It is still unsigned: a value can only choose among
+  the user's own memberships. Demo mode keeps one workspace cookie for all tabs.
 - **Lost edits when the session ends (F5).** If the session expires (idle 2 hours, at most
   7 days) or is ended in another tab while someone edits, the next save redirects to sign-in
   and the unsaved text is lost. The redirect keeps the return path, not the draft.
-- **Stale cache across users in other tabs (F8).** Signing in as a different user clears the
-  query cache of the tab that signed in. Other open tabs keep the previous user's data on
-  screen until they reload. Their requests already use the new session.
+- **Account switches in other tabs (F8).** Fixed in Phase 3A.1 (ADR 0003): other tabs leave
+  the previous user's data at once through a `BroadcastChannel`, and the server refuses any
+  request from a tab that shows another user than the session. Data already rendered stays in
+  that tab's memory until it navigates; it is never sent to the new account.
 - **CSRF and framing are configured in `src/start.ts`.** Start uses exactly the middleware
   listed there. Removing the CSRF entry removes the protection (a unit test and an E2E test
   fail if it goes). Only `frame-ancestors` is set: a full Content-Security-Policy (scripts,
