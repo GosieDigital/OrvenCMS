@@ -44,6 +44,8 @@ limit. The showcase discards the device cookie from the login response, so its u
 ADR: it adds a second long-lived credential in the browser. It is per account and per browser,
 not a session, but it widens what the showcase stores, so the ADR has to say so.
 
+Proposed ADR: [`ADR-0002-KNOWN-DEVICE.md`](ADR-0002-KNOWN-DEVICE.md) (needs owner approval).
+
 ### S2. Per-visitor pre-limit in the showcase (F1)
 
 Behind its own proxy the showcase knows the visitor's address even when OrvenCMS does not. A
@@ -51,6 +53,8 @@ small in-memory limiter (failures per visitor address, for example 20 in 15 minu
 sign-in server function stops one visitor from exhausting the shared OrvenCMS bucket. It is per
 process, like the OrvenCMS limiter, so it is a mitigation, not a guarantee. Off unless
 `ORVEN_SHOWCASE_TRUST_PROXY=true` (otherwise every visitor has the same address).
+
+Supported topologies and per-process limits: [`DEPLOYMENT.md`](DEPLOYMENT.md).
 
 ### S3. Rescue unsaved drafts (F5). Declined in Phase 3A.1
 
@@ -138,6 +142,9 @@ Replace the boolean `ORVEN_TRUST_PROXY` with a list of trusted proxy CIDRs
 That handles CDN plus proxy, and refuses forged entries from untrusted peers. Keep the boolean as
 a deprecated alias for one release. The showcase would then use the same rule for its own
 `ORVEN_SHOWCASE_TRUST_PROXY`. A shared limiter store (ARC-08) is separate work.
+
+Why it matters for the showcase's topologies:
+[`DEPLOYMENT.md`](DEPLOYMENT.md#upstream-proposal-u1-trusted-proxy-list).
 
 ### U2. Session list and revoke for users
 
