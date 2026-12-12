@@ -29,12 +29,15 @@ export function ReauthDialog({
   reason,
   onSignedIn,
   onCancel,
+  pendingPublish = false,
 }: {
   open: boolean;
   email: string;
   reason: SignInReason;
   onSignedIn: (userId: string) => void;
   onCancel: () => void;
+  /** The interrupted action was a publish: say that signing in will not publish by itself. */
+  pendingPublish?: boolean;
 }) {
   const [password, setPassword] = useState('');
   const [failure, setFailure] = useState<string | null>(null);
@@ -66,6 +69,9 @@ export function ReauthDialog({
           <DialogDescription>
             Your changes are still in this page and have not been saved. Sign in again to save them.
             Nothing is stored in the browser: closing or reloading the page discards them.
+            {pendingPublish
+              ? ' Nothing was published. After you sign in, you are asked before anything is published.'
+              : null}
           </DialogDescription>
         </DialogHeader>
         <form

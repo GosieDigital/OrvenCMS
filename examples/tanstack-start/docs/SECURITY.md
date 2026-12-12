@@ -76,11 +76,17 @@ Authentication details are in `AUTHENTICATION.md`.
 - **Lost edits when the session ends (F5).** Mitigated in Phase 3A.1. While the connected
   editor has unsaved changes, a session-ended answer opens a sign-in dialog over the editor
   instead of the sign-in page. The email is fixed to the tab's account. After sign-in the
-  failed save is retried, only if OrvenCMS returns the same user id. **Local recovery boundary:**
+  failed save is retried, only if OrvenCMS returns the same user id. A failed **publish** is not
+  replayed: the dialog says nothing was published, and after sign-in the editor asks "Publish
+  now?". Only that explicit confirmation sends a publish, as a new request that OrvenCMS and the
+  showcase check again (session user, tab organization, revision, `content:publish`). "Not now"
+  drops the pending publish. **Local recovery boundary:**
   the draft lives only in the page's memory (React state). Nothing is written to
   `localStorage`, `sessionStorage`, IndexedDB or cookies, so a reload, a closed tab or a crash
-  still loses it (the editor's leave prompt warns first). A deliberate sign-out in another tab,
-  or another account signing in, closes the page and drops the draft by design.
+  still loses it (the editor's leave prompt warns first). A sign-out in another tab does not
+  drop unsaved changes: an editor with changes keeps them and opens the same sign-in dialog;
+  nothing is saved or published until the user acts. Another account signing in closes the
+  page and drops the draft by design, since saving it as that account would be F8.
 - **Account switches in other tabs (F8).** Fixed in Phase 3A.1 (ADR 0003): other tabs leave
   the previous user's data at once through a `BroadcastChannel`, and the server refuses any
   request from a tab that shows another user than the session. Data already rendered stays in

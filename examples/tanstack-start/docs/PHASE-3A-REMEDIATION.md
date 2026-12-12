@@ -75,7 +75,9 @@ user's own draft and is cleared on sign-out, but it outlives a session that simp
 `src/lib/session-recovery.ts` lets the connected editor, while it has unsaved changes, take a
 session-ended redirect from the router. `ReauthDialog` signs the same account in (email fixed)
 and the failed save is retried only if the returned user id matches the tab's
-(`docs/ADR-0003-PER-TAB-CONTEXT.md`). Tests: `e2e/connected/reauth.spec.ts`,
+(`docs/ADR-0003-PER-TAB-CONTEXT.md`). Phase 3A.3: a failed publish is not retried; the editor
+asks for confirmation after sign-in, and a sign-out in another tab opens the same dialog in an
+editor with unsaved changes instead of discarding them. Tests: `e2e/connected/reauth.spec.ts`,
 `src/lib/session-recovery.test.ts`. The original proposal:
 
 Instead of redirecting from an editor, show a sign-in dialog when a save answers "session
