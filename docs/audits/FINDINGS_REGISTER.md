@@ -92,6 +92,7 @@ test shows that the original behaviour is no longer possible; each record has th
 | ARC-07 | Partially fixed (P3-14: committed OpenAPI snapshot)             | `f550fd5` |
 | OPS-02 | Partially resolved (P3-03b: Docker CI job; not yet required)    | P3-03b    |
 | DOC-03 | Partially resolved (P3-03b: evidence generated in CI)           | P3-03b    |
+| CNT-10 | Partially resolved (D12 stage 1: deprecation signal, SDK)       | D12-1     |
 
 Owner decisions D1, D2 and D6 are recorded as ADR 0014, 0015 and 0016.
 
@@ -762,6 +763,12 @@ FROM`. FK-side indexes remain open.
   currently is, bypassing the stale-draft check. The admin always sends it.
 - **Evidence**: R (`probe.mts` step 9).
 - **Remediation**: require it on the API. **Blocker**: No. · **Prior**: L12 (part).
+- **Status (D12 stage 1)**: Partially resolved. Publishing without a revision (content body
+  `revision`, dish `If-Match`) still works but is deprecated: the response carries a `Deprecation`
+  header (RFC 9745) and the server logs one warning per organization and kind; the SDK requires the
+  revision; the admin already sends it. A stale revision is refused (content 409, dish 412),
+  including under concurrent publishes (API and real-server tests). Stage 2 (content 400, dish
+  428 when missing) follows after the migration window (`PHASE3_CONTINUATION.md` section 12).
 
 #### CNT-11 · Informational · content
 
