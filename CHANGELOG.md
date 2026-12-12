@@ -8,6 +8,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Security and reliability (production hardening Phase 3)
 
+- **ADM-04 follow-up, dish capabilities (P3-07)**: dish responses and list items gain an additive
+  `capabilities` object (`update`, `publish`, `unpublish`, `delete`, `restoreVersion`) that the
+  server computes for the caller with the same rules it enforces, including ADR 0015's rule that
+  publishing a dish moved to another brand also needs `dish:publish` at the brand of its delivered
+  snapshot. The admin uses it, so it no longer offers actions the server would refuse. Dish
+  responses are now `Cache-Control: private, no-cache`. Existing clients can ignore the field.
 - **D1/D2, repository protection (P3-00)**: `.github/rulesets/main.json` is the reviewed ruleset for
   `main` (no direct or force pushes, no deletion, linear history, pull requests with resolved
   conversations, squash only, required CI checks bound to GitHub Actions, empty bypass list).

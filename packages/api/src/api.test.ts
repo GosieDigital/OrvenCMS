@@ -314,6 +314,43 @@ describe('dish publication over HTTP (ADR 0015, GAS-02, DB-03)', () => {
     expect(versions.data[0]).toMatchObject({ version: 1, snapshot: { allergens: ['celery'] } });
   });
 
+  it('reports the dish capabilities of the caller in responses and lists (P3-07)', async () => {
+    const { request, base } = await withEditor();
+    const created = await request('POST', `${base}/dishes`, 'erin', { name: 'Soup' });
+    expect(created.headers.get('cache-control')).toBe('private, no-cache');
+    expect(created.headers.get('vary')).toMatch(/authorization, cookie/);
+    const dish = (await created.json()) as DishDto;
+    // The editor may edit and delete the never-published draft, not publish it.
+    expect(dish.capabilities).toEqual({
+      update: true,
+      publish: false,
+      unpublish: false,
+      delete: true,
+      restoreVersion: false,
+    });
+    const published = (await (
+      await request('POST', `${base}/dishes/${dish.id}/publish`, 'mia')
+    ).json()) as DishDto;
+    expect(published.capabilities).toEqual({
+      update: true,
+      publish: true,
+      unpublish: true,
+      delete: true,
+      restoreVersion: true,
+    });
+    // The same dish, read by the editor: deleting it now needs dish:publish.
+    const forEditor = (await (
+      await request('GET', `${base}/dishes/${dish.id}`, 'erin')
+    ).json()) as DishDto;
+    expect(forEditor.capabilities).toMatchObject({ update: true, publish: false, delete: false });
+    const list = await request('GET', `${base}/dishes`, 'erin');
+    expect(list.headers.get('cache-control')).toBe('private, no-cache');
+    const page = (await list.json()) as { data: DishDto[] };
+    expect(page.data.find((item) => item.id === dish.id)?.capabilities).toEqual(
+      forEditor.capabilities,
+    );
+  });
+
   it('rejects stale or weak If-Match revisions with 412 and malformed ones with 400', async () => {
     const { request, base } = await withEditor();
     const dish = (await (

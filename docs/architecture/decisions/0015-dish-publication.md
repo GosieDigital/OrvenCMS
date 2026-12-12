@@ -85,6 +85,11 @@ guard or the full model is implemented and tested.
   first brand's public dish.
 - Deleting a dish that has ever been published needs `dish:publish`, because it also removes the
   kept snapshots.
+- Dish responses carry `capabilities` (`update`, `publish`, `unpublish`, `delete`,
+  `restoreVersion`) for the caller, computed with the same scope rules as enforcement (Phase 3,
+  P3-07). Clients use them to decide which actions to offer, instead of repeating the two-brand
+  rule above. Restoring a snapshot of another brand also needs both permissions at that brand;
+  `restoreVersion` does not cover that per-version case.
 - Publishing an unpublished dish without edits writes a new snapshot identical to the previous
   one, so the history grows by one version per unpublish/publish cycle. This is accepted.
 - Restoring the currently published snapshot onto a working copy with unpublished changes still

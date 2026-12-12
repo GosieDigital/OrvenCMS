@@ -337,6 +337,18 @@ export function createInMemoryGastronomyRepositories(): InMemoryGastronomyStore 
             : undefined;
         return Promise.resolve(version ? structuredClone(version) : null);
       },
+      findPublishedBrands(organizationId, ids) {
+        const brands = new Map<string, string | null>();
+        for (const id of ids) {
+          const dish = dishes.get(id);
+          if (dish?.organizationId !== organizationId || dish.publishedVersion === null) continue;
+          const version = (dishVersions.get(id) ?? []).find(
+            (candidate) => candidate.version === dish.publishedVersion,
+          );
+          if (version) brands.set(id, version.snapshot.brandId);
+        }
+        return Promise.resolve(brands);
+      },
       findPublishedByIds(organizationId, ids) {
         const published: PublishedDish[] = [];
         for (const id of ids) {

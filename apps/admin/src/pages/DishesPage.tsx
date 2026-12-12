@@ -166,9 +166,8 @@ function DishRow(props: {
   onError: (error: unknown) => void;
 }) {
   const api = useApi();
-  const { canAt } = useOrganizations();
   const { dish } = props;
-  const allowed = dishActions(canAt, dish);
+  const allowed = dishActions(dish);
   const run = (action: () => Promise<unknown>) => {
     action().then(props.onChanged, props.onError);
   };

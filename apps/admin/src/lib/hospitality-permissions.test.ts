@@ -84,53 +84,47 @@ const dish = (overrides: Partial<DishDto> = {}): DishDto =>
   }) as DishDto;
 const brands = [{ id: 'b1' }, { id: 'b2' }] as BrandDto[];
 
-describe('dish actions (ADM-04)', () => {
-  const published = dish({ status: 'published', publishedVersion: 1 });
+const NONE = {
+  update: false,
+  publish: false,
+  unpublish: false,
+  delete: false,
+  restoreVersion: false,
+};
+const ALL = { update: true, publish: true, unpublish: true, delete: true, restoreVersion: true };
 
-  it('offers publishing only with dish:publish at the dish scope', () => {
-    expect(dishActions(orgAdmin, dish())).toEqual({
+describe('dish actions (ADM-04, P3-07: from server capabilities)', () => {
+  it('offers exactly the actions the server reports', () => {
+    expect(dishActions(dish({ capabilities: ALL }))).toEqual({
       publish: true,
-      unpublish: false,
-      delete: true,
-    });
-    expect(dishActions(orgAdmin, published)).toEqual({
-      publish: false,
       unpublish: true,
       delete: true,
     });
-    expect(dishActions(brandManager, published).unpublish).toBe(true);
-    expect(dishActions(brandManager, dish({ brandId: 'b2' })).publish).toBe(false);
-    expect(dishActions(brandManager, dish({ brandId: null })).publish).toBe(false);
-  });
-
-  it('lets editors delete never-published drafts but not published dishes', () => {
-    expect(dishActions(orgEditor, dish())).toEqual({
-      publish: false,
-      unpublish: false,
-      delete: true,
-    });
-    expect(dishActions(orgEditor, published)).toEqual({
+    expect(dishActions(dish({ capabilities: NONE }))).toEqual({
       publish: false,
       unpublish: false,
       delete: false,
     });
-    // An unpublished dish that was published before still needs dish:publish to delete.
-    expect(
-      dishActions(orgEditor, dish({ status: 'unpublished', publishedVersion: 2 })).delete,
-    ).toBe(false);
   });
 
-  it('offers nothing to viewers', () => {
-    expect(dishActions(orgViewer, published)).toEqual({
-      publish: false,
-      unpublish: false,
-      delete: false,
+  it('does not offer publishing an unchanged published dish', () => {
+    const published = dish({ status: 'published', publishedVersion: 1, capabilities: ALL });
+    expect(dishActions(published).publish).toBe(false);
+    expect(dishActions({ ...published, hasUnpublishedChanges: true }).publish).toBe(true);
+  });
+
+  it('follows the server when local permissions would suggest otherwise (moved brand)', () => {
+    // A brand-b1 manager holds dish:publish at the working brand, but the server
+    // reports publish false because the delivered snapshot is still brand b2's.
+    expect(brandManager('dish:publish', { brandId: 'b1' })).toBe(true);
+    const moved = dish({
+      brandId: 'b1',
+      status: 'published',
+      publishedVersion: 1,
+      hasUnpublishedChanges: true,
+      capabilities: { ...NONE, update: true },
     });
-    expect(dishCreateTargets(orgViewer, brands)).toEqual({ organization: false, brands: [] });
-  });
-
-  it('offers publishing changes of a published dish with unpublished edits', () => {
-    expect(dishActions(orgAdmin, { ...published, hasUnpublishedChanges: true }).publish).toBe(true);
+    expect(dishActions(moved)).toEqual({ publish: false, unpublish: false, delete: false });
   });
 
   it('limits dish creation targets to scopes with dish:create', () => {

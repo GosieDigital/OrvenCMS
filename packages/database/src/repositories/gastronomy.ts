@@ -465,6 +465,27 @@ export function createGastronomyRepositories(db: OrvenKysely): GastronomyReposit
           .executeTakeFirst();
         return row ? toDishVersion(row) : null;
       },
+      findPublishedBrands: async (organizationId, ids) => {
+        const validIds = uuidsOnly(ids);
+        const brands = new Map<string, string | null>();
+        if (validIds.length === 0) return brands;
+        const rows = await db
+          .selectFrom('dishes')
+          .innerJoin('dishVersions', (join) =>
+            join
+              .onRef('dishVersions.organizationId', '=', 'dishes.organizationId')
+              .onRef('dishVersions.dishId', '=', 'dishes.id')
+              .onRef('dishVersions.version', '=', 'dishes.publishedVersion'),
+          )
+          .select(['dishes.id', 'dishVersions.snapshot'])
+          .where('dishes.organizationId', '=', organizationId)
+          .where('dishes.id', 'in', validIds)
+          .execute();
+        for (const row of rows) {
+          brands.set(row.id, (row.snapshot as unknown as DishSnapshot).brandId);
+        }
+        return brands;
+      },
       findPublishedByIds: async (organizationId, ids) => {
         const validIds = uuidsOnly(ids);
         if (validIds.length === 0) return [];
