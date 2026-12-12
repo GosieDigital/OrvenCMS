@@ -705,14 +705,14 @@ flip with timeouts (P3-11, D10). OrvenCMS is **not** production-ready until thos
 
 None of these blocks a release criterion. Each would be its own reviewed PR.
 
-| Source             | Item                                                                                                                  | Kind           |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------- | -------------- |
-| #28 review (a)     | Add `Link: <migration notes>; rel="deprecation"` (RFC 9745) to deprecated publishes; `Sunset` once stage 2 has a date | API polish     |
-| #28 review (b)     | Log the D12 deprecation warning only after a successful publish (failed requests are counted today)                   | Logging        |
-| D12 stage 2        | Enforce the revision on publish (dish `428`, content `400`) after the migration window (section 12)                   | Owner timing   |
-| #30 review (D6)    | Tests that pin where field `access` is enforced (content-type and block top-level fields) and where it is ignored     | Tests          |
-| #32 review (media) | Media delete stays non-transactional (DB-04, D13); a dangling media reference is no longer reported by the next save  | Needs D13      |
-| CNT-05             | Publish behaviour for references that would not resolve in published mode (fail or warn)                              | Owner decision |
-| #25 review (info)  | OIDC token with `email_verified: false` and no `email` claim keeps the stored address (kept deliberately)             | Recorded       |
-| #26 review (info)  | `RateLimiter.refund` after a window rollover can refund one hit in the new window (negligible)                        | Limiter        |
-| #23 review (info)  | Document that npm scopes appear as `%40` in package URLs (purls) of the image scan reports                            | Docs           |
+| Source             | Item                                                                                                                 | Kind                   |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| #28 review (a)     | `Link: <…publish-revision-migration.md>; rel="deprecation"` added (WS2); `Sunset` once stage 2 has a date            | Link done; Sunset open |
+| #28 review (b)     | Log the D12 deprecation warning only after a successful publish (failed requests are counted today)                  | Logging                |
+| D12 stage 2        | Enforce the revision on publish (dish `428`, content `400`) after the migration window (section 12)                  | Owner timing           |
+| #30 review (D6)    | Tests that pin where field `access` is enforced (content-type and block top-level fields) and where it is ignored    | Tests                  |
+| #32 review (media) | Media delete stays non-transactional (DB-04, D13); a dangling media reference is no longer reported by the next save | Needs D13              |
+| CNT-05             | Publish behaviour for references that would not resolve in published mode (fail or warn)                             | Owner decision         |
+| #25 review (info)  | OIDC token with `email_verified: false` and no `email` claim keeps the stored address (kept deliberately)            | Recorded               |
+| #26 review (info)  | `RateLimiter.refund` after a window rollover can refund one hit in the new window (negligible)                       | Limiter                |
+| #23 review (info)  | Document that npm scopes appear as `%40` in package URLs (purls) of the image scan reports                           | Docs                   |
