@@ -12,7 +12,7 @@ approval before implementation.
 | Risk                         | Severity | Showcase fix                                     | Upstream fix                                     |
 | ---------------------------- | -------- | ------------------------------------------------ | ------------------------------------------------ |
 | Shared login budget (F1)     | High     | S2 per-visitor pre-limit; deployment docs (done) | U1 trusted-proxy list                            |
-| Targeted lockout (F2, F9)    | Medium   | S1 keep the known-device cookie (**ADR**)        | none needed beyond #26                           |
+| Targeted lockout (F2, F9)    | Medium   | S1 keep the known-device cookie (**done**)       | none needed beyond #26                           |
 | Token replay                 | Medium   | none that changes who can replay                 | U2 user-visible session list and revoke          |
 | Lost edits on expiry (F5)    | Medium   | S4 in-place re-sign-in (**done**); S3 declined   | U3 idle deadline in the session response         |
 | Cookie integrity / tabs (F7) | Medium   | S5 per-tab organization, S6 (**done**)           | none                                             |
@@ -26,7 +26,12 @@ U1 with S2; S1 after its ADR; S4, S7; U2, U3; U4 as its own phase.
 
 ## Showcase fixes
 
-### S1. Keep the OrvenCMS known-device cookie (F2, F9). ADR
+### S1. Keep the OrvenCMS known-device cookie (F2, F9). Done in Phase 3A.2
+
+Implemented as decided in [`ADR-0002-KNOWN-DEVICE.md`](ADR-0002-KNOWN-DEVICE.md) (accepted, with
+binding properties). Differences from the plan below: `SameSite=Strict` (not Lax), and the
+cookie is deleted when a successful sign-in returns no device (OrvenCMS never signals a
+revocation). The original plan:
 
 Since #26, OrvenCMS exempts a browser that signed in before from the account lock and the per-IP
 limit. The showcase discards the device cookie from the login response, so its users are always
@@ -44,6 +49,8 @@ limit. The showcase discards the device cookie from the login response, so its u
 ADR: it adds a second long-lived credential in the browser. It is per account and per browser,
 not a session, but it widens what the showcase stores, so the ADR has to say so.
 
+ADR: [`ADR-0002-KNOWN-DEVICE.md`](ADR-0002-KNOWN-DEVICE.md) (accepted in Phase 3A.2).
+
 ### S2. Per-visitor pre-limit in the showcase (F1)
 
 Behind its own proxy the showcase knows the visitor's address even when OrvenCMS does not. A
@@ -51,6 +58,8 @@ small in-memory limiter (failures per visitor address, for example 20 in 15 minu
 sign-in server function stops one visitor from exhausting the shared OrvenCMS bucket. It is per
 process, like the OrvenCMS limiter, so it is a mitigation, not a guarantee. Off unless
 `ORVEN_SHOWCASE_TRUST_PROXY=true` (otherwise every visitor has the same address).
+
+Supported topologies and per-process limits: [`DEPLOYMENT.md`](DEPLOYMENT.md).
 
 ### S3. Rescue unsaved drafts (F5). Declined in Phase 3A.1
 
@@ -138,6 +147,9 @@ Replace the boolean `ORVEN_TRUST_PROXY` with a list of trusted proxy CIDRs
 That handles CDN plus proxy, and refuses forged entries from untrusted peers. Keep the boolean as
 a deprecated alias for one release. The showcase would then use the same rule for its own
 `ORVEN_SHOWCASE_TRUST_PROXY`. A shared limiter store (ARC-08) is separate work.
+
+Why it matters for the showcase's topologies:
+[`DEPLOYMENT.md`](DEPLOYMENT.md#upstream-proposal-u1-trusted-proxy-list).
 
 ### U2. Session list and revoke for users
 

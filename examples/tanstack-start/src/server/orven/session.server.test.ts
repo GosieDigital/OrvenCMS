@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  MAX_DEVICE_LIFETIME_MS,
   cookieAttributes,
+  decodeDevice,
   decodeSession,
+  deviceCookieAttributes,
+  deviceCookieName,
+  encodeDevice,
+  extractApiDevice,
   encodeSession,
   extractApiSession,
   organizationCookieName,
@@ -88,5 +94,105 @@ describe('cookie policy', () => {
     // No Domain, no Max-Age: host-only and ending with the browser session.
     expect(cookieAttributes({ cookieSecure: false })).not.toHaveProperty('domain');
     expect(cookieAttributes({ cookieSecure: false })).not.toHaveProperty('maxAge');
+  });
+});
+
+describe('known-device cookie (ADR-0002)', () => {
+  const NOW = new Date('2026-12-12T12:00:00Z');
+  const IN_30_DAYS = new Date(NOW.getTime() + MAX_DEVICE_LIFETIME_MS);
+  const header = (name: string, value: string, attributes: string) =>
+    `${name}=${value}; Path=/; ${attributes}; HttpOnly; SameSite=Strict`;
+
+  it('round-trips both OrvenCMS device cookie names and holds nothing but the token', () => {
+    for (const apiCookie of ['__Host-orven_device', 'orven_device'] as const) {
+      const device = { apiCookie, token: TOKEN };
+      const encoded = encodeDevice(device);
+      expect(encoded).toMatch(/^v1\.[hp]\.[A-Za-z0-9_-]+$/);
+      expect(decodeDevice(encoded)).toEqual(device);
+    }
+  });
+
+  it('treats anything malformed or tampered as no device', () => {
+    for (const value of [
+      undefined,
+      '',
+      TOKEN,
+      `v1.x.${TOKEN}`,
+      `v2.h.${TOKEN}`,
+      `v1.h.short`,
+      `v1.h.${'a'.repeat(201)}`,
+      `v1.h.${TOKEN}.extra`,
+      `v1.h.${TOKEN};admin=1`,
+      `v1.h.${TOKEN}\n`,
+      `v1.h.${TOKEN.slice(0, 40)}!!!`,
+      // A session cookie value is never a device.
+      `v2.h.${USER}.${TOKEN}.${CSRF}`,
+    ]) {
+      expect(decodeDevice(value)).toBeUndefined();
+    }
+  });
+
+  it('extracts the device and its expiry next to the session cookie, for both names', () => {
+    for (const name of ['__Host-orven_device', 'orven_device'] as const) {
+      const expires = new Date(NOW.getTime() + 86_400_000);
+      const found = extractApiDevice(
+        [
+          header('orven_session', TOKEN, 'Max-Age=7200'),
+          header(name, CSRF, `Expires=${expires.toUTCString()}`),
+        ],
+        NOW,
+      );
+      expect(found).toEqual({ device: { apiCookie: name, token: CSRF }, expiresAt: expires });
+    }
+  });
+
+  it('takes the earlier of Max-Age and Expires', () => {
+    const found = extractApiDevice(
+      [header('orven_device', TOKEN, `Expires=${IN_30_DAYS.toUTCString()}; Max-Age=60`)],
+      NOW,
+    );
+    expect(found?.expiresAt).toEqual(new Date(NOW.getTime() + 60_000));
+  });
+
+  it('ignores a device cookie it could outlive or that is already gone', () => {
+    const tooLong = new Date(IN_30_DAYS.getTime() + 60_000);
+    for (const attributes of [
+      '', // no expiry: the showcase could not bound it
+      'Expires=not a date',
+      `Expires=${new Date(NOW.getTime() - 1000).toUTCString()}`,
+      'Max-Age=0',
+      'Max-Age=-1',
+      `Expires=${tooLong.toUTCString()}`,
+    ]) {
+      expect(extractApiDevice([header('orven_device', TOKEN, attributes)], NOW)).toBeUndefined();
+    }
+  });
+
+  it('ignores other cookie names and malformed tokens', () => {
+    const expires = `Expires=${IN_30_DAYS.toUTCString()}`;
+    for (const cookie of [
+      header('orven_session', TOKEN, expires),
+      header('orven_device_x', TOKEN, expires),
+      header('__Secure-orven_device', TOKEN, expires),
+      header('orven_device', 'short', expires),
+      header('orven_device', `${TOKEN}!`, expires),
+      header('orven_device', '', expires),
+    ]) {
+      expect(extractApiDevice([cookie], NOW)).toBeUndefined();
+    }
+  });
+
+  it('is HttpOnly, SameSite=Strict, Path=/, Secure with __Host- and expires with the API', () => {
+    const expiresAt = new Date(NOW.getTime() + 1000);
+    expect(deviceCookieName({ cookieSecure: true })).toBe('__Host-orven_showcase_device');
+    expect(deviceCookieName({ cookieSecure: false })).toBe('orven_showcase_device');
+    expect(deviceCookieAttributes({ cookieSecure: true }, expiresAt)).toEqual({
+      httpOnly: true,
+      secure: true,
+      sameSite: 'strict',
+      path: '/',
+      expires: expiresAt,
+    });
+    expect(deviceCookieAttributes({ cookieSecure: true })).not.toHaveProperty('domain');
   });
 });

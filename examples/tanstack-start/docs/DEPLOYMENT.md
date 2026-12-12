@@ -1,0 +1,146 @@
+# Deployment: supported topologies
+
+How to run the showcase in connected mode next to OrvenCMS so that login rate limits work. The
+short version: exactly one appending proxy in front of the showcase, OrvenCMS on a private
+network, one OrvenCMS process. Everything else shares or exposes the login budget.
+
+The full setting-by-setting table is the
+[deployment matrix in `SECURITY.md`](SECURITY.md#login-rate-limits-deployment-matrix). This page
+explains the topologies behind it.
+
+## How the client address is chosen
+
+Both sides use the same rule:
+
+- **OrvenCMS** (`clientIpResolver` in `apps/server/src/application.ts`): with
+  `ORVEN_TRUST_PROXY=true`, the right-most `X-Forwarded-For` entry; otherwise the socket address.
+  Failed logins are counted per resolved address (`login-ip:<address>`, 10 per 15 minutes) in
+  process memory (`createRateLimiter` in `packages/api/src/security.ts`).
+- **Showcase** (`visitorAddress` in `src/server/orven/client.server.ts`): with
+  `ORVEN_SHOWCASE_TRUST_PROXY=true`, the right-most `X-Forwarded-For` entry; otherwise the socket
+  peer. It sends that one address as `X-Forwarded-For` on every OrvenCMS request.
+
+Neither side accepts a list of trusted proxies. The right-most entry is right only when exactly
+one trusted hop appended it.
+
+## Supported topology
+
+```text
+ visitors ──HTTPS──▶ reverse proxy ──▶ showcase ──private network──▶ OrvenCMS ──▶ PostgreSQL
+                     (appends peer     (ORVEN_SHOWCASE_            (ORVEN_TRUST_PROXY=true,
+                      to XFF, TLS)      TRUST_PROXY=true)            one process, port not public)
+```
+
+Settings:
+
+| Where    | Setting                        | Value                                                                           |
+| -------- | ------------------------------ | ------------------------------------------------------------------------------- |
+| Proxy    | `X-Forwarded-For`              | append the peer address (do not pass client XFF as is)                          |
+| Proxy    | TLS                            | terminate HTTPS; redirect HTTP                                                  |
+| Showcase | `ORVEN_SHOWCASE_TRUST_PROXY`   | `true`                                                                          |
+| Showcase | `ORVEN_SHOWCASE_COOKIE_SECURE` | `true` (default; `false` is refused in production)                              |
+| Showcase | `ORVEN_API_URL`                | the private OrvenCMS address, not its public URL                                |
+| OrvenCMS | `ORVEN_TRUST_PROXY`            | `true`                                                                          |
+| OrvenCMS | network                        | port reachable only by the showcase (and one appending proxy for other clients) |
+| OrvenCMS | replicas                       | one process (see [Multiple instances](#multiple-instances))                     |
+
+Why each point matters:
+
+1. One appending proxy makes the right-most entry the visitor's address, so the showcase forwards
+   the visitor, not the proxy.
+2. The showcase must reach OrvenCMS directly. A proxy or load balancer on that path that appends
+   to `X-Forwarded-For` makes the right-most entry the showcase's address: one shared bucket
+   again. A layer-4 balancer, or one that leaves the header unchanged, is fine.
+3. With `ORVEN_TRUST_PROXY=true`, OrvenCMS believes whatever `X-Forwarded-For` it receives. If
+   anyone but the showcase can reach that port, they choose their own bucket.
+
+The OrvenCMS admin and other API clients also need a path to OrvenCMS. One
+`ORVEN_TRUST_PROXY` value applies to every request the process receives, so that path must be
+one appending proxy too. Then the OrvenCMS port is reachable only by the showcase and that proxy,
+and nobody can reach it directly with a forged header.
+
+## Local development
+
+```text
+ browser ──▶ showcase (localhost:3000) ──▶ OrvenCMS (localhost:4000)
+```
+
+Defaults: `ORVEN_SHOWCASE_TRUST_PROXY=false`, `ORVEN_TRUST_PROXY=false`. OrvenCMS counts every
+showcase sign-in under the showcase's socket address, so all local users share one bucket of
+10 failures per 15 minutes. That is fine for one developer. Browsers treat `http://localhost`
+as secure, so the default `Secure` cookie works without HTTPS.
+
+## Unsupported topologies
+
+| Topology                                                           | Consequence                                                                  |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| Two proxy hops (CDN in front of the proxy, or two proxies)         | right-most entry is the inner hop: one bucket per CDN edge or proxy (shared) |
+| OrvenCMS reachable by others with `ORVEN_TRUST_PROXY=true`         | anyone can send a forged `X-Forwarded-For`: **spoofable** bucket             |
+| `ORVEN_TRUST_PROXY=false` on OrvenCMS                              | every showcase visitor counts as the showcase server: one **shared** bucket  |
+| Showcase reachable directly with `ORVEN_SHOWCASE_TRUST_PROXY=true` | the visitor writes the right-most entry: **spoofable** bucket                |
+| Appending proxy between showcase and OrvenCMS                      | right-most entry is the showcase: one **shared** bucket                      |
+| Several OrvenCMS processes                                         | per-IP budget multiplies by the number of processes                          |
+
+A shared bucket means one person guessing passwords blocks sign-in for every showcase user
+until the window passes (F1). Since Phase 3A.2 the showcase forwards the OrvenCMS known-device
+cookie (ADR-0002), so users signing in again from a browser they used before are exempt from the
+per-IP limit and the account lock, in every topology. New browsers are not. A spoofable bucket means a guesser rotates addresses and is
+limited only by the account lock. In both cases the account lock (10 failures, 15 minutes per
+account) still applies, because it lives in PostgreSQL.
+
+## Multiple instances
+
+| Counter                          | Where it lives                     | Shared across replicas |
+| -------------------------------- | ---------------------------------- | ---------------------- |
+| Per-IP login limit (OrvenCMS)    | memory of each OrvenCMS process    | no; reset on restart   |
+| Password-change limit (OrvenCMS) | memory of each OrvenCMS process    | no                     |
+| Account lockout (OrvenCMS)       | PostgreSQL                         | yes                    |
+| Known-device failures (OrvenCMS) | PostgreSQL (`known_devices`)       | yes                    |
+| Showcase login limit             | none (the showcase has no limiter) | n/a                    |
+
+Consequences:
+
+- **Distributed rate limiting is not implemented.** With N OrvenCMS processes, a client gets up
+  to N times the per-IP budget, depending on how the balancer spreads requests. A restart resets
+  the budget. This is upstream finding ARC-08 and open owner decision D10 ("Rate-limit store and
+  reverse-proxy responsibility", `docs/audits/PHASE3_CONTINUATION.md` in the repository root).
+- The showcase keeps sessions in cookies only, so several showcase instances behind the one
+  appending proxy are fine for sessions. The proposed showcase pre-limit (S2 in
+  `PHASE-3A-REMEDIATION.md`) would also be per process.
+
+Recommendation until D10 is decided:
+
+- Run **one OrvenCMS process**, or
+- put a login rate limit in the proxy or at the edge (keyed by the visitor address the proxy
+  sees, on the showcase's sign-in server function and on OrvenCMS's `POST /v1/auth/login`).
+
+What a shared store would need (**upstream work, not planned in the showcase**):
+
+- A limiter port in `packages/api` with `hit`, `refund` and `reset` (the current `RateLimiter`
+  interface), so stores can be swapped.
+- A PostgreSQL store (no new infrastructure, one write per counted request) or a Redis store
+  (new service to run and secure). D10 lists both.
+- Atomic reserve-before-check, as the account and device counters already do, so bursts across
+  replicas cannot exceed the budget.
+- Keys by the resolved client address, which is only as good as the proxy setup above.
+
+## Upstream proposal U1: trusted proxy list
+
+Proposal only; not implemented in OrvenCMS or the showcase. Replace the boolean
+`ORVEN_TRUST_PROXY` with a list of trusted proxy CIDRs (for example `ORVEN_TRUSTED_PROXIES`).
+Walk `X-Forwarded-For` from the right, skip entries from trusted proxies, and take the first
+untrusted one. If the socket peer is not trusted, ignore the header. This supports CDN plus proxy
+and refuses forged entries from untrusted peers. The showcase would use the same rule for its own
+setting. Details in `PHASE-3A-REMEDIATION.md`, U1.
+
+## Production notes
+
+- `pnpm start` runs `vite preview`, which is not a hardened production server. Put a real
+  reverse proxy in front of it (timeouts, body limits, header hygiene), or deploy the build to a
+  proper Node.js host.
+- TLS is required. `ORVEN_SHOWCASE_COOKIE_SECURE=false` is refused when `NODE_ENV=production`,
+  and `pnpm start` runs with `NODE_ENV=production`.
+- Frame protection: the showcase sends `frame-ancestors 'none'` and `X-Frame-Options: DENY`
+  once `src/start.ts` sets them (Phase 3A.1). A build without that file needs the proxy to set
+  them. Check the response headers of the deployed site either way.
+- Only self-hosted OrvenCMS is supported (`AUTHENTICATION.md`).

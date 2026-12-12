@@ -7,12 +7,21 @@ import { getShowcaseMode } from '../config.server';
 import type { ServiceResult } from '../services/errors';
 import { fail } from '../services/errors';
 import { buildOrvenClient, getConnectedConfig, visitorMetadata } from '../orven/client.server';
-import { isSessionEnded, signIn, signOut, type SignOutOutcome } from '../orven/auth.server';
+import {
+  isSessionEnded,
+  signIn,
+  signOut,
+  syncDeviceAfterSignIn,
+  type SignOutOutcome,
+} from '../orven/auth.server';
 import {
   organizationCookieName,
+  clearDevice,
   clearSession,
   cookieAttributes,
+  readDevice,
   readSession,
+  writeDevice,
   writeSession,
 } from '../orven/session.server';
 
@@ -83,7 +92,17 @@ export const signInFn = createServerFn({ method: 'POST' })
     }
     const config = getConnectedConfig();
     const meta = visitorMetadata(config);
-    const result = await signIn(config, { email: data.email, password: data.password }, meta);
+    // The known device (ADR-0002) travels only on this sign-in request; a failed sign-in
+    // leaves it as it is.
+    const result = await signIn(
+      config,
+      { email: data.email, password: data.password },
+      { ...meta, device: readDevice(config) },
+    );
+    syncDeviceAfterSignIn(result, {
+      write: (device, expiresAt) => writeDevice(config, device, expiresAt),
+      clear: () => clearDevice(config),
+    });
     if (!result.ok) return result;
 
     // Rotation: a sign-in always replaces the previous session, which is ended on the server
@@ -105,7 +124,8 @@ export const signOutFn = createServerFn({ method: 'POST' }).handler(
     const { outcome } = session
       ? await signOut(config, session, visitorMetadata(config))
       : { outcome: 'already-ended' as const };
-    // Deleted in every case: the visitor asked to leave this device.
+    // Deleted in every case: the visitor asked to leave this device. The known-device cookie
+    // stays (ADR-0002): it starts no session and only protects this browser's next sign-in.
     clearSession(config);
     return { ok: true, outcome };
   },

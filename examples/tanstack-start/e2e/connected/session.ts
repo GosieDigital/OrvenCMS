@@ -15,6 +15,8 @@ export const VIEWER =
 
 export const SESSION_COOKIE = '__Host-orven_showcase_session';
 export const ORGANIZATION_COOKIE = '__Host-orven_organization';
+/** The known-device cookie (ADR-0002). */
+export const DEVICE_COOKIE = '__Host-orven_showcase_device';
 
 /** A documentation-range address per test, so OrvenCMS rate-limits sign-ins per test. */
 export const testAddress = () => `198.51.100.${String(randomInt(1, 255))}`;
@@ -37,6 +39,11 @@ export async function submitSignIn(page: Page, who: { email: string; password: s
 /** The showcase's session cookie as the browser stores it. */
 export async function sessionCookie(context: BrowserContext) {
   return (await context.cookies()).find((cookie) => cookie.name === SESSION_COOKIE);
+}
+
+/** The showcase's known-device cookie as the browser stores it. */
+export async function deviceCookie(context: BrowserContext) {
+  return (await context.cookies()).find((cookie) => cookie.name === DEVICE_COOKIE);
 }
 
 /** The OrvenCMS session inside the showcase cookie (`v2.<kind>.<userId>.<token>.<csrf>`). */

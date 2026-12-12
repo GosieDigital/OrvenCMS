@@ -116,10 +116,14 @@ local development without HTTPS.
 - **Rate limits by address.** OrvenCMS counts failed logins per client IP. It sees each
   visitor's address in exactly one setup (see the deployment matrix in `SECURITY.md`). In
   every other setup all visitors share one budget.
-- **No known-device exemption.** Since OrvenCMS #26, a browser that signed in before keeps a
-  device cookie that exempts it from the account lock. The showcase neither stores nor forwards
-  that cookie, so a locked account stays locked for showcase users. Fix planned in
-  `PHASE-3A-REMEDIATION.md` (S1).
+- **Known device (ADR-0002).** Since OrvenCMS #26, a browser that signed in before is exempt
+  from the account lock and the per-IP limit, and its password is still checked. The showcase
+  keeps the API's device token in `__Host-orven_showcase_device` (HttpOnly, Secure,
+  SameSite=Strict, the API's expiry) and adds it to `POST /v1/auth/login` only, under the cookie
+  name the API used. OrvenCMS alone decides whether it is valid and for which account. A
+  successful sign-in stores the device the API returns (the same token and expiry for a known
+  device, a new one otherwise) or deletes ours when it returns none. A failed sign-in and
+  sign-out leave it unchanged. It starts no session and is never sent anywhere else.
 - **Sign-out can be unconfirmed.** If OrvenCMS cannot be reached, the showcase clears its
   cookie and tells the user that the OrvenCMS session stays valid until it expires.
 - **The OrvenCMS token is inside the showcase cookie.** The cookie is HttpOnly and bound to the
