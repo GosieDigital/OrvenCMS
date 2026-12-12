@@ -32,19 +32,23 @@ The reviewed source of the ruleset is [`.github/rulesets/main.json`](../../.gith
 `pnpm check:ruleset` (also run by CI) fails if the file loses one of the protections below, or if a
 required check no longer names a workflow job.
 
-| Rule                   | Setting                                                                                                                                                                                                                                               |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Target                 | Default branch (`main`)                                                                                                                                                                                                                               |
-| Bypass list            | Empty: nobody, including administrators, can push directly                                                                                                                                                                                            |
-| Restrict deletions     | On                                                                                                                                                                                                                                                    |
-| Block force pushes     | On                                                                                                                                                                                                                                                    |
-| Require linear history | On                                                                                                                                                                                                                                                    |
-| Require a pull request | On; 0 required approvals (see section 1); dismiss stale approvals on push; all conversations resolved; squash only                                                                                                                                    |
-| Required status checks | `Lint, typecheck, unit tests, build`, `Integration tests (PostgreSQL)`, `End-to-end tests (Playwright)`, `Docker image (build, smoke, scan)`, all from GitHub Actions (app id 15368, so another app cannot satisfy them); branches must be up to date |
+| Rule                   | Setting                                                                                                                                                                                                                                                                                                                                |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Target                 | Default branch (`main`)                                                                                                                                                                                                                                                                                                                |
+| Bypass list            | Empty: nobody, including administrators, can push directly                                                                                                                                                                                                                                                                             |
+| Restrict deletions     | On                                                                                                                                                                                                                                                                                                                                     |
+| Block force pushes     | On                                                                                                                                                                                                                                                                                                                                     |
+| Require linear history | On                                                                                                                                                                                                                                                                                                                                     |
+| Require a pull request | On; 0 required approvals (see section 1); dismiss stale approvals on push; all conversations resolved; squash only                                                                                                                                                                                                                     |
+| Required status checks | `Lint, typecheck, unit tests, build`, `Integration tests (PostgreSQL)`, `End-to-end tests (Playwright)`, `Docker image (build, smoke, scan)`, `TanStack Start example (demo mode)`, `TanStack Start example (connected mode)`, all from GitHub Actions (app id 15368, so another app cannot satisfy them); branches must be up to date |
 
 The Docker job (D3) was added to the file by the pull request that introduced it. The
 `required_status_checks` entry in the file is the authoritative list. If the ruleset was already
 imported, update it (step 3) so GitHub requires the Docker check as well.
+The two TanStack Start example jobs were added the same way, by the pull request that put the
+showcase's demo and connected suites in CI. Update an imported ruleset again so GitHub requires
+them too. If the owner prefers them advisory, remove them from the file and list them in
+`OPTIONAL_JOBS` (`scripts/check-ruleset.mjs`) instead.
 
 **Apply:**
 
