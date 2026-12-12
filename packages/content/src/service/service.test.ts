@@ -543,6 +543,35 @@ describe('content service: tenancy and permissions', () => {
     await expect(service.entries.delete(owner, published.id)).resolves.toBeUndefined();
   });
 
+  it('refuses to delete an entry that other entries reference, until the reference is gone (D7)', async () => {
+    const { service, entries } = setup();
+    const owner = tenant('owner', organizationScope(ORG_A));
+    const post = (slug: string, related: string[] = []) => ({
+      contentType: 'blogPost',
+      locale: 'en',
+      title: slug,
+      slug,
+      data: { related: related.map((id) => ({ id })) },
+    });
+    const target = await service.entries.create(owner, post('target'));
+    const linking = await service.entries.create(owner, post('linking', [target.id]));
+    await expect(service.entries.delete(owner, target.id)).rejects.toThrow(ConflictError);
+    expect(await entries.findById(ORG_A, target.id)).not.toBeNull();
+    // Once nothing references it, the entry can be deleted.
+    await service.entries.update(owner, linking.id, {
+      data: { related: [] },
+      revision: linking.revision,
+    });
+    await expect(service.entries.delete(owner, target.id)).resolves.toBeUndefined();
+    // A save that references an entry deleted meanwhile is refused.
+    const current = await service.entries.get(owner, linking.id);
+    await expect(
+      entries.update({ ...current, revision: current.revision + 1 }, current.revision, [
+        { target: 'entry', id: target.id },
+      ]),
+    ).rejects.toThrow(ConflictError);
+  });
+
   it('denies viewers any change', async () => {
     const { service } = setup();
     const owner = tenant('owner', organizationScope(ORG_A));

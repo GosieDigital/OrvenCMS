@@ -158,6 +158,17 @@ export interface SessionsTable {
   userAgent: string | null;
 }
 
+/** Browsers that signed in before (P3-09); only the token hash is stored. */
+export interface KnownDevicesTable {
+  id: string;
+  userId: string;
+  tokenHash: string;
+  failedCount: WithDefault<number>;
+  createdAt: WithDefault<Date>;
+  lastUsedAt: WithDefault<Date>;
+  expiresAt: Date;
+}
+
 export interface ContentEntriesTable {
   id: string;
   organizationId: string;
@@ -227,6 +238,7 @@ export interface OrvenDatabase {
   installation: InstallationTable;
   localAccounts: LocalAccountsTable;
   sessions: SessionsTable;
+  knownDevices: KnownDevicesTable;
   contentEntries: ContentEntriesTable;
   contentEntryVersions: ContentEntryVersionsTable;
   mediaAssets: MediaAssetsTable;

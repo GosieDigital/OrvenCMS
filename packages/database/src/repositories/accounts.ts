@@ -191,6 +191,30 @@ export function createAccountRepository(db: OrvenKysely): AccountRepository {
         .execute();
     },
 
+    reserveLoginAttempt: async (userId, policy) => {
+      if (!isUuid(userId)) return false;
+      // One statement: the row lock serializes concurrent attempts, and each
+      // re-checks the lock condition after the previous one committed, so at
+      // most `maxFailures` attempts pass per lock window (SEC-05).
+      const expired = sql<boolean>`(${sql.ref('lockedUntil')} IS NOT NULL)`;
+      const attempts = sql<number>`(CASE WHEN ${expired} THEN 1 ELSE ${sql.ref('failedLoginCount')} + 1 END)`;
+      const lockUntil = new Date(policy.now.getTime() + policy.lockMs);
+      const row = await db
+        .updateTable('localAccounts')
+        .set({
+          failedLoginCount: attempts,
+          lockedUntil: sql<Date | null>`CASE
+            WHEN ${attempts} >= ${policy.maxFailures} THEN ${lockUntil}::timestamptz
+            ELSE NULL END`,
+          updatedAt: new Date(),
+        })
+        .where('userId', '=', userId)
+        .where((eb) => eb.or([eb('lockedUntil', 'is', null), eb('lockedUntil', '<=', policy.now)]))
+        .returning('userId')
+        .executeTakeFirst();
+      return row !== undefined;
+    },
+
     recordLoginSuccess: async (userId) => {
       await db
         .updateTable('localAccounts')
@@ -338,7 +362,69 @@ export function createSessionRepository(db: OrvenKysely): SessionRepository {
         .deleteFrom('sessions')
         .where((eb) => eb.or([eb('expiresAt', '<=', now), eb('idleExpiresAt', '<=', now)]))
         .executeTakeFirst();
+      await db.deleteFrom('knownDevices').where('expiresAt', '<=', now).execute();
       return Number(result.numDeletedRows);
+    },
+
+    createDevice: (device, keepPerUser) =>
+      withAccountErrors(() =>
+        db.transaction().execute(async (trx) => {
+          await trx.insertInto('knownDevices').values(device).execute();
+          // Bound storage per user: drop all but the newest devices.
+          await trx
+            .deleteFrom('knownDevices')
+            .where('userId', '=', device.userId)
+            .where(
+              'id',
+              'not in',
+              trx
+                .selectFrom('knownDevices')
+                .select('id')
+                .where('userId', '=', device.userId)
+                .orderBy('createdAt', 'desc')
+                .orderBy('id', 'desc')
+                .limit(keepPerUser),
+            )
+            .execute();
+        }),
+      ),
+
+    findDeviceByTokenHash: async (tokenHash) =>
+      (await db
+        .selectFrom('knownDevices')
+        .selectAll()
+        .where('tokenHash', '=', tokenHash)
+        .executeTakeFirst()) ?? null,
+
+    touchDevice: async (id, lastUsedAt) => {
+      if (!isUuid(id)) return;
+      await db
+        .updateTable('knownDevices')
+        .set({ lastUsedAt, failedCount: 0 })
+        .where('id', '=', id)
+        .execute();
+    },
+
+    reserveDeviceAttempt: async (id, maxAttempts) => {
+      if (!isUuid(id)) return null;
+      // One statement: concurrent attempts cannot exceed `maxAttempts`.
+      const row = await db
+        .updateTable('knownDevices')
+        .set((eb) => ({ failedCount: eb('failedCount', '+', 1) }))
+        .where('id', '=', id)
+        .where('failedCount', '<', maxAttempts)
+        .returning('failedCount')
+        .executeTakeFirst();
+      return row?.failedCount ?? null;
+    },
+
+    deleteDevice: async (id) => {
+      if (!isUuid(id)) return;
+      await db.deleteFrom('knownDevices').where('id', '=', id).execute();
+    },
+
+    deleteDevicesForUser: async (userId) => {
+      await db.deleteFrom('knownDevices').where('userId', '=', userId).execute();
     },
   };
 }

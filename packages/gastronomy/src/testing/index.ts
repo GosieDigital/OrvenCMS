@@ -9,6 +9,7 @@ import type { Dish, DishVersion, PublishedDish } from '../dish.js';
 import type { AccessFilter, GastronomyRepositories, PageRequest } from '../ports.js';
 
 const STALE_DISH = 'The dish was changed by someone else; reload and retry';
+const DISH_IN_USE = 'This dish is used by content; remove it from the content first';
 
 interface Identified {
   id: string;
@@ -56,6 +57,11 @@ function byIds<T extends Identified>(
 export interface InMemoryGastronomyStore extends GastronomyRepositories {
   /** Owner grants recorded by `organizations.create`. */
   readonly ownerGrants: { organizationId: string; userId: string }[];
+  /**
+   * Connects the content entries that may reference dishes, so `dishes.delete`
+   * refuses referenced dishes like the PostgreSQL repository (D7).
+   */
+  useContentReferences(check: (organizationId: string, id: string) => Promise<boolean>): void;
 }
 
 export function createInMemoryGastronomyRepositories(): InMemoryGastronomyStore {
@@ -68,6 +74,7 @@ export function createInMemoryGastronomyRepositories(): InMemoryGastronomyStore 
   const dishes = new Map<string, Dish>();
   const dishVersions = new Map<string, DishVersion[]>();
   const ownerGrants: { organizationId: string; userId: string }[] = [];
+  let contentReferences = (_organizationId: string, _id: string) => Promise.resolve(false);
 
   /** Compare-and-set and slug check shared by `update` and `publish`. */
   const saveDish = (dish: Dish, expectedRevision: number): ConflictError | null => {
@@ -114,6 +121,9 @@ export function createInMemoryGastronomyRepositories(): InMemoryGastronomyStore 
 
   return {
     ownerGrants,
+    useContentReferences(check) {
+      contentReferences = check;
+    },
     organizations: {
       create(organization, owner) {
         for (const existing of organizations.values()) {
@@ -319,14 +329,19 @@ export function createInMemoryGastronomyRepositories(): InMemoryGastronomyStore 
         dishVersions.set(dish.id, [...history, structuredClone(version)]);
         return Promise.resolve(structuredClone(dish));
       },
-      delete(organizationId, dishId, expectedRevision) {
+      async delete(organizationId, dishId, expectedRevision) {
         const existing = dishes.get(dishId);
+        if (
+          existing?.organizationId === organizationId &&
+          (await contentReferences(organizationId, dishId))
+        ) {
+          throw new ConflictError(DISH_IN_USE);
+        }
         if (existing?.organizationId !== organizationId || existing.revision !== expectedRevision) {
-          return Promise.reject(new ConflictError(STALE_DISH, { reason: 'stale_revision' }));
+          throw new ConflictError(STALE_DISH, { reason: 'stale_revision' });
         }
         dishes.delete(dishId);
         dishVersions.delete(dishId);
-        return Promise.resolve();
       },
       listVersions(organizationId, dishId) {
         const dish = dishes.get(dishId);

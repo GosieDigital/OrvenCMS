@@ -2,6 +2,7 @@ import type {
   ContentEntry,
   ContentEntryRepository,
   ContentEntryVersion,
+  EntryReference,
   MediaAsset,
   MediaRepository,
 } from '@orven/content';
@@ -48,6 +49,88 @@ const CONTENT_CONFLICTS: Record<string, ContentConflict> = {
 };
 
 const STALE_REVISION = 'The entry was changed by someone else; reload and retry';
+const ENTRY_IN_USE = 'This entry is used by other content; remove it from that content first';
+const REFERENCE_GONE = 'A referenced record was deleted; reload and retry';
+
+/**
+ * Whether the draft or published data of any entry of the organization (other
+ * than `exceptEntryId`) contains `id`. A UUID cannot occur by accident, so a
+ * text search over the JSON is exact enough. Run it after locking the
+ * referenced row, so a reference committed meanwhile is seen (READ COMMITTED
+ * takes a new snapshot per statement).
+ */
+export async function contentReferences(
+  db: OrvenKysely,
+  organizationId: string,
+  id: string,
+  exceptEntryId?: string,
+): Promise<boolean> {
+  const pattern = `%${id}%`;
+  let query = db
+    .selectFrom('contentEntries')
+    .select('id')
+    .where('organizationId', '=', organizationId)
+    .where((eb) =>
+      eb.or([
+        eb(sql<string>`${sql.ref('data')}::text`, 'like', pattern),
+        eb(sql<string>`${sql.ref('publishedData')}::text`, 'like', pattern),
+      ]),
+    );
+  if (exceptEntryId !== undefined) query = query.where('id', '!=', exceptEntryId);
+  return (await query.limit(1).executeTakeFirst()) !== undefined;
+}
+
+/**
+ * D7: locks the dishes and entries that written data references (`FOR KEY
+ * SHARE`, which ordinary updates of those rows do not wait for) and fails when
+ * one is gone. A delete locks its row `FOR UPDATE` before looking for
+ * references, so either the delete sees this write's reference and refuses,
+ * or this write waits for the delete and then finds the row missing.
+ */
+async function lockReferences(
+  trx: OrvenKysely,
+  organizationId: string,
+  references: readonly EntryReference[] | undefined,
+  selfId: string,
+): Promise<void> {
+  const wanted = (target: string) => [
+    ...new Set(
+      (references ?? [])
+        .filter((reference) => reference.target === target && reference.id !== selfId)
+        .map((reference) => reference.id),
+    ),
+  ];
+  const dishIds = wanted('dish');
+  const entryIds = wanted('entry');
+  if (dishIds.length > 0) {
+    const valid = uuidsOnly(dishIds);
+    const rows =
+      valid.length === 0
+        ? []
+        : await trx
+            .selectFrom('dishes')
+            .select('id')
+            .where('organizationId', '=', organizationId)
+            .where('id', 'in', valid)
+            .forKeyShare()
+            .execute();
+    if (rows.length !== dishIds.length) throw new ConflictError(REFERENCE_GONE);
+  }
+  if (entryIds.length > 0) {
+    const valid = uuidsOnly(entryIds);
+    const rows =
+      valid.length === 0
+        ? []
+        : await trx
+            .selectFrom('contentEntries')
+            .select('id')
+            .where('organizationId', '=', organizationId)
+            .where('id', 'in', valid)
+            .forKeyShare()
+            .execute();
+    if (rows.length !== entryIds.length) throw new ConflictError(REFERENCE_GONE);
+  }
+}
 
 /** Like `withErrorTranslation`, with specific messages for content constraints. */
 async function withContentErrors<T>(operation: () => Promise<T>): Promise<T> {
@@ -125,15 +208,18 @@ export function createContentEntryRepository(db: OrvenKysely): ContentEntryRepos
   };
 
   return {
-    create: (entry) =>
-      withContentErrors(async () =>
-        toEntry(
-          await db
-            .insertInto('contentEntries')
-            .values(entryColumns(entry))
-            .returningAll()
-            .executeTakeFirstOrThrow(),
-        ),
+    create: (entry, references) =>
+      withContentErrors(() =>
+        db.transaction().execute(async (trx) => {
+          await lockReferences(trx, entry.organizationId, references, entry.id);
+          return toEntry(
+            await trx
+              .insertInto('contentEntries')
+              .values(entryColumns(entry))
+              .returningAll()
+              .executeTakeFirstOrThrow(),
+          );
+        }),
       ),
 
     findById: async (organizationId, id) => {
@@ -192,11 +278,18 @@ export function createContentEntryRepository(db: OrvenKysely): ContentEntryRepos
         return { ...result, items: result.items.map(toEntry) };
       }),
 
-    update: (entry, expectedRevision) => withContentErrors(() => save(db, entry, expectedRevision)),
-
-    publish: (entry, version, expectedRevision) =>
+    update: (entry, expectedRevision, references) =>
       withContentErrors(() =>
         db.transaction().execute(async (trx) => {
+          await lockReferences(trx, entry.organizationId, references, entry.id);
+          return save(trx, entry, expectedRevision);
+        }),
+      ),
+
+    publish: (entry, version, expectedRevision, references) =>
+      withContentErrors(() =>
+        db.transaction().execute(async (trx) => {
+          await lockReferences(trx, entry.organizationId, references, entry.id);
           const saved = await save(trx, entry, expectedRevision);
           await trx
             .insertInto('contentEntryVersions')
@@ -214,32 +307,30 @@ export function createContentEntryRepository(db: OrvenKysely): ContentEntryRepos
 
     delete: async (organizationId, id) => {
       if (!isUuid(id)) return;
-      // Versions are removed by the composite foreign key (ON DELETE CASCADE).
-      await db
-        .deleteFrom('contentEntries')
-        .where('organizationId', '=', organizationId)
-        .where('id', '=', id)
-        .execute();
+      await db.transaction().execute(async (trx) => {
+        // Lock first, then look for references (see lockReferences).
+        const row = await trx
+          .selectFrom('contentEntries')
+          .select('id')
+          .where('organizationId', '=', organizationId)
+          .where('id', '=', id)
+          .forUpdate()
+          .executeTakeFirst();
+        if (!row) return;
+        if (await contentReferences(trx, organizationId, id, id)) {
+          throw new ConflictError(ENTRY_IN_USE);
+        }
+        // Versions are removed by the composite foreign key (ON DELETE CASCADE).
+        await trx
+          .deleteFrom('contentEntries')
+          .where('organizationId', '=', organizationId)
+          .where('id', '=', id)
+          .execute();
+      });
     },
 
-    referencesId: async (organizationId, id) => {
-      if (!isUuid(id)) return false;
-      // A UUID cannot occur by accident, so a text search over the JSON is exact enough.
-      const pattern = `%${id}%`;
-      const row = await db
-        .selectFrom('contentEntries')
-        .select('id')
-        .where('organizationId', '=', organizationId)
-        .where((eb) =>
-          eb.or([
-            eb(sql<string>`${sql.ref('data')}::text`, 'like', pattern),
-            eb(sql<string>`${sql.ref('publishedData')}::text`, 'like', pattern),
-          ]),
-        )
-        .limit(1)
-        .executeTakeFirst();
-      return row !== undefined;
-    },
+    referencesId: async (organizationId, id) =>
+      isUuid(id) ? contentReferences(db, organizationId, id) : false,
 
     listVersions: async (organizationId, entryId) => {
       if (!isUuid(entryId)) return [];

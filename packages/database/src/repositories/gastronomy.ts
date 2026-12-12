@@ -14,6 +14,7 @@ import { sql, type Selectable } from 'kysely';
 import type { OrvenKysely } from '../connection.js';
 import { withErrorTranslation } from '../errors.js';
 import type { DishVersionsTable, DishesTable, LocationsTable } from '../schema.js';
+import { contentReferences } from './content.js';
 import { paginate, uuidsOnly } from './shared.js';
 
 function toLocation(row: Selectable<LocationsTable>): Location {
@@ -65,6 +66,7 @@ function dishColumns(dish: Dish) {
 }
 
 const STALE_DISH = 'The dish was changed by someone else; reload and retry';
+const DISH_IN_USE = 'This dish is used by content; remove it from the content first';
 const STALE_RECORD = 'The record was changed by someone else; reload and retry';
 
 /**
@@ -447,21 +449,42 @@ export function createGastronomyRepositories(db: OrvenKysely): GastronomyReposit
             return saved;
           }),
         ),
-      delete: async (organizationId, dishId, expectedRevision) => {
-        // Snapshots are removed by the composite foreign key (ON DELETE CASCADE).
-        const result = await db
-          .deleteFrom('dishes')
-          .where('organizationId', '=', organizationId)
-          .where('id', '=', dishId)
-          .where('revision', '=', expectedRevision)
-          .executeTakeFirst();
-        if (result.numDeletedRows === 0n) {
-          throw new ConflictError(STALE_DISH, {
-            reason: 'stale_revision',
-            details: { id: dishId, expectedRevision },
-          });
-        }
-      },
+      delete: (organizationId, dishId, expectedRevision) =>
+        db.transaction().execute(async (trx) => {
+          // D7: lock the dish, then look for content that references it. A
+          // content write locks the dishes it references (FOR KEY SHARE), so a
+          // reference committed meanwhile is seen here, and a later one finds
+          // the dish gone. No cascade: a referenced dish is refused.
+          if (uuidsOnly([dishId]).length === 0) {
+            throw new ConflictError(STALE_DISH, {
+              reason: 'stale_revision',
+              details: { id: dishId, expectedRevision },
+            });
+          }
+          const row = await trx
+            .selectFrom('dishes')
+            .select('id')
+            .where('organizationId', '=', organizationId)
+            .where('id', '=', dishId)
+            .forUpdate()
+            .executeTakeFirst();
+          if (row && (await contentReferences(trx, organizationId, dishId))) {
+            throw new ConflictError(DISH_IN_USE, { details: { id: dishId } });
+          }
+          // Snapshots are removed by the composite foreign key (ON DELETE CASCADE).
+          const result = await trx
+            .deleteFrom('dishes')
+            .where('organizationId', '=', organizationId)
+            .where('id', '=', dishId)
+            .where('revision', '=', expectedRevision)
+            .executeTakeFirst();
+          if (result.numDeletedRows === 0n) {
+            throw new ConflictError(STALE_DISH, {
+              reason: 'stale_revision',
+              details: { id: dishId, expectedRevision },
+            });
+          }
+        }),
       listVersions: async (organizationId, dishId) => {
         if (uuidsOnly([dishId]).length === 0) return [];
         const rows = await db

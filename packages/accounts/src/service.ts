@@ -7,6 +7,7 @@ import {
   safeEqual,
   verifyDummyPassword,
   verifyPassword,
+  warmUpDummyPassword,
   type OrvenUser,
   type PasswordHashParameters,
 } from '@orven/auth';
@@ -140,6 +141,40 @@ export const DEFAULT_SESSION_POLICY: SessionPolicy = {
 
 export const LOCKOUT_POLICY = { maxFailures: 10, lockMs: 15 * 60 * 1000 } as const;
 
+/**
+ * Known devices (P3-09, SEC-05; OWASP "device cookies"). A browser that signed
+ * in successfully keeps a device token. Its attempts for that account are
+ * exempt from the account lock and from the caller's per-client limiter, so
+ * someone failing on purpose cannot lock the owner out of their own browser.
+ * Every other client keeps the full lockout. A device is revoked after
+ * `maxFailures` wrong passwords, on password change or reset, and on expiry.
+ */
+export const DEVICE_POLICY = {
+  ttlMs: 30 * 24 * 60 * 60 * 1000,
+  maxFailures: 5,
+  keepPerUser: 10,
+} as const;
+
+/**
+ * Per-client attempt budget supplied by the HTTP layer (for example per IP).
+ * Used only for attempts that are not from a known device of the account.
+ * An attempt is reserved before the password is checked and released again
+ * when it succeeds, so only failures use up the budget, even under bursts.
+ */
+export interface LoginAttemptLimiter {
+  /** Counts one attempt; throws (e.g. `RateLimitError`) when the budget is used up. */
+  reserve(): void;
+  /** Gives back the attempt of a successful sign-in. */
+  release(): void;
+}
+
+export interface LoginMeta {
+  userAgent?: string | null;
+  /** The device token the browser presented, if any. */
+  deviceToken?: string | null;
+  limiter?: LoginAttemptLimiter;
+}
+
 export interface AccountsServiceDependencies {
   deploymentMode: DeploymentMode;
   accounts: AccountRepository;
@@ -193,6 +228,8 @@ export function createAccountsService(deps: AccountsServiceDependencies) {
   const policy = deps.sessionPolicy ?? DEFAULT_SESSION_POLICY;
   const hash = (password: string) => hashPassword(password, deps.passwordParameters);
   const isSelfHosted = deps.deploymentMode === 'self-hosted';
+  // SEC-10: compute the dummy hash now, not on the first unknown email.
+  if (isSelfHosted) warmUpDummyPassword();
 
   const requirePlatformGrants = (): PlatformGrantRepository => {
     if (!deps.platformGrants) throw new InvalidStateError('Platform grants are not configured');
@@ -361,37 +398,98 @@ export function createAccountsService(deps: AccountsServiceDependencies) {
      * Password login (self-hosted). Unknown emails, wrong passwords and locked
      * accounts all produce the same error and take comparable time.
      */
-    async login(input: LoginInput, meta: { userAgent?: string | null } = {}) {
+    async login(input: LoginInput, meta: LoginMeta = {}) {
       requireSelfHosted('Password login');
       const credentials = parse(loginInputSchema, input, 'credentials');
       const failure = new AuthenticationError('Invalid email or password');
-      const account = await deps.accounts.findLocalAccountByEmail(credentials.email);
+      const timestamp = now();
+      const policy = { now: timestamp, ...LOCKOUT_POLICY };
+      const presented = meta.deviceToken;
+      const [account, device] = await Promise.all([
+        deps.accounts.findLocalAccountByEmail(credentials.email),
+        presented && presented.length >= 20 && presented.length <= 200
+          ? deps.sessions.findDeviceByTokenHash(hashToken(presented))
+          : Promise.resolve(null),
+      ]);
+      // Every budget is reserved atomically BEFORE the password is checked, so
+      // a burst of concurrent attempts cannot all pass a check read earlier.
+      let trustedDevice: { id: string; attempts: number; expiresAt: Date } | null = null;
+      if (
+        account !== null &&
+        device !== null &&
+        device.userId === account.userId &&
+        device.expiresAt > timestamp
+      ) {
+        const attempts = await deps.sessions.reserveDeviceAttempt(
+          device.id,
+          DEVICE_POLICY.maxFailures,
+        );
+        if (attempts === null) {
+          // Used up its attempts since the last success: revoked.
+          await deps.sessions.deleteDevice(device.id);
+        } else {
+          trustedDevice = { id: device.id, attempts, expiresAt: device.expiresAt };
+        }
+      }
+      // Untrusted clients: the caller's per-client budget (throws when used up).
+      if (!trustedDevice) meta.limiter?.reserve();
       if (!account) {
         await verifyDummyPassword(credentials.password);
+        // SEC-10: the same database write as a known account (it matches no
+        // row), so timing does not reveal registered addresses.
+        await deps.accounts.reserveLoginAttempt(generateId(), policy);
         throw failure;
       }
-      const timestamp = now();
-      const locked = account.lockedUntil !== null && account.lockedUntil > timestamp;
+      // A known device of this account ignores the account lock (SEC-05);
+      // everyone else reserves one of the account's attempts first.
+      const allowed =
+        trustedDevice !== null || (await deps.accounts.reserveLoginAttempt(account.userId, policy));
+      // Verified even when locked, so a locked account answers at the same speed.
       const valid = await verifyPassword(credentials.password, account.passwordHash);
-      if (locked || !valid) {
-        if (!locked) {
-          // Counted and locked atomically by the repository; a lock that has
-          // expired restarts the count, so one more failure does not re-lock.
-          await deps.accounts.recordLoginFailure(account.userId, {
-            now: timestamp,
-            ...LOCKOUT_POLICY,
-          });
+      if (!allowed || !valid) {
+        if (trustedDevice) {
+          // Still counts toward the account lock that other clients see.
+          await deps.accounts.recordLoginFailure(account.userId, policy);
+          if (trustedDevice.attempts >= DEVICE_POLICY.maxFailures) {
+            await deps.sessions.deleteDevice(trustedDevice.id);
+          }
         }
         throw failure;
       }
-      await deps.accounts.recordLoginSuccess(account.userId);
+      if (!trustedDevice) meta.limiter?.release();
+      // A known device must not clear an active lock: that would hand an attacker
+      // a fresh set of guesses every time the owner signs in (review M1).
+      const lockActive = account.lockedUntil !== null && account.lockedUntil > timestamp;
+      if (!(trustedDevice && lockActive)) await deps.accounts.recordLoginSuccess(account.userId);
       if (needsRehash(account.passwordHash, deps.passwordParameters)) {
         await deps.accounts.setPassword(account.userId, await hash(credentials.password));
       }
       const user = await deps.accounts.findUserById(account.userId);
       if (!user) throw failure;
+      let deviceToken: string;
+      let deviceExpiresAt: Date;
+      if (trustedDevice) {
+        await deps.sessions.touchDevice(trustedDevice.id, timestamp);
+        deviceToken = presented ?? '';
+        deviceExpiresAt = trustedDevice.expiresAt;
+      } else {
+        deviceToken = generateToken();
+        deviceExpiresAt = new Date(timestamp.getTime() + DEVICE_POLICY.ttlMs);
+        await deps.sessions.createDevice(
+          {
+            id: generateId(),
+            userId: account.userId,
+            tokenHash: hashToken(deviceToken),
+            failedCount: 0,
+            createdAt: timestamp,
+            lastUsedAt: timestamp,
+            expiresAt: deviceExpiresAt,
+          },
+          DEVICE_POLICY.keepPerUser,
+        );
+      }
       const { token, session } = await newSession(account.userId, meta.userAgent ?? null);
-      return { token, session, user };
+      return { token, session, user, device: { token: deviceToken, expiresAt: deviceExpiresAt } };
     },
 
     /** Validates a session token, sliding the idle timeout. */
@@ -448,6 +546,8 @@ export function createAccountsService(deps: AccountsServiceDependencies) {
       );
       await deps.accounts.setPassword(account.userId, await hash(data.newPassword));
       await deps.sessions.deleteForUser(account.userId, current.session.id);
+      // Known devices were trusted under the old password (P3-09).
+      await deps.sessions.deleteDevicesForUser(account.userId);
     },
 
     /** Ends one session (logout of the current cookie session). */
@@ -660,6 +760,7 @@ export function createAccountsService(deps: AccountsServiceDependencies) {
       passwordIssue(newPassword, [account.email, account.displayName ?? ''], ['password']);
       await deps.accounts.setPassword(account.userId, await hash(newPassword));
       await deps.sessions.deleteForUser(account.userId);
+      await deps.sessions.deleteDevicesForUser(account.userId);
     },
 
     /**
