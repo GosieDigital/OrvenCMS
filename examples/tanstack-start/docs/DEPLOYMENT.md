@@ -123,8 +123,13 @@ Why each point matters:
 
 Defaults: no trusted proxies on either side. OrvenCMS counts every showcase sign-in under the
 showcase's address, so all local users share one OrvenCMS bucket; the showcase pre-limit keys
-on the browser's socket address. That is fine for one developer. Browsers treat
-`http://localhost` as secure, so the default `Secure` cookie works without HTTPS.
+on the browser's socket address. That is fine for one developer.
+
+Cookies in development: `http://localhost` is a secure context in current Chromium and Firefox,
+so the default `Secure`, `__Host-` cookies of connected mode work there without HTTPS. Reaching
+the dev server over plain HTTP by another name (a LAN address, a container hostname) drops
+them: set `ORVEN_SHOWCASE_COOKIE_SECURE=false` for that development session only. Production
+refuses that setting (see "Production notes").
 
 The connected E2E suite sets `ORVEN_SHOWCASE_TRUSTED_PROXIES=127.0.0.1,::1`, because Playwright
 connects from localhost and gives each test its own `X-Forwarded-For` address.
@@ -169,8 +174,13 @@ Consequences:
 - `pnpm start` runs `vite preview`, which is not a hardened production server. Put a real
   reverse proxy in front of it (timeouts, body limits, header hygiene), or deploy the build to a
   proper Node.js host.
-- TLS is required. `ORVEN_SHOWCASE_COOKIE_SECURE=false` is refused when `NODE_ENV=production`,
-  and `pnpm start` runs with `NODE_ENV=production`.
+- HTTPS is required. In connected mode, production cookies are always `Secure` with the
+  `__Host-` prefix: `ORVEN_SHOWCASE_COOKIE_SECURE=false` stops a production runtime at
+  start-up. A production runtime is any `vite build` output (what `pnpm start` serves), even one
+  built with `NODE_ENV=development`, or any process with `NODE_ENV=production`. Terminate TLS at
+  the proxy and keep the proxy-to-showcase hop on a private network. Demo mode has no accounts
+  and its cookies are never `Secure` (`SECURITY.md`); a production server runs it only when
+  `ORVEN_SHOWCASE_MODE=demo` is set explicitly.
 - Content-Security-Policy and frame protection: the showcase sends an enforced policy with a
   per-request nonce, `frame-ancestors 'none'` and `X-Frame-Options: DENY` (`SECURITY.md`,
   "Content-Security-Policy"). The proxy must pass these headers through unchanged and must not
