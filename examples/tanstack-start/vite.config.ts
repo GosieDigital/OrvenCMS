@@ -51,10 +51,13 @@ if (runtime === 'redact') {
  */
 const SDK_CONDITIONS = ['@orven/source'];
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   resolve: { tsconfigPaths: true },
   define: {
     'import.meta.env.VITE_ORVEN_RUNTIME': JSON.stringify(runtime),
+    // Every build is a production build for the fail-closed checks (`isProductionRuntime`),
+    // even one made with NODE_ENV=development, which turns import.meta.env.PROD off.
+    'import.meta.env.ORVEN_PRODUCTION_BUILD': JSON.stringify(command === 'build'),
   },
   ssr: {
     resolve: { conditions: [...SDK_CONDITIONS, ...defaultServerConditions] },
@@ -63,4 +66,4 @@ export default defineConfig({
       : { external: ['better-sqlite3'] }),
   },
   plugins,
-});
+}));
