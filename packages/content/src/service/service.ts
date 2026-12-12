@@ -492,6 +492,27 @@ export function createContentService(deps: ContentServiceDependencies) {
     return included;
   };
 
+  /**
+   * References that `stored` data does not already contain (CNT-04). A reference is the same when
+   * target, id and the allowed content types match, so moving an id into a field with a stricter
+   * content-type rule counts as new. Unchanged references were checked when they were added; a
+   * referenced dish or entry that was deleted since is still refused by the repository's locks
+   * (D7), and media delete refuses referenced assets.
+   */
+  const newReferences = (
+    references: readonly ContentReference[],
+    stored: readonly ContentReference[],
+  ): ContentReference[] => {
+    const key = (reference: ContentReference) =>
+      JSON.stringify([
+        reference.target,
+        reference.id,
+        reference.contentTypes ? [...reference.contentTypes].sort() : null,
+      ]);
+    const known = new Set(stored.map(key));
+    return references.filter((reference) => !known.has(key(reference)));
+  };
+
   /** Every reference must exist in the organization and be visible to the editor. */
   const assertReferencesExist = async (
     tenant: TenantContext,
@@ -759,7 +780,14 @@ export function createContentService(deps: ContentServiceDependencies) {
         template,
       });
       checkFineGrainedAccess(tenant, entry.contentType, scope, entry.data, result.data);
-      await assertReferencesExist(tenant, result.references, entry.locale);
+      await assertReferencesExist(
+        tenant,
+        newReferences(
+          result.references,
+          collectReferences(entry.contentType, entry.data, entry.template),
+        ),
+        entry.locale,
+      );
       const updated = await entries.update(
         {
           ...entry,
@@ -798,7 +826,18 @@ export function createContentService(deps: ContentServiceDependencies) {
         mode: 'publish',
         template: entry.template,
       });
-      await assertReferencesExist(tenant, result.references, entry.locale);
+      // Only references that are not live yet are checked: the publisher is not blocked by what
+      // already is (CNT-04).
+      await assertReferencesExist(
+        tenant,
+        newReferences(
+          result.references,
+          entry.publishedData === null
+            ? []
+            : collectReferences(entry.contentType, entry.publishedData, entry.publishedTemplate),
+        ),
+        entry.locale,
+      );
       const timestamp = now();
       // Publishing is a write like any other: it advances the revision, in the same
       // compare-and-set statement (and transaction) that stores the version (DB-01).
@@ -900,7 +939,14 @@ export function createContentService(deps: ContentServiceDependencies) {
         template: version.template,
       });
       checkFineGrainedAccess(tenant, entry.contentType, scope, entry.data, result.data);
-      await assertReferencesExist(tenant, result.references, entry.locale);
+      await assertReferencesExist(
+        tenant,
+        newReferences(
+          result.references,
+          collectReferences(entry.contentType, entry.data, entry.template),
+        ),
+        entry.locale,
+      );
       return entries.update(
         {
           ...entry,

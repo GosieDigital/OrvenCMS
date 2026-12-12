@@ -62,6 +62,23 @@ const dishResolver: ReferenceResolver = {
   },
 };
 
+/** Media of organization A at organization level and at brand A2, uploaded by its owner. */
+async function seededMedia() {
+  const context = setup();
+  const owner = tenant('owner', organizationScope(ORG_A));
+  const upload = (scope: { brandId?: string } = {}) =>
+    context.service.media.upload(owner, {
+      fileName: 'a.png',
+      contentType: 'image/png',
+      data: PNG,
+      ...scope,
+    });
+  return {
+    ...context,
+    assets: { org: await upload(), brandA2: await upload({ brandId: BRAND_A2 }) },
+  };
+}
+
 function setup() {
   const builder = createSchemaRegistry()
     .registerReferenceTarget({ name: 'dish', label: 'Dish' })
@@ -118,6 +135,20 @@ function setup() {
           name: 'variants',
           type: 'array',
           fields: [{ name: 'code', type: 'text', readOnly: true }],
+        },
+      ],
+    })
+    .registerContentType({
+      name: 'readingList',
+      label: 'Reading list',
+      fields: [
+        { name: 'anything', type: 'relationship', target: 'entry', multiple: true },
+        {
+          name: 'posts',
+          type: 'relationship',
+          target: 'entry',
+          contentTypes: ['blogPost'],
+          multiple: true,
         },
       ],
     });
@@ -785,6 +816,138 @@ describe('media', () => {
           expect.objectContaining({ message: 'Referenced media not found' }),
         );
       }
+    });
+  });
+
+  describe('unchanged references (CNT-04)', () => {
+    it('lets a scoped editor save an entry whose existing references they cannot read', async () => {
+      const { service, assets } = await seededMedia();
+      const owner = tenant('owner', organizationScope(ORG_A));
+      const editor = tenant('editor', brandScope(ORG_A, BRAND_A1));
+      // The owner links organization-wide media into a brand entry.
+      const entry = await service.entries.create(owner, {
+        contentType: 'blogPost',
+        locale: 'en',
+        title: 'News',
+        slug: 'news',
+        brandId: BRAND_A1,
+        data: { coverImage: { id: assets.org.id } },
+      });
+      // The editor cannot read that asset, but may still edit the rest of the entry.
+      const renamed = await service.entries.update(editor, entry.id, {
+        revision: entry.revision,
+        title: 'Weekly news',
+      });
+      const edited = await service.entries.update(editor, entry.id, {
+        revision: renamed.revision,
+        data: { coverImage: { id: assets.org.id }, excerpt: 'New dishes' },
+      });
+      expect(edited.data.coverImage).toEqual({ id: assets.org.id });
+
+      // A reference the editor adds is still checked against what they can read.
+      const swapped = await service.entries
+        .update(editor, entry.id, {
+          revision: edited.revision,
+          data: { coverImage: { id: assets.brandA2.id } },
+        })
+        .catch((caught: unknown) => caught);
+      expect(swapped).toBeInstanceOf(ValidationError);
+      // Removing it and adding it back counts as adding it.
+      const cleared = await service.entries.update(editor, entry.id, {
+        revision: edited.revision,
+        data: {},
+      });
+      await expect(
+        service.entries.update(editor, entry.id, {
+          revision: cleared.revision,
+          data: { coverImage: { id: assets.org.id } },
+        }),
+      ).rejects.toThrow(ValidationError);
+    });
+
+    it('checks a known id again when it moves into a field with a stricter content-type rule', async () => {
+      const { service } = setup();
+      const owner = tenant('owner', organizationScope(ORG_A));
+      const page = await service.entries.create(owner, pageInput({ slug: 'about' }));
+      const list = await service.entries.create(owner, {
+        contentType: 'readingList',
+        locale: 'en',
+        title: 'Reading',
+        slug: 'reading',
+        data: { anything: [{ id: page.id }] },
+      });
+      const error = await service.entries
+        .update(owner, list.id, {
+          revision: list.revision,
+          data: { anything: [{ id: page.id }], posts: [{ id: page.id }] },
+        })
+        .catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(ValidationError);
+      expect((error as ValidationError).issues).toContainEqual(
+        expect.objectContaining({
+          message: 'Referenced entry has a content type that is not allowed',
+        }),
+      );
+    });
+
+    it('checks only references that are not live yet when publishing', async () => {
+      const { service, assets } = await seededMedia();
+      const owner = tenant('owner', organizationScope(ORG_A));
+      const manager = tenant('manager', brandScope(ORG_A, BRAND_A1));
+      const entry = await service.entries.create(owner, {
+        contentType: 'blogPost',
+        locale: 'en',
+        title: 'News',
+        slug: 'news',
+        brandId: BRAND_A1,
+        data: { coverImage: { id: assets.org.id }, body: paragraph('Fresh pasta') },
+      });
+      // First publication: the manager cannot read the organization-wide asset.
+      await expect(
+        service.entries.publish(manager, entry.id, { revision: entry.revision }),
+      ).rejects.toThrow(ValidationError);
+      const live = await service.entries.publish(owner, entry.id, { revision: entry.revision });
+      // Once it is live, the manager can change and republish the entry around it.
+      const edited = await service.entries.update(manager, entry.id, {
+        revision: live.revision,
+        title: 'Weekly news',
+      });
+      await expect(
+        service.entries.publish(manager, entry.id, { revision: edited.revision }),
+      ).resolves.toMatchObject({ publishedTitle: 'Weekly news' });
+    });
+
+    it('restores a version whose references are still in the draft', async () => {
+      const { service, assets, entries } = await seededMedia();
+      const owner = tenant('owner', organizationScope(ORG_A));
+      const editor = tenant('editor', brandScope(ORG_A, BRAND_A1));
+      const entry = await service.entries.create(owner, {
+        contentType: 'blogPost',
+        locale: 'en',
+        title: 'News',
+        slug: 'news',
+        brandId: BRAND_A1,
+        data: { coverImage: { id: assets.org.id }, body: paragraph('Fresh pasta') },
+      });
+      const live = await service.entries.publish(owner, entry.id, { revision: entry.revision });
+      const [version] = await entries.listVersions(ORG_A, entry.id);
+      if (!version) throw new Error('expected a published version');
+      const renamed = await service.entries.update(editor, entry.id, {
+        revision: live.revision,
+        title: 'Draft title',
+      });
+      await expect(
+        service.entries.restoreVersion(editor, entry.id, version.revision),
+      ).resolves.toMatchObject({ title: 'News', revision: renamed.revision + 1 });
+      // Without the reference in the draft, restoring it is adding it: checked.
+      const current = await service.entries.get(editor, entry.id);
+      await service.entries.update(owner, entry.id, {
+        revision: current.revision,
+        data: { body: paragraph('Fresh pasta') },
+      });
+      await expect(
+        service.entries.restoreVersion(editor, entry.id, version.revision),
+      ).rejects.toThrow(ValidationError);
     });
   });
 
