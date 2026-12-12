@@ -21,6 +21,7 @@ import { Route as AppMediaRouteImport } from './routes/_app/media'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppTagsRouteImport } from './routes/_app/tags'
 import { Route as AppUsersRouteImport } from './routes/_app/users'
+import { Route as OrvenMediaSplatRouteImport } from './routes/orven-media/$'
 import { Route as PreviewIdRouteImport } from './routes/preview/$id'
 import { Route as UploadsSplatRouteImport } from './routes/uploads/$'
 import { Route as AppCollectionsIndexRouteImport } from './routes/_app/collections/index'
@@ -28,6 +29,11 @@ import { Route as AppCollectionsIdRouteImport } from './routes/_app/collections/
 import { Route as AppContentIndexRouteImport } from './routes/_app/content/index'
 import { Route as AppContentIdRouteImport } from './routes/_app/content/$id'
 import { Route as AppContentNewRouteImport } from './routes/_app/content/new'
+import { Route as AppOrvenContentRouteImport } from './routes/_app/orven/content'
+import { Route as AppOrvenMediaRouteImport } from './routes/_app/orven/media'
+import { Route as AppOrvenContentIndexRouteImport } from './routes/_app/orven/content/index'
+import { Route as AppOrvenContentIdRouteImport } from './routes/_app/orven/content/$id'
+import { Route as AppOrvenContentNewRouteImport } from './routes/_app/orven/content/new'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -88,6 +94,11 @@ const AppUsersRoute = AppUsersRouteImport.update({
   path: '/users',
   getParentRoute: () => AppRoute,
 } as any)
+const OrvenMediaSplatRoute = OrvenMediaSplatRouteImport.update({
+  id: '/orven-media/$',
+  path: '/orven-media/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PreviewIdRoute = PreviewIdRouteImport.update({
   id: '/preview/$id',
   path: '/preview/$id',
@@ -123,6 +134,31 @@ const AppContentNewRoute = AppContentNewRouteImport.update({
   path: '/new',
   getParentRoute: () => AppContentRoute,
 } as any)
+const AppOrvenContentRoute = AppOrvenContentRouteImport.update({
+  id: '/orven/content',
+  path: '/orven/content',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppOrvenMediaRoute = AppOrvenMediaRouteImport.update({
+  id: '/orven/media',
+  path: '/orven/media',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppOrvenContentIndexRoute = AppOrvenContentIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AppOrvenContentRoute,
+} as any)
+const AppOrvenContentIdRoute = AppOrvenContentIdRouteImport.update({
+  id: '/$id',
+  path: '/$id',
+  getParentRoute: () => AppOrvenContentRoute,
+} as any)
+const AppOrvenContentNewRoute = AppOrvenContentNewRouteImport.update({
+  id: '/new',
+  path: '/new',
+  getParentRoute: () => AppOrvenContentRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
@@ -136,13 +172,19 @@ export interface FileRoutesByFullPath {
   '/settings': typeof AppSettingsRoute
   '/tags': typeof AppTagsRoute
   '/users': typeof AppUsersRoute
+  '/orven-media/$': typeof OrvenMediaSplatRoute
   '/preview/$id': typeof PreviewIdRoute
   '/uploads/$': typeof UploadsSplatRoute
   '/collections/$id': typeof AppCollectionsIdRoute
   '/content/$id': typeof AppContentIdRoute
   '/content/new': typeof AppContentNewRoute
+  '/orven/content': typeof AppOrvenContentRouteWithChildren
+  '/orven/media': typeof AppOrvenMediaRoute
   '/collections/': typeof AppCollectionsIndexRoute
   '/content/': typeof AppContentIndexRoute
+  '/orven/content/$id': typeof AppOrvenContentIdRoute
+  '/orven/content/new': typeof AppOrvenContentNewRoute
+  '/orven/content/': typeof AppOrvenContentIndexRoute
 }
 export interface FileRoutesByTo {
   '/activity': typeof AppActivityRoute
@@ -153,14 +195,19 @@ export interface FileRoutesByTo {
   '/settings': typeof AppSettingsRoute
   '/tags': typeof AppTagsRoute
   '/users': typeof AppUsersRoute
+  '/orven-media/$': typeof OrvenMediaSplatRoute
   '/preview/$id': typeof PreviewIdRoute
   '/uploads/$': typeof UploadsSplatRoute
   '/': typeof AppIndexRoute
   '/collections/$id': typeof AppCollectionsIdRoute
   '/content/$id': typeof AppContentIdRoute
   '/content/new': typeof AppContentNewRoute
+  '/orven/media': typeof AppOrvenMediaRoute
   '/collections': typeof AppCollectionsIndexRoute
   '/content': typeof AppContentIndexRoute
+  '/orven/content/$id': typeof AppOrvenContentIdRoute
+  '/orven/content/new': typeof AppOrvenContentNewRoute
+  '/orven/content': typeof AppOrvenContentIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -175,14 +222,20 @@ export interface FileRoutesById {
   '/_app/settings': typeof AppSettingsRoute
   '/_app/tags': typeof AppTagsRoute
   '/_app/users': typeof AppUsersRoute
+  '/orven-media/$': typeof OrvenMediaSplatRoute
   '/preview/$id': typeof PreviewIdRoute
   '/uploads/$': typeof UploadsSplatRoute
   '/_app/': typeof AppIndexRoute
   '/_app/collections/$id': typeof AppCollectionsIdRoute
   '/_app/content/$id': typeof AppContentIdRoute
   '/_app/content/new': typeof AppContentNewRoute
+  '/_app/orven/content': typeof AppOrvenContentRouteWithChildren
+  '/_app/orven/media': typeof AppOrvenMediaRoute
   '/_app/collections/': typeof AppCollectionsIndexRoute
   '/_app/content/': typeof AppContentIndexRoute
+  '/_app/orven/content/$id': typeof AppOrvenContentIdRoute
+  '/_app/orven/content/new': typeof AppOrvenContentNewRoute
+  '/_app/orven/content/': typeof AppOrvenContentIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -198,13 +251,19 @@ export interface FileRouteTypes {
     | '/settings'
     | '/tags'
     | '/users'
+    | '/orven-media/$'
     | '/preview/$id'
     | '/uploads/$'
     | '/collections/$id'
     | '/content/$id'
     | '/content/new'
+    | '/orven/content'
+    | '/orven/media'
     | '/collections/'
     | '/content/'
+    | '/orven/content/$id'
+    | '/orven/content/new'
+    | '/orven/content/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/activity'
@@ -215,14 +274,19 @@ export interface FileRouteTypes {
     | '/settings'
     | '/tags'
     | '/users'
+    | '/orven-media/$'
     | '/preview/$id'
     | '/uploads/$'
     | '/'
     | '/collections/$id'
     | '/content/$id'
     | '/content/new'
+    | '/orven/media'
     | '/collections'
     | '/content'
+    | '/orven/content/$id'
+    | '/orven/content/new'
+    | '/orven/content'
   id:
     | '__root__'
     | '/_app'
@@ -236,18 +300,25 @@ export interface FileRouteTypes {
     | '/_app/settings'
     | '/_app/tags'
     | '/_app/users'
+    | '/orven-media/$'
     | '/preview/$id'
     | '/uploads/$'
     | '/_app/'
     | '/_app/collections/$id'
     | '/_app/content/$id'
     | '/_app/content/new'
+    | '/_app/orven/content'
+    | '/_app/orven/media'
     | '/_app/collections/'
     | '/_app/content/'
+    | '/_app/orven/content/$id'
+    | '/_app/orven/content/new'
+    | '/_app/orven/content/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
+  OrvenMediaSplatRoute: typeof OrvenMediaSplatRoute
   PreviewIdRoute: typeof PreviewIdRoute
   UploadsSplatRoute: typeof UploadsSplatRoute
 }
@@ -338,6 +409,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppUsersRouteImport
       parentRoute: typeof AppRoute
     }
+    '/orven-media/$': {
+      id: '/orven-media/$'
+      path: '/orven-media/$'
+      fullPath: '/orven-media/$'
+      preLoaderRoute: typeof OrvenMediaSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/preview/$id': {
       id: '/preview/$id'
       path: '/preview/$id'
@@ -387,6 +465,41 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppContentNewRouteImport
       parentRoute: typeof AppContentRoute
     }
+    '/_app/orven/content': {
+      id: '/_app/orven/content'
+      path: '/orven/content'
+      fullPath: '/orven/content'
+      preLoaderRoute: typeof AppOrvenContentRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/orven/media': {
+      id: '/_app/orven/media'
+      path: '/orven/media'
+      fullPath: '/orven/media'
+      preLoaderRoute: typeof AppOrvenMediaRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/orven/content/': {
+      id: '/_app/orven/content/'
+      path: '/'
+      fullPath: '/orven/content/'
+      preLoaderRoute: typeof AppOrvenContentIndexRouteImport
+      parentRoute: typeof AppOrvenContentRoute
+    }
+    '/_app/orven/content/$id': {
+      id: '/_app/orven/content/$id'
+      path: '/$id'
+      fullPath: '/orven/content/$id'
+      preLoaderRoute: typeof AppOrvenContentIdRouteImport
+      parentRoute: typeof AppOrvenContentRoute
+    }
+    '/_app/orven/content/new': {
+      id: '/_app/orven/content/new'
+      path: '/new'
+      fullPath: '/orven/content/new'
+      preLoaderRoute: typeof AppOrvenContentNewRouteImport
+      parentRoute: typeof AppOrvenContentRoute
+    }
   }
 }
 
@@ -420,6 +533,22 @@ const AppContentRouteWithChildren = AppContentRoute._addFileChildren(
   AppContentRouteChildren,
 )
 
+interface AppOrvenContentRouteChildren {
+  AppOrvenContentIdRoute: typeof AppOrvenContentIdRoute
+  AppOrvenContentNewRoute: typeof AppOrvenContentNewRoute
+  AppOrvenContentIndexRoute: typeof AppOrvenContentIndexRoute
+}
+
+const AppOrvenContentRouteChildren: AppOrvenContentRouteChildren = {
+  AppOrvenContentIdRoute: AppOrvenContentIdRoute,
+  AppOrvenContentNewRoute: AppOrvenContentNewRoute,
+  AppOrvenContentIndexRoute: AppOrvenContentIndexRoute,
+}
+
+const AppOrvenContentRouteWithChildren = AppOrvenContentRoute._addFileChildren(
+  AppOrvenContentRouteChildren,
+)
+
 interface AppRouteChildren {
   AppActivityRoute: typeof AppActivityRoute
   AppAuthorsRoute: typeof AppAuthorsRoute
@@ -432,6 +561,8 @@ interface AppRouteChildren {
   AppTagsRoute: typeof AppTagsRoute
   AppUsersRoute: typeof AppUsersRoute
   AppIndexRoute: typeof AppIndexRoute
+  AppOrvenContentRoute: typeof AppOrvenContentRouteWithChildren
+  AppOrvenMediaRoute: typeof AppOrvenMediaRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
@@ -446,12 +577,15 @@ const AppRouteChildren: AppRouteChildren = {
   AppTagsRoute: AppTagsRoute,
   AppUsersRoute: AppUsersRoute,
   AppIndexRoute: AppIndexRoute,
+  AppOrvenContentRoute: AppOrvenContentRouteWithChildren,
+  AppOrvenMediaRoute: AppOrvenMediaRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
+  OrvenMediaSplatRoute: OrvenMediaSplatRoute,
   PreviewIdRoute: PreviewIdRoute,
   UploadsSplatRoute: UploadsSplatRoute,
 }

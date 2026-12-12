@@ -4,6 +4,7 @@ import type { CmsRepository } from './repositories/cms-repository';
 import { createSqliteCmsRepository } from './repositories/sqlite-cms-repository.server';
 import { createLocalDiskStorage, type MediaStorage } from './storage/storage.server';
 import type { CurrentUser, Workspace } from '../lib/types';
+import { assertDemoMode } from './config.server';
 
 export const WORKSPACE_COOKIE = 'orven_workspace';
 export const SIDEBAR_COOKIE = 'sidebar_state';
@@ -27,6 +28,7 @@ let infrastructure: { repo: CmsRepository; storage: MediaStorage } | null = null
  * reload of this module picks up new repository code.
  */
 export function getInfrastructure() {
+  assertDemoMode();
   if (!infrastructure) {
     const { db } = getDatabase();
     infrastructure = {
@@ -50,6 +52,7 @@ export function resolveWorkspace(repo: CmsRepository, requestedId: string | unde
  * workspace id to a data function.
  */
 export function createServiceContext(): ServiceContext {
+  assertDemoMode();
   const { repo, storage } = getInfrastructure();
   const workspace = resolveWorkspace(repo, getCookie(WORKSPACE_COOKIE));
   const user = repo.users.get(LOCAL_USER_ID);

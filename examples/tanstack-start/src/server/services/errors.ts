@@ -1,7 +1,11 @@
 /** Expected, user-facing failures. Server functions return them as data instead of throwing. */
 export type ServiceFailure = {
   ok: false;
-  code: 'not_found' | 'conflict' | 'validation';
+  /**
+   * `unauthorized`, `forbidden` and `unavailable` occur only in connected mode: the OrvenCMS
+   * server rejected the token, denied the permission, or could not be reached.
+   */
+  code: 'not_found' | 'conflict' | 'validation' | 'unauthorized' | 'forbidden' | 'unavailable';
   message: string;
   fieldErrors?: Record<string, string>;
 };

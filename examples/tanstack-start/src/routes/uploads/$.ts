@@ -10,7 +10,12 @@ export const Route = createFileRoute('/uploads/$')({
     handlers: {
       GET: async ({ params }) => {
         const key = params._splat ?? '';
-        const [{ getInfrastructure }] = await Promise.all([import('@/server/context.server')]);
+        const [{ getInfrastructure }, { getShowcaseMode }] = await Promise.all([
+          import('@/server/context.server'),
+          import('@/server/config.server'),
+        ]);
+        // Connected mode serves media from the OrvenCMS server, never from local disk.
+        if (getShowcaseMode() !== 'demo') return new Response('Not found', { status: 404 });
         const { repo, storage } = getInfrastructure();
         const media = repo.media.findByStorageKey(key);
         if (!media) return new Response('Not found', { status: 404 });

@@ -19,8 +19,8 @@ import { HotkeyKeys, resolveBinding } from '@/components/app/hotkey-kbd';
 import { StatusBadge } from '@/components/app/status-badge';
 import { searchQuery } from '@/lib/queries';
 import { searchTerms } from '@/lib/search-terms';
-import type { SearchHit } from '@/lib/types';
-import { NAV_GROUPS } from './nav';
+import type { SearchHit, ShellData } from '@/lib/types';
+import { navGroups } from './nav';
 
 interface PaletteContextValue {
   open: boolean;
@@ -63,7 +63,13 @@ const HIT_GROUPS: { kind: SearchHit['kind']; heading: string }[] = [
  *   and the keyboard can never disagree;
  * - workspace search, a server function queried once typing pauses (Pacer debounce, 200 ms).
  */
-export function CommandPalette({ workspaceId }: { workspaceId: string }) {
+export function CommandPalette({
+  workspaceId,
+  mode,
+}: {
+  workspaceId: string;
+  mode: ShellData['mode'];
+}) {
   const { open, setOpen } = useCommandPalette();
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
@@ -73,7 +79,12 @@ export function CommandPalette({ workspaceId }: { workspaceId: string }) {
     (state) => ({ isPending: state.isPending }),
   );
   const term = debouncedQuery.trim();
-  const search = useQuery({ ...searchQuery(workspaceId, term), enabled: open && term.length >= 2 });
+  // Connected mode: OrvenCMS has no search API, so the palette offers navigation and commands.
+  const demo = mode === 'demo';
+  const search = useQuery({
+    ...searchQuery(workspaceId, term),
+    enabled: open && term.length >= 2 && demo,
+  });
   const hotkeyList = useAppHotkeyList();
 
   const needle = query.trim().toLowerCase();
@@ -85,10 +96,12 @@ export function CommandPalette({ workspaceId }: { workspaceId: string }) {
       item.registrations.some((r) => r.status === 'active') &&
       matches(item.appHotkey.meta?.name ?? item.appHotkey.id),
   );
-  const navItems = NAV_GROUPS.flatMap((g) => g.items).filter((item) => matches(item.label));
-  const hits = term.length >= 2 ? (search.data ?? []) : [];
+  const navItems = navGroups(mode)
+    .flatMap((g) => g.items)
+    .filter((item) => matches(item.label));
+  const hits = demo && term.length >= 2 ? (search.data ?? []) : [];
   const terms = searchTerms(term);
-  const searching = term.length >= 2 && (search.isFetching || debouncer.state.isPending);
+  const searching = demo && term.length >= 2 && (search.isFetching || debouncer.state.isPending);
 
   const close = () => {
     setOpen(false);
@@ -122,7 +135,13 @@ export function CommandPalette({ workspaceId }: { workspaceId: string }) {
       className="max-w-xl"
     >
       <Command filter={false} query={query} onQueryChange={(next) => setQuery(next)}>
-        <CommandInput placeholder="Search entries, media, collections, or type a command…" />
+        <CommandInput
+          placeholder={
+            demo
+              ? 'Search entries, media, collections, or type a command…'
+              : 'Go to a page or run a command…'
+          }
+        />
         <CommandList className="max-h-[min(60vh,28rem)]">
           <CommandEmpty>
             {searching ? 'Searching…' : needle ? `Nothing matches “${query.trim()}”.` : null}

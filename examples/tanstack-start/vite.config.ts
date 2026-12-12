@@ -1,4 +1,4 @@
-import { defineConfig, type PluginOption } from 'vite';
+import { defaultServerConditions, defineConfig, type PluginOption } from 'vite';
 import { devtools } from '@tanstack/devtools-vite';
 import { tanstackStart } from '@tanstack/react-start/plugin/vite';
 import viteReact from '@vitejs/plugin-react';
@@ -26,14 +26,23 @@ if (runtime === 'redact') {
   plugins.push(redact({ preset: 'full' }));
 }
 
+/**
+ * `@orven/sdk` is linked from the monorepo (`link:../../packages/sdk`) and exports its TypeScript
+ * source under the `@orven/source` condition, as every OrvenCMS package does. The SDK runs only on
+ * the server (server functions), so only the SSR environment needs the condition.
+ */
+const SDK_CONDITIONS = ['@orven/source'];
+
 export default defineConfig({
   resolve: { tsconfigPaths: true },
   define: {
     'import.meta.env.VITE_ORVEN_RUNTIME': JSON.stringify(runtime),
   },
-  ssr:
-    runtime === 'redact'
+  ssr: {
+    resolve: { conditions: [...SDK_CONDITIONS, ...defaultServerConditions] },
+    ...(runtime === 'redact'
       ? { noExternal: true, external: ['better-sqlite3'] }
-      : { external: ['better-sqlite3'] },
+      : { external: ['better-sqlite3'] }),
+  },
   plugins,
 });

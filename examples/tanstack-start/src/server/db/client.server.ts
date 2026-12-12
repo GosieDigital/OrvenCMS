@@ -5,6 +5,7 @@ import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import * as schema from './schema';
 import { seedDatabase } from '../seed/seed.server';
+import { assertDemoMode } from '../config.server';
 
 export type Db = BetterSQLite3Database<typeof schema>;
 
@@ -53,6 +54,8 @@ const globalForDb = globalThis as typeof globalThis & { __orvenDb?: DatabaseHand
  * clean checkout; `pnpm db:seed --reset` rebuilds it on demand.
  */
 export function getDatabase(): DatabaseHandle {
+  // Connected mode never opens (or seeds) the local SQLite file.
+  assertDemoMode();
   if (!globalForDb.__orvenDb) {
     const path = resolveDatabasePath();
     const isNew = !existsSync(path);

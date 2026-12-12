@@ -73,7 +73,7 @@ export function AppHeader({ shell }: { shell: ShellData }) {
       >
         <SearchIcon />
       </Button>
-      <Notifications workspaceId={shell.workspace.id} />
+      {shell.mode === 'demo' ? <Notifications workspaceId={shell.workspace.id} /> : null}
       <ThemeMenu />
       <UserMenu shell={shell} />
     </header>
@@ -92,7 +92,8 @@ function WorkspaceSwitcher({ shell }: { shell: ShellData }) {
       // Every cached query belongs to the old workspace.
       queryClient.clear();
       // Detail pages (an entry, a collection) don't exist in the other workspace.
-      const section = `/${pathname.split('/')[1] ?? ''}`;
+      const [first = '', second = ''] = pathname.split('/').slice(1);
+      const section = first === 'orven' ? `/orven/${second}` : `/${first}`;
       await navigate({ to: section === '/' ? '/' : section });
       await router.invalidate();
       toast.success(`Switched to ${workspace.name}`);

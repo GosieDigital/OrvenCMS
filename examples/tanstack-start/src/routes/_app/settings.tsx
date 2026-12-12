@@ -34,31 +34,43 @@ import { lookupsQuery, settingsQuery, shellQuery } from '@/lib/queries';
 import { qk } from '@/lib/query-keys';
 import { THEMES, useTheme } from '@/lib/theme';
 import type { Theme } from '@/lib/theme';
+import type { ShellData } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { resetDemoDataFn, updateSettingsFn } from '@/server/functions/workspace.functions';
 
 export const Route = createFileRoute('/_app/settings')({
   loader: ({ context }) =>
-    Promise.all([
-      context.queryClient.ensureQueryData(settingsQuery(context.workspaceId)),
-      context.queryClient.ensureQueryData(lookupsQuery(context.workspaceId)),
-    ]),
+    // Workspace settings and demo data exist only in the local demo.
+    context.mode === 'demo'
+      ? Promise.all([
+          context.queryClient.ensureQueryData(settingsQuery(context.workspaceId)),
+          context.queryClient.ensureQueryData(lookupsQuery(context.workspaceId)),
+        ])
+      : undefined,
   staticData: { crumb: 'Settings' },
   head: () => ({ meta: [{ title: 'Settings · OrvenCMS' }] }),
   pendingComponent: PageSkeleton,
   component: SettingsPage,
 });
 
-const SECTIONS = [
+const DEMO_SECTIONS = [
   { id: 'workspace', label: 'Workspace' },
   { id: 'appearance', label: 'Appearance' },
   { id: 'shortcuts', label: 'Keyboard shortcuts' },
   { id: 'data', label: 'Demo data' },
 ] as const;
 
+const CONNECTED_SECTIONS = [
+  { id: 'connection', label: 'Connection' },
+  { id: 'appearance', label: 'Appearance' },
+  { id: 'shortcuts', label: 'Keyboard shortcuts' },
+] as const;
+
 function SettingsPage() {
-  const { workspaceId } = Route.useRouteContext();
-  const settings = useQuery(settingsQuery(workspaceId));
+  const { workspaceId, mode, shell } = Route.useRouteContext();
+  const demo = mode === 'demo';
+  const settings = useQuery({ ...settingsQuery(workspaceId), enabled: demo });
+  const sections = demo ? DEMO_SECTIONS : CONNECTED_SECTIONS;
   const hash = useLocation({ select: (location) => location.hash });
 
   // Deep links such as /settings#shortcuts scroll to the section once it has rendered.
@@ -70,12 +82,16 @@ function SettingsPage() {
     <Page>
       <PageHeader
         title="Settings"
-        description="Workspace details for everyone, and preferences for this browser."
+        description={
+          demo
+            ? 'Workspace details for everyone, and preferences for this browser.'
+            : 'The OrvenCMS connection, and preferences for this browser.'
+        }
       />
       <div className="grid gap-10 lg:grid-cols-[12rem_minmax(0,1fr)]">
         <nav aria-label="Settings sections" className="hidden lg:block">
           <ul className="sticky top-20 flex flex-col gap-1 text-sm">
-            {SECTIONS.map((section) => (
+            {sections.map((section) => (
               <li key={section.id}>
                 <a
                   href={`#${section.id}`}
@@ -91,17 +107,31 @@ function SettingsPage() {
           </ul>
         </nav>
         <div className="flex min-w-0 flex-col gap-12">
-          <Section
-            id="workspace"
-            title="Workspace"
-            description="Shared by everyone in this workspace."
-          >
-            {settings.isError ? (
-              <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />
-            ) : settings.data ? (
-              <WorkspaceForm key={workspaceId} initial={settings.data} workspaceId={workspaceId} />
-            ) : null}
-          </Section>
+          {demo ? (
+            <Section
+              id="workspace"
+              title="Workspace"
+              description="Shared by everyone in this workspace."
+            >
+              {settings.isError ? (
+                <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />
+              ) : settings.data ? (
+                <WorkspaceForm
+                  key={workspaceId}
+                  initial={settings.data}
+                  workspaceId={workspaceId}
+                />
+              ) : null}
+            </Section>
+          ) : (
+            <Section
+              id="connection"
+              title="Connection"
+              description="Set on the server (ORVEN_SHOWCASE_MODE, ORVEN_API_URL, ORVEN_TOKEN). The token never reaches the browser."
+            >
+              <ConnectionDetails shell={shell} />
+            </Section>
+          )}
           <Section id="appearance" title="Appearance" description="Stored in this browser only.">
             <ThemeSetting />
           </Section>
@@ -112,16 +142,43 @@ function SettingsPage() {
           >
             <ShortcutSettings />
           </Section>
-          <Section
-            id="data"
-            title="Demo data"
-            description="This example runs on a local SQLite file. Resetting restores the seeded workspaces."
-          >
-            <ResetData />
-          </Section>
+          {demo ? (
+            <Section
+              id="data"
+              title="Demo data"
+              description="This example runs on a local SQLite file. Resetting restores the seeded workspaces."
+            >
+              <ResetData />
+            </Section>
+          ) : null}
         </div>
       </div>
     </Page>
+  );
+}
+
+function ConnectionDetails({ shell }: { shell: ShellData }) {
+  const connection = shell.connection;
+  if (!connection) return null;
+  return (
+    <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
+      <dt className="text-muted-foreground">Server</dt>
+      <dd className="font-mono">{connection.apiHost}</dd>
+      <dt className="text-muted-foreground">Organization</dt>
+      <dd>{shell.workspace.name}</dd>
+      <dt className="text-muted-foreground">Locale</dt>
+      <dd className="font-mono">{connection.locale}</dd>
+      <dt className="text-muted-foreground">Roles</dt>
+      <dd>{connection.roles.join(', ') || 'none'}</dd>
+      <dt className="text-muted-foreground">Permissions</dt>
+      <dd className="flex flex-wrap gap-1">
+        {connection.permissions.map((permission) => (
+          <span key={permission} className="border border-border px-1.5 py-0.5 font-mono text-xs">
+            {permission}
+          </span>
+        ))}
+      </dd>
+    </dl>
   );
 }
 

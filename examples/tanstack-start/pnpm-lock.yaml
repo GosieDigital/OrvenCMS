@@ -17,6 +17,9 @@ importers:
       '@fontsource/ibm-plex-mono':
         specifier: ^5.3.2
         version: 5.3.2
+      '@orven/sdk':
+        specifier: link:../../packages/sdk
+        version: link:../../packages/sdk
       '@tanstack/highlight':
         specifier: ^1.2.12
         version: 1.2.12

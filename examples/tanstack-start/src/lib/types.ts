@@ -26,10 +26,20 @@ export interface CurrentUser {
 }
 
 export interface ShellData {
+  /** Chosen by trusted server configuration (ORVEN_SHOWCASE_MODE), never by the client. */
+  mode: 'demo' | 'connected';
+  /** In connected mode: an OrvenCMS organization, shown as a workspace. */
   workspace: Workspace;
   workspaces: Workspace[];
   user: CurrentUser;
   sidebarOpen: boolean;
+  /** Connected mode only: what the OrvenCMS server reports for the configured token. */
+  connection: {
+    apiHost: string;
+    locale: string;
+    roles: string[];
+    permissions: string[];
+  } | null;
 }
 
 export interface ContentListQuery {

@@ -67,12 +67,13 @@ export const Route = createFileRoute('/_app/developer')({
 
 function DeveloperPage() {
   const { tab = 'overview' } = Route.useSearch();
+  const { mode } = Route.useRouteContext();
   const active = TABS.find((t) => t.id === tab) ?? TABS[0];
   return (
     <Page>
       <PageHeader
         title="Developer Tools"
-        description="Working demonstrations of the libraries behind this CMS. Each section runs against the live app."
+        description={`Working demonstrations of the libraries behind this CMS. Each section runs against the live app. Mode: ${mode === 'demo' ? 'local demo (SQLite)' : 'connected (OrvenCMS through @orven/sdk)'}.`}
       />
       <div className="grid gap-8 lg:grid-cols-[12rem_minmax(0,1fr)]">
         <nav aria-label="Developer tools sections">

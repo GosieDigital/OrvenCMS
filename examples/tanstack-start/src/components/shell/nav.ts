@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { FileRoutesByTo } from '@/routeTree.gen';
+import type { ShellData } from '@/lib/types';
 
 export interface NavItem {
   label: string;
@@ -55,3 +56,28 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
 ];
+
+/**
+ * Connected mode shows only what OrvenCMS offers through its API: entries and media. Collections,
+ * categories, tags, authors, users and the activity log exist only in the local demo.
+ */
+export const CONNECTED_NAV_GROUPS: NavGroup[] = [
+  {
+    label: 'Organization',
+    items: [
+      { label: 'Overview', to: '/', icon: LayoutDashboardIcon, exact: true },
+      { label: 'Content', to: '/orven/content', icon: FileTextIcon },
+      { label: 'Media Library', to: '/orven/media', icon: ImageIcon },
+    ],
+  },
+  {
+    label: 'System',
+    items: [
+      { label: 'Developer Tools', to: '/developer', icon: TerminalSquareIcon },
+      { label: 'Settings', to: '/settings', icon: SettingsIcon },
+    ],
+  },
+];
+
+export const navGroups = (mode: ShellData['mode']): NavGroup[] =>
+  mode === 'connected' ? CONNECTED_NAV_GROUPS : NAV_GROUPS;

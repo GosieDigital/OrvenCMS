@@ -1,4 +1,4 @@
-import { Outlet, createFileRoute } from '@tanstack/react-router';
+import { Outlet, createFileRoute, redirect } from '@tanstack/react-router';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import { AppSidebar } from '@/components/shell/app-sidebar';
@@ -8,11 +8,35 @@ import { CommandPalette, CommandPaletteProvider } from '@/components/shell/comma
 import { ShortcutsDialog, ShortcutsDialogProvider } from '@/components/shell/shortcuts-dialog';
 import { shellQuery } from '@/lib/queries';
 
+/**
+ * Each mode reaches only its own pages. The mode comes from the server (shell query), and the
+ * server functions enforce it again, so this is navigation convenience, not the security
+ * boundary: demo routes map to their connected counterparts and back.
+ */
+const DEMO_TO_CONNECTED: [
+  RegExp,
+  '/orven/content/new' | '/orven/content' | '/orven/media' | '/',
+][] = [
+  [/^\/content\/new\/?$/, '/orven/content/new'],
+  [/^\/content(\/.*)?$/, '/orven/content'],
+  [/^\/media\/?$/, '/orven/media'],
+  [/^\/(collections|categories|tags|authors|users|activity)(\/.*)?$/, '/'],
+];
+const CONNECTED_TO_DEMO: [RegExp, '/content/new' | '/content' | '/media' | '/'][] = [
+  [/^\/orven\/content\/new\/?$/, '/content/new'],
+  [/^\/orven\/content(\/.*)?$/, '/content'],
+  [/^\/orven\/media\/?$/, '/media'],
+  [/^\/orven(\/.*)?$/, '/'],
+];
+
 /** Pathless layout: the editorial shell (sidebar, header, palette) around every workspace page. */
 export const Route = createFileRoute('/_app')({
-  beforeLoad: async ({ context }) => {
+  beforeLoad: async ({ context, location }) => {
     const shell = await context.queryClient.ensureQueryData(shellQuery);
-    return { shell, workspaceId: shell.workspace.id };
+    const map = shell.mode === 'connected' ? DEMO_TO_CONNECTED : CONNECTED_TO_DEMO;
+    const target = map.find(([pattern]) => pattern.test(location.pathname))?.[1];
+    if (target) throw redirect({ to: target, replace: true });
+    return { shell, workspaceId: shell.workspace.id, mode: shell.mode };
   },
   component: AppLayout,
 });
@@ -37,7 +61,7 @@ function AppLayout() {
             </main>
           </SidebarInset>
           <GlobalHotkeys />
-          <CommandPalette workspaceId={shell.workspace.id} />
+          <CommandPalette workspaceId={shell.workspace.id} mode={shell.mode} />
           <ShortcutsDialog />
         </SidebarProvider>
       </ShortcutsDialogProvider>

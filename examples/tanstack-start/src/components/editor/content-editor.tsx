@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useSettledSubmit } from '@/hooks/use-settled-submit';
 import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
@@ -109,6 +110,9 @@ function emptyDraft(defaults: EditorDefaults): ContentDraft {
   };
 }
 
+type SubmitMeta = { intent: ContentIntent; scheduledFor: string | null };
+const DEFAULT_SUBMIT_META: SubmitMeta = { intent: 'save', scheduledFor: null };
+
 const INTENT_TOAST: Record<ContentIntent, string> = {
   save: 'Saved',
   publish: 'Published',
@@ -197,7 +201,7 @@ export function ContentEditor({
     formId: 'content-editor',
     defaultValues: entry ? toDraft(entry) : emptyDraft(defaults),
     validators: { onChange: contentDraftSchema },
-    onSubmitMeta: { intent: 'save' as ContentIntent, scheduledFor: null as string | null },
+    onSubmitMeta: DEFAULT_SUBMIT_META,
     listeners: {
       onChange: ({ formApi }) => {
         if (!formApi.state.isDefaultValue) writeRecovery(formApi.state.values);
@@ -254,39 +258,11 @@ export function ContentEditor({
   const isSubmitting = useStore(form.store, (s) => s.isSubmitting);
   const dirty = !isDefault;
 
-  /**
-   * While an async validator is pending (the debounced slug check), TanStack Form reports
-   * `canSubmit: false` and a first submit attempt is dropped without an error. Saving right
-   * after typing a title is common (Mod+S), so wait for validation to settle first.
-   */
-  const isPending = () => form.state.isFieldsValidating || form.state.isValidating;
-  const validationSettled = (): Promise<void> =>
-    new Promise((resolve) => {
-      if (!isPending()) {
-        resolve();
-        return;
-      }
-      const subscription = form.store.subscribe(() => {
-        if (!isPending()) finish();
-      });
-      const timeout = window.setTimeout(finish, 5000);
-      function finish() {
-        window.clearTimeout(timeout);
-        subscription.unsubscribe();
-        resolve();
-      }
-    });
-
-  const awaitingValidation = useRef(false);
-  const submit = (intent: ContentIntent, scheduledFor: string | null = null) => {
-    if (isSubmitting || awaitingValidation.current) return;
-    awaitingValidation.current = true;
-    void validationSettled()
-      .finally(() => {
-        awaitingValidation.current = false;
-      })
-      .then(() => form.handleSubmit({ intent, scheduledFor }));
-  };
+  const submitSettled = useSettledSubmit(form, isSubmitting, (meta: SubmitMeta) =>
+    form.handleSubmit(meta),
+  );
+  const submit = (intent: ContentIntent, scheduledFor: string | null = null) =>
+    submitSettled({ intent, scheduledFor });
 
   /* Offer to restore a newer local copy (crash, closed tab). Read after mount: localStorage. */
   useEffect(() => {

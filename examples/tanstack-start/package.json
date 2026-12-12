@@ -34,6 +34,7 @@
     "@fontsource-variable/hanken-grotesk": "^5.3.1",
     "@fontsource-variable/newsreader": "^5.3.1",
     "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@orven/sdk": "link:../../packages/sdk",
     "@tanstack/highlight": "^1.2.12",
     "@tanstack/markdown": "^1.2.1",
     "@tanstack/react-form": "^1.33.6",

@@ -12,15 +12,19 @@ import { WeeklyBars } from '@/components/dashboard/weekly-bars';
 import { describeActivity } from '@/components/shell/app-header';
 import { CONTENT_STATUSES, CONTENT_STATUS_LABELS, CONTENT_TYPE_LABELS } from '@/lib/domain';
 import { formatCompact, formatDateTime, formatNumber } from '@/lib/format';
-import { dashboardQuery, shellQuery } from '@/lib/queries';
+import { dashboardQuery, orvenOverviewQuery, shellQuery } from '@/lib/queries';
+import { ConnectedOverview } from '@/components/orven/connected-overview';
 import type { ContentListRow } from '@/lib/types';
 
 export const Route = createFileRoute('/_app/')({
-  loader: ({ context }) => context.queryClient.ensureQueryData(dashboardQuery(context.workspaceId)),
+  loader: ({ context }) =>
+    context.mode === 'connected'
+      ? context.queryClient.ensureQueryData(orvenOverviewQuery(context.workspaceId))
+      : context.queryClient.ensureQueryData(dashboardQuery(context.workspaceId)),
   staticData: { crumb: 'Overview' },
   head: () => ({ meta: [{ title: 'Overview · OrvenCMS' }] }),
   pendingComponent: PageSkeleton,
-  component: Overview,
+  component: OverviewPage,
 });
 
 function Section({
@@ -96,6 +100,11 @@ const SeeAll = ({
     <ArrowRightIcon className="size-3" />
   </Link>
 );
+
+function OverviewPage() {
+  const { workspaceId, mode } = Route.useRouteContext();
+  return mode === 'connected' ? <ConnectedOverview org={workspaceId} /> : <Overview />;
+}
 
 function Overview() {
   const { workspaceId } = Route.useRouteContext();

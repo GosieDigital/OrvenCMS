@@ -15,7 +15,7 @@ import {
 } from '@/components/ui/sidebar';
 import { AppHotkeyKbd } from '@/components/app/hotkey-kbd';
 import type { ShellData } from '@/lib/types';
-import { NAV_GROUPS } from './nav';
+import { navGroups } from './nav';
 
 export function AppSidebar({ shell }: { shell: ShellData }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
@@ -45,7 +45,7 @@ export function AppSidebar({ shell }: { shell: ShellData }) {
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>
-        {NAV_GROUPS.map((group) => (
+        {navGroups(shell.mode).map((group) => (
           <SidebarGroup key={group.label}>
             <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
             <SidebarGroupContent>
