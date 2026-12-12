@@ -201,10 +201,15 @@ export function checkWorkflows(workflows) {
 export function checkRuleset(ruleset, availableJobs) {
   const problems = [];
   const rule = (type) => ruleset.rules?.find((r) => r.type === type);
+  const TOP_LEVEL = ['name', 'target', 'enforcement', 'bypass_actors', 'conditions', 'rules'];
+  for (const key of Object.keys(ruleset)) {
+    if (!TOP_LEVEL.includes(key)) problems.push(`unsupported top-level property "${key}"`);
+  }
+  if (typeof ruleset.name !== 'string' || ruleset.name === '') problems.push('name is required');
   if (ruleset.enforcement !== 'active') problems.push('enforcement must be "active"');
   if (ruleset.target !== 'branch') problems.push('target must be "branch"');
-  if (JSON.stringify(ruleset.conditions?.ref_name?.include) !== '["~DEFAULT_BRANCH"]')
-    problems.push('the ruleset must target ~DEFAULT_BRANCH');
+  if (JSON.stringify(ruleset.conditions?.ref_name?.include) !== '["refs/heads/main"]')
+    problems.push('the ruleset must target exactly refs/heads/main');
   if ((ruleset.conditions?.ref_name?.exclude ?? []).length > 0)
     problems.push('ref_name.exclude must be empty');
   const types = (ruleset.rules ?? []).map((r) => r.type);
@@ -223,9 +228,13 @@ export function checkRuleset(ruleset, availableJobs) {
       problems.push('pull_request.allowed_merge_methods must be ["squash"]');
     if (
       !Number.isInteger(pr.required_approving_review_count) ||
-      pr.required_approving_review_count < 0
+      pr.required_approving_review_count < 0 ||
+      pr.required_approving_review_count > 10
     )
-      problems.push('pull_request.required_approving_review_count must be an integer >= 0');
+      problems.push('pull_request.required_approving_review_count must be an integer from 0 to 10');
+    for (const flag of ['require_code_owner_review', 'require_last_push_approval']) {
+      if (typeof pr[flag] !== 'boolean') problems.push(`pull_request.${flag} must be a boolean`);
+    }
     if (pr.dismiss_stale_reviews_on_push !== true)
       problems.push('pull_request.dismiss_stale_reviews_on_push must be true');
     if (pr.required_approving_review_count >= 1 && pr.require_last_push_approval !== true)

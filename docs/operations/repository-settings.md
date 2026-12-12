@@ -62,7 +62,14 @@ admin rights on the repository (the owner has them).
 
 ## 2. Branch ruleset (D1)
 
-The reviewed source of the ruleset is [`.github/rulesets/main.json`](../../.github/rulesets/main.json).
+**Purpose:** protect `main` so that every change arrives through a reviewed, green pull request.
+Nobody can push to `main` directly, rewrite its history, or delete it.
+
+**File:** [`.github/rulesets/main.json`](../../.github/rulesets/main.json). It is a repository
+ruleset (Settings → Rules → Rulesets), not classic branch protection. It is plain JSON in the shape
+of the REST body of "Create a repository ruleset": no `id`, `source` or `node_id`, no bypass actors,
+and no user or team IDs.
+
 `pnpm check:ruleset` (also run by CI) fails if the file loses one of the protections below, or if a
 required check no longer names a workflow job. It reads every file in `.github/workflows/`, not only
 `ci.yml`. It also fails if a workflow change could switch a required check off or leave it unable
@@ -84,29 +91,62 @@ On the ruleset side, it fails if:
 - stale approvals are no longer dismissed on push;
 - the approval count is not a whole number of zero or more;
 - approvals are required but approval of the most recent push is not;
-- a required check is listed twice.
+- a required check is listed twice;
+- the target is anything other than exactly `refs/heads/main`, or `exclude` is not empty;
+- a required `pull_request` parameter is missing, or the file has a top-level property that the
+  GitHub ruleset API does not accept (such as an exported `id`).
 
-| Rule                   | Setting                                                                                                                                                                                                                                               |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Target                 | Default branch (`main`)                                                                                                                                                                                                                               |
-| Bypass list            | Empty: nobody, including administrators, can push directly                                                                                                                                                                                            |
-| Restrict deletions     | On                                                                                                                                                                                                                                                    |
-| Block force pushes     | On                                                                                                                                                                                                                                                    |
-| Require linear history | On                                                                                                                                                                                                                                                    |
-| Require a pull request | On; 0 required approvals (see section 1); dismiss stale approvals on push; all conversations resolved; squash only                                                                                                                                    |
-| Required status checks | `Lint, typecheck, unit tests, build`, `Integration tests (PostgreSQL)`, `End-to-end tests (Playwright)`, `Docker image (build, smoke, scan)`, all from GitHub Actions (app id 15368, so another app cannot satisfy them); branches must be up to date |
+| Rule (JSON `type`)                      | Setting in the file                                                                                                                                                                                                                                                               |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Target (`conditions.ref_name`)          | `include: ["refs/heads/main"]`, `exclude: []`: only the `main` branch                                                                                                                                                                                                             |
+| Enforcement                             | `active` (not `evaluate`, which needs GitHub Enterprise, and not `disabled`)                                                                                                                                                                                                      |
+| Bypass list (`bypass_actors`)           | Empty: nobody, administrators included, can bypass a rule. The AI reviewer is not and cannot be a bypass actor                                                                                                                                                                    |
+| Restrict deletions (`deletion`)         | On: `main` cannot be deleted                                                                                                                                                                                                                                                      |
+| Block force pushes (`non_fast_forward`) | On: history on `main` cannot be rewritten                                                                                                                                                                                                                                         |
+| Require linear history                  | On (matches squash-only merges)                                                                                                                                                                                                                                                   |
+| Require a pull request                  | On: changes reach `main` only through a pull request, so direct pushes are refused. 0 required approvals (section 1). Stale approvals are dismissed on push, all review conversations must be resolved, and merges are squash only. Code-owner review is off (no CODEOWNERS file) |
+| Require status checks                   | The four checks below, each bound to GitHub Actions (`integration_id` 15368), so a check with the same name from another app does not count. The branch must be up to date with `main` (`strict`), and checks are also required when the branch is created                        |
 
-The Docker job (D3) was added to the file by the pull request that introduced it. The
-`required_status_checks` entry in the file is the authoritative list. If the ruleset was already
-imported, update it (step 3) so GitHub requires the Docker check as well.
+**Required status checks** are the exact check-run names that GitHub reports for these jobs; they
+were read from the check runs on `main`:
 
-**Apply:**
+| Context                              | Workflow file                  | Job           |
+| ------------------------------------ | ------------------------------ | ------------- |
+| `Lint, typecheck, unit tests, build` | `.github/workflows/ci.yml`     | `quality`     |
+| `Integration tests (PostgreSQL)`     | `.github/workflows/ci.yml`     | `integration` |
+| `End-to-end tests (Playwright)`      | `.github/workflows/ci.yml`     | `e2e`         |
+| `Docker image (build, smoke, scan)`  | `.github/workflows/docker.yml` | `image`       |
 
-1. Open GitHub → the repository → Settings → Rules → Rulesets → New ruleset → **Import a ruleset**.
-2. Choose `.github/rulesets/main.json` from a checkout of `main`, review the imported rules, and
-   click **Create**.
-3. When the file changes later (for example the Docker check is added), edit the existing ruleset to
-   match it, or delete it and import the file again. Do not keep two rulesets with different lists.
+**Not added on purpose:** "Restrict updates" (`update`) lets only bypass actors push to `main`.
+With no bypass actors, it would most likely block pull request merges as well. The pull request
+rule already refuses direct pushes.
+
+**What GitHub cannot enforce here:**
+
+- **The Orven-PR-Reviewer approval.** The AI reviewer has no GitHub identity, so its APPROVE is not
+  a GitHub approval and can never count toward `required_approving_review_count`. Its approval on
+  the exact final commit stays a mandatory project process rule, checked by the maintainer before
+  merging.
+- **The human-approval rule for a second maintainer.** It is not automatic: someone has to change
+  the count in the file (section 1).
+- **Ruleset edits by admins.** The bypass list is empty, but repository admins and organization
+  owners can still edit or disable the ruleset in Settings.
+
+**Import (owner action; the automation cannot write settings):**
+
+1. Open the OrvenCMS GitHub repository (`GosieDigital/OrvenCMS`).
+2. Go to Settings → Rules → Rulesets.
+3. Open the **New ruleset** dropdown and select **Import a ruleset**.
+4. Upload `.github/rulesets/main.json` from a checkout of `main`.
+5. Review the imported rules and click **Create**. The file sets enforcement to `active`. If the
+   ruleset page still shows "Disabled" or "Evaluate", set **Enforcement status** to **Active** and
+   save.
+6. Check that the target shows exactly the branch `main`, and that the bypass list is empty.
+7. Check that all four required checks are listed with the GitHub Actions source.
+8. Run the read-back in section 4. The ruleset counts as active only when that read-back shows it.
+
+When the file changes later, edit the existing ruleset to match it, or delete it and import the file
+again. Do not keep two rulesets with different lists.
 
 ## 3. Repository and security settings (D1, D2)
 
@@ -140,6 +180,8 @@ gh api repos/$R --jq '{allow_squash_merge, allow_merge_commit, allow_rebase_merg
 gh api repos/$R/vulnerability-alerts -i | head -1          # 204 = alerts enabled, 404 = disabled
 gh api repos/$R/rulesets --jq '.[] | {id, name, enforcement}'
 gh api repos/$R/rules/branches/main --jq '[.[] | .type]'   # rules effective on main
+ID=$(gh api repos/$R/rulesets --jq '.[] | select(.name == "main protection") | .id')
+gh api repos/$R/rulesets/$ID --jq '{enforcement, conditions, bypass_actors, checks: [.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context]}'
 gh api repos/$R/actions/permissions/workflow
 ```
 
@@ -147,8 +189,11 @@ Expected:
 
 - `security_and_analysis.secret_scanning`, `secret_scanning_push_protection` and
   `dependabot_security_updates` are all `enabled`.
+- `rulesets` lists `main protection` with enforcement `active`.
 - `rules/branches/main` lists `deletion`, `non_fast_forward`, `required_linear_history`,
   `pull_request` and `required_status_checks`.
+- The ruleset's details (the `rulesets/$ID` command above) show the target `refs/heads/main`, no bypass actors,
+  and exactly the four contexts of section 2.
 - `default_workflow_permissions` is `read` and `can_approve_pull_request_reviews` is `false`.
 
 **Functional checks:**

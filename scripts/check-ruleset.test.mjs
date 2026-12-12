@@ -86,6 +86,19 @@ test('weakening the ruleset fails', () => {
     [(r) => (r.enforcement = 'evaluate'), /enforcement/],
     [(r) => (r.target = 'tag'), /target must be "branch"/],
     [(r) => (r.conditions.ref_name.exclude = ['refs/heads/main']), /exclude must be empty/],
+    [(r) => (r.conditions.ref_name.include = ['~DEFAULT_BRANCH']), /refs\/heads\/main/],
+    [(r) => (r.conditions.ref_name.include = ['~ALL']), /refs\/heads\/main/],
+    [
+      (r) => (r.conditions.ref_name.include = ['refs/heads/main', 'refs/heads/release']),
+      /refs\/heads\/main/,
+    ],
+    [(r) => (r.id = 1), /unsupported top-level property "id"/],
+    [(r) => delete r.name, /name is required/],
+    [
+      (r) =>
+        delete r.rules.find((x) => x.type === 'pull_request').parameters.require_code_owner_review,
+      /require_code_owner_review must be a boolean/,
+    ],
     [
       (r) =>
         r.rules
@@ -111,6 +124,14 @@ test('weakening the ruleset fails', () => {
       (r) =>
         (r.rules.find((x) => x.type === 'pull_request').parameters.required_approving_review_count =
           -1),
+      /required_approving_review_count/,
+    ],
+    [
+      (r) => {
+        const pr = r.rules.find((x) => x.type === 'pull_request').parameters;
+        pr.required_approving_review_count = 11;
+        pr.require_last_push_approval = true;
+      },
       /required_approving_review_count/,
     ],
     [
