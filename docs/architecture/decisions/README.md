@@ -22,6 +22,8 @@ Significant architecture decisions are recorded here in a lightweight
 | [0015](0015-dish-publication.md)                     | Dish publication model                                   | Accepted |
 | [0016](0016-container-supply-chain-and-docker-ci.md) | Container supply chain and Docker CI                     | Accepted |
 | [0017](0017-hospitality-lifecycle.md)                | Organization, brand and location lifecycle               | Accepted |
+| [0020](0020-user-session-list-and-revoke.md)         | Users list and revoke their own sessions (U2)            | Proposed |
+| [0021](0021-session-deadlines-in-the-api.md)         | Session deadlines in the API (U3)                        | Proposed |
 
 To propose a change, add a new ADR with the next number and status `Proposed`. When it replaces an
 earlier decision, mark the old ADR `Superseded by NNNN` instead of rewriting it.
