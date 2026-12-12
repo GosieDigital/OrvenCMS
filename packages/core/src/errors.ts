@@ -26,18 +26,26 @@ export interface ValidationIssue {
 
 export interface OrvenErrorOptions {
   cause?: unknown;
+  /** Internal context for logs and callers in-process. Never sent to API clients as a whole. */
   details?: Record<string, unknown>;
+  /**
+   * Stable, machine-readable refinement of `code` (snake_case), e.g. `slug_taken` for a
+   * `conflict`. Part of the public API contract: transports expose it to clients.
+   */
+  reason?: string;
 }
 
 export class OrvenError extends Error {
   readonly code: ErrorCode;
   readonly details: Record<string, unknown> | undefined;
+  readonly reason: string | undefined;
 
   constructor(code: ErrorCode, message: string, options: OrvenErrorOptions = {}) {
     super(message, options.cause === undefined ? undefined : { cause: options.cause });
     this.name = new.target.name;
     this.code = code;
     this.details = options.details;
+    this.reason = options.reason;
   }
 }
 
@@ -67,8 +75,34 @@ export class NotFoundError extends OrvenError {
   }
 }
 
+/**
+ * Stable reasons for `conflict` errors (409). Clients branch on these, never on the
+ * message text.
+ */
+export const CONFLICT_REASONS = [
+  /** The slug is used by another draft entry of the same type and locale. */
+  'slug_taken',
+  /** The slug is used by another published entry. */
+  'published_slug_taken',
+  /** The entry changed since the caller read it (optimistic concurrency). */
+  'stale_revision',
+  /** The document already exists in that locale. */
+  'locale_exists',
+  /** A single-type entry already exists. */
+  'single_entry_exists',
+  /** A media file is still referenced by content. */
+  'media_in_use',
+  /** A unique value (e.g. email address) is already taken. */
+  'already_exists',
+  /** A referenced record does not exist or is still referenced. */
+  'reference_conflict',
+] as const;
+export type ConflictReason = (typeof CONFLICT_REASONS)[number];
+
 export class ConflictError extends OrvenError {
-  constructor(message: string, options: OrvenErrorOptions = {}) {
+  declare readonly reason: ConflictReason | undefined;
+
+  constructor(message: string, options: OrvenErrorOptions & { reason?: ConflictReason } = {}) {
     super('conflict', message, options);
   }
 }

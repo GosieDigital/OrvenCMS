@@ -25,15 +25,21 @@ export function translateDatabaseError(error: unknown): unknown {
   const details = error.constraint === undefined ? undefined : { constraint: error.constraint };
   switch (error.code) {
     case '23505':
-      return new ConflictError(
-        error.constraint?.includes('slug') === true
-          ? 'The slug is already in use'
-          : 'A record with the same unique values already exists',
-        { cause: error, ...(details && { details }) },
-      );
+      return error.constraint?.includes('slug') === true
+        ? new ConflictError('The slug is already in use', {
+            cause: error,
+            reason: 'slug_taken',
+            details: { ...details, field: 'slug' },
+          })
+        : new ConflictError('A record with the same unique values already exists', {
+            cause: error,
+            reason: 'already_exists',
+            ...(details && { details }),
+          });
     case '23503':
       return new ConflictError('A referenced record does not exist or is still referenced', {
         cause: error,
+        reason: 'reference_conflict',
         ...(details && { details }),
       });
     case '23514':

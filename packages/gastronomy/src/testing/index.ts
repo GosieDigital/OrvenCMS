@@ -28,7 +28,10 @@ function slugConflict<T extends Identified & { slug: string }>(
 ): ConflictError | null {
   for (const record of records) {
     if (record.id !== candidate.id && sameNamespace(record) && record.slug === candidate.slug) {
-      return new ConflictError(`Slug "${candidate.slug}" is already in use`);
+      return new ConflictError(`Slug "${candidate.slug}" is already in use`, {
+        reason: 'slug_taken',
+        details: { field: 'slug' },
+      });
     }
   }
   return null;
@@ -72,7 +75,10 @@ export function createInMemoryGastronomyRepositories(): InMemoryGastronomyStore 
         for (const existing of organizations.values()) {
           if (existing.slug === organization.slug) {
             return Promise.reject(
-              new ConflictError(`Slug "${organization.slug}" is already in use`),
+              new ConflictError(`Slug "${organization.slug}" is already in use`, {
+                reason: 'slug_taken',
+                details: { field: 'slug' },
+              }),
             );
           }
         }

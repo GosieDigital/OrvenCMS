@@ -1,5 +1,4 @@
 import {
-  ConflictError,
   ForbiddenError,
   NotFoundError,
   ValidationError,
@@ -270,7 +269,10 @@ describe('content service: drafts, publishing, delivery', () => {
       owner,
       pageInput({ slug: 'menu', title: 'New menu' }),
     );
-    await expect(service.entries.publish(owner, second.id)).rejects.toThrow(ConflictError);
+    await expect(service.entries.publish(owner, second.id)).rejects.toMatchObject({
+      code: 'conflict',
+      reason: 'published_slug_taken',
+    });
     // Publishing the rename frees the slug.
     await service.entries.publish(owner, first.id);
     await expect(service.entries.publish(owner, second.id)).resolves.toMatchObject({
@@ -295,7 +297,11 @@ describe('content service: drafts, publishing, delivery', () => {
     await service.entries.update(owner, draft.id, { revision: 1, title: 'First' });
     await expect(
       service.entries.update(owner, draft.id, { revision: 1, title: 'Stale' }),
-    ).rejects.toThrow(ConflictError);
+    ).rejects.toMatchObject({
+      code: 'conflict',
+      reason: 'stale_revision',
+      details: { currentRevision: 2 },
+    });
   });
 
   it('keeps stable block ids across saves and reordering', async () => {
@@ -333,7 +339,10 @@ describe('content service: drafts, publishing, delivery', () => {
     const { service } = setup();
     const owner = tenant('owner', organizationScope(ORG_A));
     const english = await service.entries.create(owner, pageInput());
-    await expect(service.entries.create(owner, pageInput())).rejects.toThrow(ConflictError);
+    await expect(service.entries.create(owner, pageInput())).rejects.toMatchObject({
+      code: 'conflict',
+      reason: 'slug_taken',
+    });
     const german = await service.entries.create(
       owner,
       pageInput({ locale: 'de', documentId: english.documentId, title: 'Startseite' }),
@@ -522,7 +531,10 @@ describe('media', () => {
         data: { layout: [blockOf('hero', { heading: 'Hi', image: { id: asset.id } })] },
       }),
     );
-    await expect(service.media.delete(owner, asset.id)).rejects.toThrow(ConflictError);
+    await expect(service.media.delete(owner, asset.id)).rejects.toMatchObject({
+      code: 'conflict',
+      reason: 'media_in_use',
+    });
     await expect(service.media.delete(owner, unused.id)).resolves.toBeUndefined();
     await service.entries.delete(owner, entry.id);
     await expect(service.media.delete(owner, asset.id)).resolves.toBeUndefined();

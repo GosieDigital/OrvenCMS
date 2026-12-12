@@ -5,21 +5,46 @@ import type {
   MediaAsset,
   MediaRepository,
 } from '@orven/content';
-import { ConflictError } from '@orven/core';
+import { ConflictError, type ConflictReason } from '@orven/core';
 import { sql, type Selectable } from 'kysely';
 import type { OrvenKysely } from '../connection.js';
 import { translateDatabaseError } from '../errors.js';
 import type { ContentEntriesTable, ContentEntryVersionsTable } from '../schema.js';
 import { isUuid, paginate, uuidsOnly } from './shared.js';
 
-/** Messages for the content unique constraints (same wording as the in-memory fakes). */
-const CONTENT_CONFLICTS: Record<string, string> = {
-  content_entries_document_locale_key: 'This document already exists in that locale',
-  content_entries_slug_key: 'Slug already in use',
-  content_entries_published_slug_key: 'Slug already in use by a published entry',
-  content_entries_single_key: 'A single entry already exists',
-  content_entry_versions_revision_key: 'This revision is already published',
-  media_assets_storage_key_key: 'A media asset with this storage key already exists',
+interface ContentConflict {
+  message: string;
+  reason: ConflictReason;
+  field?: string;
+}
+
+/**
+ * Messages and stable reasons for the content unique constraints (same wording and
+ * reasons as the in-memory fakes). Constraint names stay internal.
+ */
+const CONTENT_CONFLICTS: Record<string, ContentConflict> = {
+  content_entries_document_locale_key: {
+    message: 'This document already exists in that locale',
+    reason: 'locale_exists',
+  },
+  content_entries_slug_key: { message: 'Slug already in use', reason: 'slug_taken', field: 'slug' },
+  content_entries_published_slug_key: {
+    message: 'Slug already in use by a published entry',
+    reason: 'published_slug_taken',
+    field: 'slug',
+  },
+  content_entries_single_key: {
+    message: 'A single entry already exists',
+    reason: 'single_entry_exists',
+  },
+  content_entry_versions_revision_key: {
+    message: 'This revision is already published',
+    reason: 'stale_revision',
+  },
+  media_assets_storage_key_key: {
+    message: 'A media asset with this storage key already exists',
+    reason: 'already_exists',
+  },
 };
 
 const STALE_REVISION = 'The entry was changed by someone else; reload and retry';
@@ -32,9 +57,13 @@ async function withContentErrors<T>(operation: () => Promise<T>): Promise<T> {
     const translated = translateDatabaseError(error);
     if (translated instanceof ConflictError) {
       const constraint = translated.details?.constraint;
-      const message = typeof constraint === 'string' ? CONTENT_CONFLICTS[constraint] : undefined;
-      if (message !== undefined) {
-        throw new ConflictError(message, { cause: error, details: { constraint } });
+      const conflict = typeof constraint === 'string' ? CONTENT_CONFLICTS[constraint] : undefined;
+      if (conflict !== undefined) {
+        throw new ConflictError(conflict.message, {
+          cause: error,
+          reason: conflict.reason,
+          details: { constraint, ...(conflict.field !== undefined && { field: conflict.field }) },
+        });
       }
     }
     throw translated;
@@ -87,7 +116,10 @@ export function createContentEntryRepository(db: OrvenKysely): ContentEntryRepos
       .returningAll()
       .executeTakeFirst();
     if (!row) {
-      throw new ConflictError(STALE_REVISION, { details: { id, expectedRevision } });
+      throw new ConflictError(STALE_REVISION, {
+        reason: 'stale_revision',
+        details: { id, expectedRevision },
+      });
     }
     return toEntry(row);
   };

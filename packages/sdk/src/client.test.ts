@@ -49,6 +49,34 @@ describe('createOrvenClient', () => {
     expect(error).toMatchObject({ status: 404, code: 'not_found', message: 'Dish "x" not found' });
   });
 
+  it('exposes the stable conflict reason and public details', async () => {
+    const problem = {
+      type: 'urn:orven:problem:conflict',
+      title: 'Conflict',
+      status: 409,
+      detail: 'The entry was changed by someone else; reload and retry',
+      code: 'conflict',
+      reason: 'stale_revision',
+      details: { currentRevision: 5 },
+    };
+    const { fetch } = recordingFetch(new Response(JSON.stringify(problem), { status: 409 }));
+    const client = createOrvenClient({ baseUrl: 'http://api', fetch });
+    const error = await client.content.entries
+      .update('o', 'e', { revision: 4, title: 'x' })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(OrvenApiError);
+    expect(error).toMatchObject({ status: 409, code: 'conflict', reason: 'stale_revision' });
+    expect((error as OrvenApiError).problem?.details?.currentRevision).toBe(5);
+  });
+
+  it('leaves the reason undefined for problems without one', async () => {
+    const problem = { type: 't', title: 'Conflict', status: 409, detail: 'd', code: 'conflict' };
+    const { fetch } = recordingFetch(new Response(JSON.stringify(problem), { status: 409 }));
+    const client = createOrvenClient({ baseUrl: 'http://api', fetch });
+    const error = await client.dishes.get('o', 'x').catch((caught: unknown) => caught);
+    expect((error as OrvenApiError).reason).toBeUndefined();
+  });
+
   it('handles 204 responses', async () => {
     const { fetch } = recordingFetch(new Response(null, { status: 204 }));
     const client = createOrvenClient({ baseUrl: 'http://api', fetch });

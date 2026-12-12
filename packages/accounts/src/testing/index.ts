@@ -76,7 +76,10 @@ export function createInMemoryIdentityStore(
     membership?: Pick<RoleAssignment, 'role' | 'scope'>,
   ) => {
     if (usersByEmail(user.email).length > 0) {
-      throw new ConflictError('A user with this email already exists');
+      throw new ConflictError('A user with this email already exists', {
+        reason: 'already_exists',
+        details: { field: 'email' },
+      });
     }
     const created: OrvenUser = {
       id: user.id,

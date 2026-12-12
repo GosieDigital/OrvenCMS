@@ -335,6 +335,12 @@ describe('validation and errors', () => {
     );
     const duplicate = await request('POST', '/v1/organizations', 'bob', { name: 'Same' });
     expect(duplicate.status).toBe(409);
+    // Clients branch on the stable reason, never on the message text.
+    expect(await duplicate.json()).toMatchObject({
+      code: 'conflict',
+      reason: 'slug_taken',
+      details: { field: 'slug' },
+    });
   });
 });
 
@@ -662,6 +668,34 @@ describe('content over HTTP', () => {
       title: 'Stale',
     });
     expect(stale.status).toBe(409);
+    const staleProblem = (await stale.json()) as Record<string, unknown>;
+    expect(staleProblem).toMatchObject({
+      type: 'urn:orven:problem:conflict',
+      code: 'conflict',
+      reason: 'stale_revision',
+      details: { currentRevision: entry.revision + 1 },
+    });
+
+    // A second page with the same slug in the same scope → slug_taken, without
+    // internal constraint names.
+    const sameSlug = await request('POST', `${base}/content/entries`, 'alice', {
+      contentType: 'page',
+      locale: 'en',
+      title: 'Berlin again',
+      slug: 'berlin',
+      template: 'standard',
+      brandId: brand.id,
+      locationId: location.id,
+      data: { layout: [] },
+    });
+    expect(sameSlug.status).toBe(409);
+    const slugProblem = (await sameSlug.json()) as Record<string, unknown>;
+    expect(slugProblem).toMatchObject({
+      code: 'conflict',
+      reason: 'slug_taken',
+      details: { field: 'slug' },
+    });
+    expect(JSON.stringify(slugProblem)).not.toContain('constraint');
 
     // Not delivered before publishing.
     const deliveryPath = `/delivery/v1/${organization.id}/page/berlin?locale=en&brandId=${brand.id}&locationId=${location.id}`;

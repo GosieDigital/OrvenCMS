@@ -4,6 +4,7 @@ export {
   LOCATION_HEADER,
   OrvenApiError,
   createOrvenClient,
+  type ConflictReason,
   type FailedRequest,
   type OrvenClient,
   type OrvenClientOptions,

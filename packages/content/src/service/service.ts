@@ -725,6 +725,7 @@ export function createContentService(deps: ContentServiceDependencies) {
         throw new InvalidStateError('Archived entries cannot be edited');
       if (parsed.revision !== entry.revision) {
         throw new ConflictError('The entry was changed by someone else; reload and retry', {
+          reason: 'stale_revision',
           details: { currentRevision: entry.revision },
         });
       }
@@ -780,6 +781,7 @@ export function createContentService(deps: ContentServiceDependencies) {
         throw new InvalidStateError('Restore the entry before publishing');
       if (options.revision !== undefined && options.revision !== entry.revision) {
         throw new ConflictError('The entry was changed by someone else; reload and retry', {
+          reason: 'stale_revision',
           details: { currentRevision: entry.revision },
         });
       }
@@ -1087,7 +1089,9 @@ export function createContentService(deps: ContentServiceDependencies) {
       // Deleting a file that content still shows would silently break pages
       // (including published ones, which the caller may not be allowed to change).
       if (await entries.referencesId(tenant.organizationId, asset.id)) {
-        throw new ConflictError('This file is used by content; remove it from the content first');
+        throw new ConflictError('This file is used by content; remove it from the content first', {
+          reason: 'media_in_use',
+        });
       }
       await media.repository.delete(tenant.organizationId, asset.id);
       await media.store.delete(asset.storageKey);

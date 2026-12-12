@@ -176,7 +176,11 @@ describe('PostgreSQL repositories', () => {
     await repos.gastronomy.dishes.create(dish(organization.id, null, 'soup'));
     await expect(
       repos.gastronomy.dishes.create(dish(organization.id, null, 'soup')),
-    ).rejects.toBeInstanceOf(ConflictError);
+    ).rejects.toMatchObject({
+      name: 'ConflictError',
+      reason: 'slug_taken',
+      details: { field: 'slug' },
+    });
   });
 
   it('applies access filters and pagination in SQL', async () => {
@@ -227,7 +231,7 @@ describe('database-level tenant integrity', () => {
     const b = await createOrganization('tenant-b');
     await expect(
       repos.gastronomy.dishes.create(dish(a.organization.id, b.brand.id, 'x')),
-    ).rejects.toBeInstanceOf(ConflictError);
+    ).rejects.toMatchObject({ name: 'ConflictError', reason: 'reference_conflict' });
   });
 
   it('never returns records through another organization id', async () => {

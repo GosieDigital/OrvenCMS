@@ -19,7 +19,10 @@ documented, versioned, and impossible to drift from the implementation.
 - The domain package (`@orven/gastronomy`) owns the input and DTO schemas. The API adds only
   transport concerns.
 - **Errors** follow **RFC 9457** (`application/problem+json`) with a stable `code`, a `requestId`,
-  and validation `issues`.
+  and validation `issues`. An optional stable `reason` refines `code` (e.g. `slug_taken` or
+  `stale_revision` for `conflict`), and an allowlisted `details` object carries public context
+  (`field`, `currentRevision`). Internal details such as constraint names are never exposed.
+  Clients branch on `code` and `reason`, never on `detail` text.
 - **Pagination** is cursor-based (keyset on UUIDv7): `?limit=&cursor=` returns `{ data, nextCursor }`.
 - The document is served at `GET /openapi.json`, rendered to static docs by `apps/docs`, and the
   typed client lives in `@orven/sdk`.
