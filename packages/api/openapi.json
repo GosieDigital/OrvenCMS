@@ -5877,7 +5877,7 @@
           }
         ],
         "summary": "Publish a dish",
-        "description": "Publishes the working copy as a new immutable snapshot, which delivery then serves. Requires `dish:publish`. Publishing an unchanged published dish is a no-op.",
+        "description": "Publishes the working copy as a new immutable snapshot, which delivery then serves. Requires `dish:publish`. Publishing an unchanged published dish is a no-op. Send `If-Match` with the revision you reviewed: a stale one answers 412. Publishing without `If-Match` is deprecated (the response carries a `Deprecation` header) and will be refused with 428.",
         "parameters": [
           {
             "schema": {
@@ -5924,6 +5924,13 @@
                 "description": "The dish revision",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Deprecation": {
+                "description": "Sent when the request did not name the revision it publishes. Publishing without a revision is deprecated (RFC 9745 date, `@` + Unix seconds) and will be refused.",
+                "schema": {
+                  "type": "string",
+                  "example": "@1797033600"
                 }
               }
             },
@@ -7354,7 +7361,7 @@
           }
         ],
         "summary": "Publish the current draft",
-        "description": "Validates strictly (required fields, template rules, references).",
+        "description": "Validates strictly (required fields, template rules, references). Send the `revision` you reviewed: a stale one answers 409. Publishing without `revision` is deprecated (the response carries a `Deprecation` header) and will be refused with 400.",
         "parameters": [
           {
             "schema": {
@@ -7386,7 +7393,8 @@
                 "type": "object",
                 "properties": {
                   "revision": {
-                    "type": "integer"
+                    "type": "integer",
+                    "description": "The draft revision being published. Will become required."
                   }
                 }
               }
@@ -7396,6 +7404,15 @@
         "responses": {
           "200": {
             "description": "Published",
+            "headers": {
+              "Deprecation": {
+                "description": "Sent when the request did not name the revision it publishes. Publishing without a revision is deprecated (RFC 9745 date, `@` + Unix seconds) and will be refused.",
+                "schema": {
+                  "type": "string",
+                  "example": "@1797033600"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {

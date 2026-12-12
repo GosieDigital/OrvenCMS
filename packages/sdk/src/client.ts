@@ -178,6 +178,15 @@ export interface DishWriteOptions {
  */
 export type WriteOptions = DishWriteOptions;
 
+/**
+ * Publishing names the revision that was reviewed (D12): a stale one is
+ * refused (dishes 412, content 409) instead of publishing someone else's edit.
+ * Publishing without it is deprecated on the server and will be refused.
+ */
+export interface PublishOptions {
+  revision: number;
+}
+
 /** List filter for brands and locations: archived records are hidden unless asked for. */
 export interface ArchiveOptions {
   includeArchived?: boolean;
@@ -440,7 +449,7 @@ function buildSurface(options: OrvenClientOptions, state: SharedState) {
           ifMatch(options),
         ),
       /** Publishes the working copy as a new snapshot (requires `dish:publish`). */
-      publish: (organizationId: string, dishId: string, options: DishWriteOptions = {}) =>
+      publish: (organizationId: string, dishId: string, options: PublishOptions) =>
         request<DishDto>(
           'POST',
           `${org(organizationId)}/dishes/${enc(dishId)}/publish`,
@@ -495,7 +504,8 @@ function buildSurface(options: OrvenClientOptions, state: SharedState) {
         /** Saves the draft. Throws `OrvenApiError` 409 when `revision` is stale. */
         update: (organizationId: string, entryId: string, input: UpdateContentEntryInput) =>
           request<ContentEntryDto>('PATCH', entry(organizationId, entryId), input),
-        publish: (organizationId: string, entryId: string, options: { revision?: number } = {}) =>
+        /** Publishes the draft `revision`. Throws `OrvenApiError` 409 when it is stale. */
+        publish: (organizationId: string, entryId: string, options: PublishOptions) =>
           request<ContentEntryDto>('POST', `${entry(organizationId, entryId)}/publish`, options),
         unpublish: (organizationId: string, entryId: string) =>
           request<ContentEntryDto>('POST', `${entry(organizationId, entryId)}/unpublish`),

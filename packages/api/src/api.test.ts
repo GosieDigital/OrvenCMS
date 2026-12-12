@@ -43,6 +43,7 @@ function setup(
     rateLimits?: { login?: { limit: number; windowMs: number } };
     /** Token subjects holding both platform grants (ADR 0014). */
     platformOperators?: readonly string[];
+    logger?: ReturnType<typeof createNoopLogger>;
   } = {},
 ) {
   const store = createInMemoryGastronomyRepositories();
@@ -94,7 +95,7 @@ function setup(
     users: identity.users,
     roleAssignments: identity.roleAssignments,
     platformGrants,
-    logger: createNoopLogger(),
+    logger: options.logger ?? createNoopLogger(),
     previewSecret: 'preview-secret-for-tests-32-chars-long',
     publicUrl: 'http://cms.test',
     secureCookies: false,
@@ -785,6 +786,104 @@ describe('content over HTTP', () => {
     ).json()) as DishDto;
     return { ...context, organization, base, brand, location, dish, draftDish };
   }
+
+  it('marks publishing without a revision as deprecated and serializes concurrent publishes (D12)', async () => {
+    const warnings: { message: string; fields: unknown }[] = [];
+    const quiet = createNoopLogger();
+    const logger = {
+      ...quiet,
+      warn: (message: string, fields?: unknown) => warnings.push({ message, fields }),
+      child: () => logger,
+    };
+    const context = setup({ logger });
+    const { request } = context;
+    const organization = (await (
+      await request('POST', '/v1/organizations', 'alice', { name: 'Trattoria Group' })
+    ).json()) as OrganizationDto;
+    const base = `/v1/organizations/${organization.id}`;
+    const newDish = async (name: string) =>
+      (await (await request('POST', `${base}/dishes`, 'alice', { name })).json()) as DishDto;
+    const newPage = async (slug: string) =>
+      (await (
+        await request('POST', `${base}/content/entries`, 'alice', {
+          contentType: 'page',
+          locale: 'en',
+          title: slug,
+          slug,
+          data: { layout: [] },
+        })
+      ).json()) as { id: string; revision: number };
+
+    // Dish: without If-Match it still publishes, with a Deprecation header.
+    const first = await newDish('Tagliatelle');
+    const untagged = await request('POST', `${base}/dishes/${first.id}/publish`, 'alice');
+    expect(untagged.status).toBe(200);
+    expect(untagged.headers.get('deprecation')).toMatch(/^@\d+$/);
+    const second = await newDish('Ravioli');
+    const tagged = await request(
+      'POST',
+      `${base}/dishes/${second.id}/publish`,
+      'alice',
+      undefined,
+      {
+        'if-match': `"${String(second.revision)}"`,
+      },
+    );
+    expect(tagged.status).toBe(200);
+    expect(tagged.headers.get('deprecation')).toBeNull();
+
+    // Content: without a revision it still publishes, with a Deprecation header.
+    const page = await newPage('about');
+    const bare = await request('POST', `${base}/content/entries/${page.id}/publish`, 'alice');
+    expect(bare.status).toBe(200);
+    expect(bare.headers.get('deprecation')).toMatch(/^@\d+$/);
+    const other = await newPage('menu');
+    const named = await request('POST', `${base}/content/entries/${other.id}/publish`, 'alice', {
+      revision: other.revision,
+    });
+    expect(named.status).toBe(200);
+    expect(named.headers.get('deprecation')).toBeNull();
+
+    // One warning per kind and organization, without user or token data.
+    await request('POST', `${base}/content/entries/${page.id}/publish`, 'alice');
+    const deprecations = warnings.filter((warning) => warning.message.includes('D12'));
+    expect(deprecations).toEqual([
+      {
+        message: expect.any(String) as unknown,
+        fields: { kind: 'dish', organizationId: organization.id },
+      },
+      {
+        message: expect.any(String) as unknown,
+        fields: { kind: 'content', organizationId: organization.id },
+      },
+    ]);
+
+    // Concurrent publishes of the same reviewed revision: exactly one wins.
+    const race = await newDish('Lasagne');
+    const dishStatuses = await Promise.all(
+      [0, 1, 2].map(
+        async () =>
+          (
+            await request('POST', `${base}/dishes/${race.id}/publish`, 'alice', undefined, {
+              'if-match': `"${String(race.revision)}"`,
+            })
+          ).status,
+      ),
+    );
+    expect(dishStatuses.sort()).toEqual([200, 412, 412]);
+    const racePage = await newPage('race');
+    const pageStatuses = await Promise.all(
+      [0, 1, 2].map(
+        async () =>
+          (
+            await request('POST', `${base}/content/entries/${racePage.id}/publish`, 'alice', {
+              revision: racePage.revision,
+            })
+          ).status,
+      ),
+    );
+    expect(pageStatuses.sort()).toEqual([200, 409, 409]);
+  });
 
   it('answers 409 when deleting a dish or entry that content references (D7)', async () => {
     const { request, base, brand, draftDish } = await installedWithDish();

@@ -26,6 +26,27 @@ describe('createOrvenClient', () => {
     expect((calls[0]?.init?.headers as Record<string, string>).authorization).toBe('Bearer tok');
   });
 
+  it('requires the reviewed revision when publishing and sends it (D12)', async () => {
+    const calls: { init: RequestInit | undefined }[] = [];
+    const fetch: typeof globalThis.fetch = (_input, init) => {
+      calls.push({ init });
+      return Promise.resolve(Response.json({ id: 'x' }));
+    };
+    const client = createOrvenClient({ baseUrl: 'http://api', fetch });
+    await client.dishes.publish('o1', 'd1', { revision: 3 });
+    expect((calls[0]?.init?.headers as Record<string, string>)['if-match']).toBe('"3"');
+    await client.content.entries.publish('o1', 'e1', { revision: 4 });
+    expect(calls[1]?.init?.body).toBe('{"revision":4}');
+    // Compile-time contract (checked by typecheck, never run): no publish without a revision.
+    const _withoutRevision = async () => {
+      // @ts-expect-error -- options with the revision are required
+      await client.dishes.publish('o1', 'd1');
+      // @ts-expect-error -- the revision is required
+      await client.content.entries.publish('o1', 'e1', {});
+    };
+    expect(typeof _withoutRevision).toBe('function');
+  });
+
   it('serializes bodies', async () => {
     const { calls, fetch } = recordingFetch(Response.json({ id: 'o1' }, { status: 201 }));
     const client = createOrvenClient({ baseUrl: 'http://api', fetch });
