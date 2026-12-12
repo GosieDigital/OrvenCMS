@@ -48,6 +48,11 @@ function setup() {
         },
       ],
     })
+    .registerBlock({
+      type: 'note',
+      label: 'Note',
+      fields: [{ name: 'text', type: 'text' }],
+    })
     .registerContentType({
       name: 'offer',
       label: 'Offer',
@@ -74,7 +79,7 @@ function setup() {
           type: 'array',
           fields: [{ name: 'code', type: 'text', access: GUARD }],
         },
-        { name: 'layout', type: 'dynamicZone', blocks: ['promo'] },
+        { name: 'layout', type: 'dynamicZone', blocks: ['promo', 'note'] },
       ],
     })
     .seal();
@@ -247,8 +252,12 @@ describe('field access: top-level fields of a block', () => {
       ForbiddenError,
     );
     await expect(update([])).rejects.toThrow(ForbiddenError);
-    // Same id, but a fresh block of the same type with the guarded field left out: the old
-    // value is dropped, which is a change.
+    // Retyped: same id, another block type without guarded fields. The old block counts as
+    // removed, so its guarded value is dropped, which needs the permission.
+    await expect(
+      update([{ id: guarded.id, type: 'note', version: 1, data: { text: 'Happy hour' } }]),
+    ).rejects.toThrow(ForbiddenError);
+    // Same id and type, with the guarded field left out: the old value is dropped too.
     await expect(update([promo({ headline: 'Happy hour' }, guarded.id)])).rejects.toThrow(
       ForbiddenError,
     );
@@ -358,7 +367,8 @@ describe('field access: version restore and publish', () => {
     await expect(
       service.entries.publish(manager, entry.id, { revision: entry.revision }),
     ).resolves.toMatchObject({ status: 'published', publishedData: { price: 10 } });
-    // Without content:publish, publishing is refused whatever the fields.
+    // Without content:publish, publishing is refused whatever the fields. The permission check
+    // comes first, so the (current) revision passed here plays no part.
     await expect(
       service.entries.publish(tenant('editor'), entry.id, { revision: entry.revision + 1 }),
     ).rejects.toThrow(ForbiddenError);
