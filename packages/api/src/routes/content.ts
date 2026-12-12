@@ -11,7 +11,14 @@ import { ValidationError } from '@orven/core';
 import type { ApiEnv } from '../env.js';
 import { conflictResponse, errorResponses } from '../problem.js';
 import { OrganizationParams } from '../schemas.js';
-import { jsonBody, jsonResponse, security, tenantOf } from './helpers.js';
+import {
+  createDeprecatedPublishSignal,
+  deprecationHeader,
+  jsonBody,
+  jsonResponse,
+  security,
+  tenantOf,
+} from './helpers.js';
 
 const tags = ['Content'];
 const JsonObject = z.record(z.string(), z.unknown());
@@ -206,6 +213,7 @@ export interface ContentRouteOptions {
 
 export function contentRoutes(options: ContentRouteOptions) {
   const { content } = options;
+  const signalDeprecatedPublish = createDeprecatedPublishSignal('content');
   const toMediaDto = (asset: MediaAsset) => ({
     id: asset.id,
     brandId: asset.brandId,
@@ -317,16 +325,28 @@ export function contentRoutes(options: ContentRouteOptions) {
         method: 'post',
         path: '/organizations/{organizationId}/content/entries/{entryId}/publish',
         summary: 'Publish the current draft',
-        description: 'Validates strictly (required fields, template rules, references).',
+        description:
+          'Validates strictly (required fields, template rules, references). Send the `revision` ' +
+          'you reviewed: a stale one answers 409. Publishing without `revision` is deprecated ' +
+          '(the response carries a `Deprecation` header) and will be refused with 400.',
         request: {
           params: EntryParams,
           body: {
             required: false,
-            content: { 'application/json': { schema: z.object({ revision: z.int().optional() }) } },
+            content: {
+              'application/json': {
+                schema: z.object({
+                  revision: z
+                    .int()
+                    .optional()
+                    .describe('The draft revision being published. Will become required.'),
+                }),
+              },
+            },
           },
         },
         responses: {
-          200: jsonResponse(Entry, 'Published'),
+          200: { ...jsonResponse(Entry, 'Published'), headers: deprecationHeader },
           ...errorResponses,
           ...conflictResponse,
         },
@@ -336,7 +356,9 @@ export function contentRoutes(options: ContentRouteOptions) {
         const body = (c.req.header('content-type') ?? '').includes('json')
           ? c.req.valid('json')
           : {};
-        const entry = await content.entries.publish(tenantOf(c), entryId, body);
+        const tenant = tenantOf(c);
+        if (body.revision === undefined) signalDeprecatedPublish(c, tenant.organizationId);
+        const entry = await content.entries.publish(tenant, entryId, body);
         return c.json(toEntryDto(entry), 200);
       },
     )

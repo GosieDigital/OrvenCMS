@@ -50,3 +50,44 @@ export function withRevisionEtag<T>(c: Context, revision: number, body: T): T {
 export function etagHeader(what: string) {
   return { ETag: { description: `The ${what} revision`, schema: { type: 'string' as const } } };
 }
+
+/**
+ * D12 stage 1: publishing without a revision (content: body `revision`;
+ * dishes: `If-Match`) still works but is deprecated since this date and will
+ * be refused in stage 2 (content: 400, dishes: 428 Precondition Required).
+ */
+export const PUBLISH_WITHOUT_REVISION_DEPRECATED_AT = new Date('2026-12-12T00:00:00Z');
+
+/** OpenAPI description of the `Deprecation` response header (RFC 9745). */
+export const deprecationHeader = {
+  Deprecation: {
+    description:
+      'Sent when the request did not name the revision it publishes. Publishing without a ' +
+      'revision is deprecated (RFC 9745 date, `@` + Unix seconds) and will be refused.',
+    schema: { type: 'string' as const, example: '@1797033600' },
+  },
+};
+
+const MAX_WARNED_ORGANIZATIONS = 10_000;
+
+/**
+ * Marks a publish without a revision as deprecated: sets the `Deprecation`
+ * header and logs one warning per organization and process (the organization
+ * id and the kind only; no user or token data).
+ */
+export function createDeprecatedPublishSignal(kind: 'content' | 'dish') {
+  const warned = new Set<string>();
+  return (c: Context<ApiEnv>, organizationId: string) => {
+    c.header(
+      'Deprecation',
+      `@${String(Math.floor(PUBLISH_WITHOUT_REVISION_DEPRECATED_AT.getTime() / 1000))}`,
+    );
+    if (warned.has(organizationId)) return;
+    if (warned.size >= MAX_WARNED_ORGANIZATIONS) warned.clear();
+    warned.add(organizationId);
+    c.get('logger').warn('publish without a revision is deprecated (D12)', {
+      kind,
+      organizationId,
+    });
+  };
+}
