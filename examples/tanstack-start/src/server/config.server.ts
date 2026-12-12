@@ -133,7 +133,7 @@ export function loadShowcaseConfig(
     throw new ConfigurationError(parsed.error.issues.map((issue) => issue.message));
   }
   const cookieSecure = parsed.data.ORVEN_SHOWCASE_COOKIE_SECURE === 'true';
-  if (!cookieSecure && env.NODE_ENV === 'production') {
+  if (!cookieSecure && production) {
     throw new ConfigurationError([
       'ORVEN_SHOWCASE_COOKIE_SECURE must not be false in production (HTTPS is required).',
     ]);
