@@ -90,14 +90,21 @@ test shows that the original behaviour is no longer possible; each record has th
 | ADM-05 | Fixed (P3-07: access error with retry)                           | `985d094` |
 | ADM-06 | Fixed (P3-07: upload hint matches the server)                    | `985d094` |
 | ARC-07 | Partially fixed (P3-14: committed OpenAPI snapshot)              | `f550fd5` |
-| OPS-02 | Partially resolved (P3-03b: Docker CI job; not yet required)     | P3-03b    |
-| DOC-03 | Partially resolved (P3-03b: evidence generated in CI)            | P3-03b    |
+| OPS-02 | Partially resolved (P3-03b: Docker CI job; not yet required)     | `78350dc` |
+| DOC-03 | Partially resolved (P3-03b: evidence generated in CI)            | `78350dc` |
 | CNT-10 | Partially resolved (D12 stage 1: deprecation signal, SDK)        | `29f6094` |
 | SEC-05 | Mitigated (P3-09: known-device exemption, reserve-and-refund IP) | `2f3800c` |
 | SEC-10 | Mitigated (P3-09: equal failure writes, dummy hash at start-up)  | `2f3800c` |
 | GAS-03 | Resolved (P3-06, D7: referenced dish delete refused, 409)        | `0f890e3` |
 | CNT-08 | Partially resolved (P3-06, D7: referenced entry delete refused)  | `0f890e3` |
 | CNT-04 | Partially resolved (P3-16a: only new references checked)         | `07231e7` |
+| OPS-15 | Not yet addressed (D1, D2 decided; owner has not applied them)   | —         |
+
+Older rows say _Fixed_; it means _Resolved_ in the vocabulary used since Phase 3 (_Resolved_,
+_Partially resolved_, _Mitigated_, _Accepted risk_, _Blocked by owner decision_, _Not yet
+addressed_). A status changes only with evidence such as a regression test or a GitHub read-back, not
+because a PR was merged. Commits are the squash commits on `main`; the PR ledger in
+`PHASE3_CONTINUATION.md` section 2 maps them to the reviewed heads.
 
 Owner decisions D1, D2 and D6 are recorded as ADR 0014, 0015 and 0016.
 
@@ -1457,6 +1464,12 @@ CONCURRENTLY` or retry strategy.
   `main` has no branch protection or rulesets, there is no CODEOWNERS file, and secret scanning and
   push protection are disabled (GitHub API). Owner action (decisions D1, D2 in
   `PHASE3_EXECUTION_PLAN.md`).
+- **Status (2026-12-12 read-back)**: **Not yet addressed.** The owner approved D1 and D2, but
+  nothing is applied yet. Read back on 2026-12-12: rulesets `[]`, no rule on `main`,
+  `protected: false`, and secret scanning, push protection and Dependabot security updates all
+  `disabled`. The session's proxy refuses every settings write, and the owner applies the settings
+  through `docs/operations/repository-settings.md`. Until then the review and CI policy is a manual
+  process gate, not technical enforcement.
 
 #### PERF-01 · Medium · database / api
 

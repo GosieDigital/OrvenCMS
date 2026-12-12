@@ -132,6 +132,11 @@ All notable changes to this project are documented here. The format follows
   required without last-push approval, and on duplicate required checks.
   `docs/operations/repository-settings.md` records the 2026-12-12 read-back: no ruleset and no D2
   feature is active yet; the owner applies them.
+- **PR ledger and audit reconciliation**: `PHASE3_CONTINUATION.md` section 2 lists PRs #22–#34
+  in merge order (approved head, squash commit and CI, all read from GitHub), including the
+  cancelled `main` runs. It records that no PR has a GitHub review. The register records OPS-15 as
+  not yet addressed and the P3-03b squash commit. The roadmap no longer says the Docker image is
+  untested in CI, and it lists the field-access, media-delete and D12 limits.
 
 ### Security and reliability (production hardening Phase 2)
 
