@@ -157,6 +157,13 @@ export const DEVICE_COOKIE = {
  */
 export const MAX_DEVICE_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
 
+/**
+ * How far past {@link MAX_DEVICE_LIFETIME_MS} an API expiry may lie and still be accepted (then
+ * capped). The API stamps its own clock; a few minutes of clock difference between the API and
+ * the showcase must not switch the known device off. Anything further out is refused as bogus.
+ */
+export const DEVICE_CLOCK_SKEW_MS = 10 * 60 * 1000;
+
 export interface StoredDevice {
   /** Which OrvenCMS cookie name the API issued, so it is forwarded under that name. */
   apiCookie: ApiDeviceCookie;
@@ -181,8 +188,9 @@ export function decodeDevice(value: string | undefined): StoredDevice | undefine
 
 /**
  * Finds the device cookie in the login response's `Set-Cookie` headers and its expiry. Only a
- * value with a valid token and a future expiry no later than {@link MAX_DEVICE_LIFETIME_MS} is
- * accepted: without a known end, the showcase could outlive the API's device.
+ * value with a valid token and a future expiry is accepted: without a known end, the showcase
+ * could outlive the API's device. The expiry is capped at {@link MAX_DEVICE_LIFETIME_MS} from
+ * now; one more than {@link DEVICE_CLOCK_SKEW_MS} beyond that is refused.
  */
 export function extractApiDevice(
   setCookies: readonly string[],
@@ -197,14 +205,18 @@ export function extractApiDevice(
     const apiCookie = API_DEVICE_COOKIES.find((candidate) => candidate === name);
     if (!apiCookie || !new RegExp(`^${TOKEN}$`).test(value)) continue;
     const expiresAt = cookieExpiry(attributes, now);
+    const latest = now.getTime() + MAX_DEVICE_LIFETIME_MS;
     if (
       expiresAt === undefined ||
       expiresAt.getTime() <= now.getTime() ||
-      expiresAt.getTime() > now.getTime() + MAX_DEVICE_LIFETIME_MS
+      expiresAt.getTime() > latest + DEVICE_CLOCK_SKEW_MS
     ) {
       continue;
     }
-    return { device: { apiCookie, token: value }, expiresAt };
+    return {
+      device: { apiCookie, token: value },
+      expiresAt: new Date(Math.min(expiresAt.getTime(), latest)),
+    };
   }
   return undefined;
 }

@@ -90,7 +90,12 @@ export function syncDeviceAfterSignIn(
 ): void {
   if (!result.ok) return;
   if (result.device) cookie.write(result.device.device, result.device.expiresAt);
-  else cookie.clear();
+  else {
+    // The API sent no usable device cookie (none, or an expiry the showcase refuses). Logged
+    // without values, so a broken device setup is visible instead of silently off.
+    console.warn('[showcase] sign-in returned no usable known-device cookie; cleared it');
+    cookie.clear();
+  }
 }
 
 function signInFailure(error: unknown) {
