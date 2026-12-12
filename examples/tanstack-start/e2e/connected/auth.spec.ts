@@ -77,6 +77,19 @@ test('protected pages send visitors to sign-in and back', async ({ page, context
   expect(exposed).not.toContain(apiSessionOf(cookie?.value ?? '').csrfToken);
 });
 
+test('the sign-in page does not disclose the OrvenCMS host to signed-out visitors', async ({
+  page,
+}) => {
+  // The API may sit on an internal address. The server-rendered page, which also carries the
+  // sign-in status in its hydration data, and the hydrated page must not name it.
+  const host = new URL(API).host;
+  const response = await page.goto('/sign-in');
+  expect(await response?.text()).not.toContain(host);
+  await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+  expect(await page.content()).not.toContain(host);
+  await expect(page.getByText('Use your OrvenCMS account.')).toBeVisible();
+});
+
 test('an off-site redirect target is ignored', async ({ page }) => {
   await open(page, '/sign-in?redirect=//evil.example/steal');
   await page.getByLabel('Email').fill(process.env.ORVEN_E2E_EMAIL ?? '');
