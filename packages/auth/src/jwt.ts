@@ -2,12 +2,31 @@ import { AuthenticationError, ConfigurationError, OrvenError } from '@orven/core
 import {
   SignJWT,
   createRemoteJWKSet,
+  decodeJwt,
   errors as joseErrors,
   jwtVerify,
   type JWTVerifyGetKey,
 } from 'jose';
 import { z } from 'zod';
 import type { AuthenticatedIdentity, Authenticator } from './types.js';
+
+/**
+ * Issuer of local password accounts (`@orven/accounts`). No bearer-token
+ * issuer may use it: such tokens would share subjects with password users
+ * (SEC-11).
+ */
+export const PASSWORD_ACCOUNT_ISSUER = 'orven:local';
+
+/** Longest lifetime of a local HS256 token, enforced when signing and verifying (SEC-11). */
+export const MAX_LOCAL_TOKEN_LIFETIME_SECONDS = 7 * 24 * 60 * 60;
+
+function assertIssuerAllowed(issuer: string): void {
+  if (issuer.trim() === PASSWORD_ACCOUNT_ISSUER) {
+    throw new ConfigurationError(
+      `The issuer "${PASSWORD_ACCOUNT_ISSUER}" is reserved for local password accounts`,
+    );
+  }
+}
 
 const claimsSchema = z.object({
   iss: z.string().min(1),
@@ -34,15 +53,22 @@ interface JwtAuthenticatorOptions {
    * claim someone else's address.
    */
   requireVerifiedEmail: boolean;
+  /** Rejects tokens issued (`iat`) longer ago than this many seconds; requires `iat`. */
+  maxTokenAgeSeconds?: number;
 }
 
 function createJwtAuthenticator(options: JwtAuthenticatorOptions): Authenticator {
+  assertIssuerAllowed(options.issuer);
   const verifyOptions = {
     issuer: options.issuer,
     audience: options.audience,
     algorithms: options.algorithms,
     clockTolerance: options.clockToleranceSeconds ?? 5,
-    requiredClaims: ['sub', 'exp'],
+    requiredClaims:
+      options.maxTokenAgeSeconds === undefined ? ['sub', 'exp'] : ['sub', 'exp', 'iat'],
+    ...(options.maxTokenAgeSeconds === undefined
+      ? {}
+      : { maxTokenAge: options.maxTokenAgeSeconds }),
   };
 
   return {
@@ -69,10 +95,18 @@ function createJwtAuthenticator(options: JwtAuthenticatorOptions): Authenticator
         });
       }
       const verified = claims.data.email_verified === true || claims.data.email_verified === 'true';
+      const { email } = claims.data;
       return {
         issuer: claims.data.iss,
         subject: claims.data.sub,
-        email: options.requireVerifiedEmail && !verified ? undefined : claims.data.email,
+        // An address the provider no longer verifies is reported as null, so the
+        // stored one is cleared (SEC-07); an absent claim keeps it.
+        email:
+          email === undefined
+            ? undefined
+            : options.requireVerifiedEmail && !verified
+              ? null
+              : email,
         name: claims.data.name,
       };
     },
@@ -173,6 +207,7 @@ export function createLocalJwtAuthenticator(options: LocalJwtOptions): Authentic
     kind: 'local',
     // Local tokens are issued by the operator (token CLI), who sets the email.
     requireVerifiedEmail: false,
+    maxTokenAgeSeconds: MAX_LOCAL_TOKEN_LIFETIME_SECONDS,
     key: secretKey(options.secret),
     issuer: options.issuer,
     audience: options.audience,
@@ -189,11 +224,12 @@ export interface SignLocalTokenOptions extends LocalJwtOptions {
 }
 
 export async function signLocalToken(options: SignLocalTokenOptions): Promise<string> {
+  assertIssuerAllowed(options.issuer);
   const claims = {
     ...(options.email === undefined ? {} : { email: options.email }),
     ...(options.name === undefined ? {} : { name: options.name }),
   };
-  return new SignJWT(claims)
+  const token = await new SignJWT(claims)
     .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
     .setIssuer(options.issuer)
     .setAudience(options.audience)
@@ -201,6 +237,14 @@ export async function signLocalToken(options: SignLocalTokenOptions): Promise<st
     .setIssuedAt()
     .setExpirationTime(options.expiresIn ?? '1h')
     .sign(secretKey(options.secret));
+  // jose resolves the time span against `iat`; refuse lifetimes past the cap (SEC-11).
+  const { iat, exp } = decodeJwt(token);
+  if (iat === undefined || exp === undefined || exp - iat > MAX_LOCAL_TOKEN_LIFETIME_SECONDS) {
+    throw new ConfigurationError(
+      `Local tokens may live at most ${String(MAX_LOCAL_TOKEN_LIFETIME_SECONDS / 86_400)} days`,
+    );
+  }
+  return token;
 }
 
 /** Extracts the token from an `Authorization: Bearer <token>` header value. */

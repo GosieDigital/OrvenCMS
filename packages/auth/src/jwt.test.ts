@@ -5,6 +5,8 @@ import {
   createLocalJwtAuthenticator,
   createOidcAuthenticator,
   extractBearerToken,
+  MAX_LOCAL_TOKEN_LIFETIME_SECONDS,
+  PASSWORD_ACCOUNT_ISSUER,
   signLocalToken,
 } from './index.js';
 
@@ -46,6 +48,49 @@ describe('local JWT authenticator', () => {
     await expect(authenticator.authenticate('not-a-jwt')).rejects.toBeInstanceOf(
       AuthenticationError,
     );
+  });
+
+  it('SEC-11: refuses the password-account issuer and lifetimes over the cap', async () => {
+    expect(PASSWORD_ACCOUNT_ISSUER).toBe('orven:local');
+    expect(() =>
+      createLocalJwtAuthenticator({ ...local, issuer: PASSWORD_ACCOUNT_ISSUER }),
+    ).toThrow(ConfigurationError);
+    expect(() =>
+      createLocalJwtAuthenticator({ ...local, issuer: ` ${PASSWORD_ACCOUNT_ISSUER} ` }),
+    ).toThrow(ConfigurationError);
+    await expect(
+      signLocalToken({ ...local, issuer: PASSWORD_ACCOUNT_ISSUER, subject: 'a' }),
+    ).rejects.toBeInstanceOf(ConfigurationError);
+    expect(MAX_LOCAL_TOKEN_LIFETIME_SECONDS).toBe(7 * 24 * 60 * 60);
+    await expect(signLocalToken({ ...local, subject: 'a', expiresIn: '7d' })).resolves.toEqual(
+      expect.any(String),
+    );
+    await expect(
+      signLocalToken({ ...local, subject: 'a', expiresIn: '8d' }),
+    ).rejects.toBeInstanceOf(ConfigurationError);
+  });
+
+  it('SEC-11: rejects local tokens without iat or issued longer ago than the cap', async () => {
+    const key = new TextEncoder().encode(local.secret);
+    const forge = (claims: { iat?: number; exp: number }) => {
+      const jwt = new SignJWT({})
+        .setProtectedHeader({ alg: 'HS256' })
+        .setIssuer(local.issuer)
+        .setAudience(local.audience)
+        .setSubject('mallory')
+        .setExpirationTime(claims.exp);
+      return (claims.iat === undefined ? jwt : jwt.setIssuedAt(claims.iat)).sign(key);
+    };
+    const now = Math.floor(Date.now() / 1000);
+    const year = 365 * 24 * 60 * 60;
+    // Minted elsewhere with the shared secret: a one-year token is refused once older than 7 days …
+    const old = await forge({ iat: now - 8 * 24 * 60 * 60, exp: now + year });
+    await expect(authenticator.authenticate(old)).rejects.toBeInstanceOf(AuthenticationError);
+    // … and a token without iat is refused outright.
+    const noIat = await forge({ exp: now + 3600 });
+    await expect(authenticator.authenticate(noIat)).rejects.toBeInstanceOf(AuthenticationError);
+    const fresh = await forge({ iat: now, exp: now + 3600 });
+    await expect(authenticator.authenticate(fresh)).resolves.toMatchObject({ subject: 'mallory' });
   });
 
   it('refuses weak secrets', () => {
@@ -102,8 +147,23 @@ describe('OIDC authenticator', () => {
     expect(await emailOf({ email: 'carol@example.com', email_verified: 'true' })).toBe(
       'carol@example.com',
     );
-    expect(await emailOf({ email: 'carol@example.com', email_verified: false })).toBeUndefined();
-    expect(await emailOf({ email: 'carol@example.com' })).toBeUndefined();
+    // SEC-07: an address the provider reports without verification is reported as
+    // null, so a stored address is forgotten; an absent claim says nothing (undefined).
+    expect(await emailOf({ email: 'carol@example.com', email_verified: false })).toBeNull();
+    expect(await emailOf({ email: 'carol@example.com', email_verified: 'false' })).toBeNull();
+    expect(await emailOf({ email: 'carol@example.com' })).toBeNull();
+    expect(await emailOf({})).toBeUndefined();
+    expect(await emailOf({ email_verified: true })).toBeUndefined();
+  });
+
+  it('refuses the issuer reserved for local password accounts (SEC-11)', () => {
+    expect(() =>
+      createOidcAuthenticator({
+        issuer: PASSWORD_ACCOUNT_ISSUER,
+        audience: 'orven-api',
+        keyResolver: createLocalJWKSet({ keys: [] }),
+      }),
+    ).toThrow(ConfigurationError);
   });
 
   it('does not accept HS256 tokens (algorithm confusion)', async () => {

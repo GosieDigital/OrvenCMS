@@ -43,7 +43,7 @@ register); those are different decisions.
 | P3-05b | CNT-10                                                  | **Blocked**; assessment in section 5                                                              | P3-05a     | D12              |
 | P3-06  | GAS-03, CNT-08 (CNT-04, CNT-05 later)                   | **Blocked**                                                                                       | —          | D7               |
 | P3-07  | ADM-04, ADM-05, ADM-06                                  | Completed (`985d094`); residual gap in section 6                                                  | —          | —                |
-| P3-08  | SEC-07, SEC-11, SEC-16 (part)                           | Not started; no decision needed (see section 8)                                                   | —          | —                |
+| P3-08  | SEC-07, SEC-11, SEC-16 (part)                           | In review: unverified IdP email cleared, reserved issuer refused, local tokens capped at 7 days   | —          | —                |
 | P3-09  | SEC-05, SEC-10                                          | Not started; no decision needed                                                                   | —          | —                |
 | P3-10a | DB-04 (media two-phase delete)                          | **Blocked**                                                                                       | —          | D13              |
 | P3-10b | orphan reconciliation                                   | **Blocked**                                                                                       | P3-10a     | D14              |
