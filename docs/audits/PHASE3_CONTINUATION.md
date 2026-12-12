@@ -191,16 +191,28 @@ to one of them is merged. Each brief says what can still be done without the dec
 
 ### D6 – Reject nested `access` in content schemas (CNT-06 interim; blocks P3-13)
 
-- **Question**: as an interim fix for CNT-06, should schema registration refuse a nested field
-  (inside a component, block or array) that declares `access`, until recursive enforcement exists?
+- **Question**: as an interim fix for CNT-06, should schema registration refuse `access` in the
+  positions where it is accepted but not enforced (listed below), until recursive enforcement
+  exists?
 - **Current behaviour**: `definitions.ts` accepts `access: { update: '<permission>' }` on any field;
-  `registry.ts` only checks that the permission exists. The service enforces `access` on top-level
-  fields only (`checkFineGrainedAccess`). A nested `access` is accepted and silently **not**
-  enforced: an editor without the named permission can change that value (register CNT-06,
-  reproduced). No built-in schema uses nested `access` today.
+  `registry.ts` only checks that the permission exists. `checkFineGrainedAccess`
+  (`content/src/service/service.ts`) compares old and new values and **enforces** `access` on:
+  - the top-level fields of a content type (a top-level group, component or array with `access`
+    is enforced as a whole, because any change inside it changes its value);
+  - the top-level fields of each dynamic-zone block, including when the block is added, removed or
+    retyped; the block-level `permission` is enforced as well.
+
+  It does **not** enforce `access` declared on a field nested inside a group, component, array or
+  repeatable component, at any depth, whether that container sits in the content type or in a
+  block. That declaration is accepted and silently ignored: an editor without the named permission
+  can change the value (register CNT-06, reproduced). No built-in schema uses `access` in those
+  positions today. No test pins the enforced boundary yet (block-field enforcement is read from the
+  code).
+
 - **Alternatives**:
-  - (a) Reject at registration (seal time) with a clear error naming the field path. Smallest change;
-    turns a silent bypass into a startup error.
+  - (a) Reject at registration (seal time), with an error naming the field path, `access` in exactly
+    the unenforced positions above. Content-type and block top-level fields keep their `access`.
+    Smallest change; turns a silent bypass into a startup error.
   - (b) Enforce `access` recursively (objects, components, blocks; arrays need stable item ids
     first). The complete fix, but larger, and array semantics need design.
   - (c) Accept with a startup warning and document the limitation. The bypass stays.
@@ -208,15 +220,18 @@ to one of them is merged. Each brief says what can still be done without the dec
 - **Recommendation (from the assessment)**: (a) now, (b) later as product work.
 - **Security**: (a) and (b) close the bypass; (c) and (d) keep an authorization bypass for any
   third-party schema that relies on nested `access`.
-- **Compatibility**: (a) is breaking for a plugin or local schema that declares nested `access`: the
-  server refuses to start until the schema is changed (move the flag to the top-level field, or
-  remove it). Because those declarations are not enforced today, removing them changes no
-  effective permission. A CHANGELOG entry and the error message must say this.
+- **Compatibility**: (a) is breaking for a plugin or local schema that declares `access` in one of
+  the unenforced positions: the server refuses to start until the schema is changed (move the flag
+  to the enclosing top-level field, or remove it). Only for those positions does removing the flag
+  change no effective permission, because it is ignored today. `access` on content-type and block
+  top-level fields is enforced and must stay; the error message and the CHANGELOG entry must say
+  so, so that nobody removes an enforced check.
 - **Effort**: (a) small (registry check, tests, docs); (b) medium to large.
 - **If not decided**: CNT-06 stays Medium and open; the content guide must keep warning that nested
   `access` is not enforced.
-- **Without the decision**: documentation of the limitation, and a test that pins today's
-  behaviour, can be added; neither rejects anything.
+- **Without the decision**: documentation of the limitation, and tests that pin today's boundary
+  (enforced on content-type and block top-level fields, ignored deeper), can be added; neither
+  rejects anything.
 - **Blocks**: P3-13.
 
 ### D8 – Observability stack (OPS-10; blocks P3-15)
@@ -279,8 +294,9 @@ to one of them is merged. Each brief says what can still be done without the dec
 - **Question**: for multi-replica deployments, where do rate-limit counters live, and is
   denial-of-service protection for unauthenticated routes delegated to the reverse proxy?
 - **Current behaviour**: the limiter is in-process (per replica, reset on restart) and covers login,
-  setup and password change. Account lockout and known-device counters (P3-09, if merged) live in
-  PostgreSQL and are shared across replicas. Public delivery, `/preview`, `/media/*`, uploads and the
+  setup and password change; all three limits multiply with the number of replicas (before P3-09
+  the per-email login limit was in-process too). Account lockout and known-device counters (P3-09)
+  live in PostgreSQL and are shared across replicas. Public delivery, `/preview`, `/media/*`, uploads and the
   authenticated API have no application limit.
 - **Alternatives**:
   - (a) Document required proxy/edge limits now (with examples for common proxies); keep the
