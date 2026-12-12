@@ -5,7 +5,7 @@ approved on 2026-12-12. This page is the exact procedure for applying them and c
 actually applied them.
 
 **Why the owner has to do this:** this repository's automation cannot apply the settings. The
-Claude Code session that prepared them has repository-admin rights, but its GitHub proxy refuses
+Claude Code session that prepared them is refused by its GitHub proxy, which answers
 every settings write with HTTP 403 ("not permitted through this proxy"). Refused calls:
 
 - `PATCH repos/{repo}` (`security_and_analysis`)

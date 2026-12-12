@@ -32,6 +32,13 @@ test('the committed ruleset passes against the committed workflows', () => {
   assert.deepEqual(checkRuleset(committed, jobs), []);
 });
 
+test('a workflow job missing from the required checks fails', () => {
+  assert.match(
+    checkRuleset(committed, [...jobs, 'New job']).join('\n'),
+    /workflow job "New job" is not a required check/,
+  );
+});
+
 test('a required check that is not a job fails', () => {
   const ruleset = clone();
   ruleset.rules
@@ -75,6 +82,23 @@ test('weakening the ruleset fails', () => {
       /integration_id/,
     ],
     [(r) => (r.enforcement = 'evaluate'), /enforcement/],
+    [(r) => (r.target = 'tag'), /target must be "branch"/],
+    [(r) => (r.conditions.ref_name.exclude = ['refs/heads/main']), /exclude must be empty/],
+    [
+      (r) =>
+        r.rules
+          .find((x) => x.type === 'required_status_checks')
+          .parameters.required_status_checks.pop(),
+      /is not a required check/,
+    ],
+    [
+      (r) =>
+        (r.rules.find(
+          (x) => x.type === 'required_status_checks',
+        ).parameters.do_not_enforce_on_create = true),
+      /do_not_enforce_on_create/,
+    ],
+    [(r) => r.rules.push({ type: 'deletion' }), /duplicate rule/],
   ];
   for (const [mutate, expected] of cases) {
     const ruleset = clone();
