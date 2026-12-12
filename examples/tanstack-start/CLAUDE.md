@@ -40,6 +40,9 @@ pnpm test:e2e:connected  # opt-in: ORVEN_E2E_API_URL, ORVEN_E2E_EMAIL, ORVEN_E2E
 - In components, call connected server functions inside `useMutation`/queries, not through
   `useServerFn`: the router's cache handler then adds the return path and skips the editor's
   unsaved-changes prompt.
+- While the connected editor has unsaved changes it takes session-ended redirects itself
+  (`src/lib/session-recovery.ts`) and asks for the password in place. Drafts stay in memory:
+  never write entry content to `localStorage`, `sessionStorage`, IndexedDB or cookies.
 - Server-only code ends in `.server.ts`. Data access goes through
   `server/functions` (Zod `.validator`), then `server/services` (rules, workspace scoping),
   then the `CmsRepository` port. Never query the database from a function or route.

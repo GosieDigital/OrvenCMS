@@ -14,7 +14,7 @@ approval before implementation.
 | Shared login budget (F1)     | High     | S2 per-visitor pre-limit; deployment docs (done) | U1 trusted-proxy list                            |
 | Targeted lockout (F2, F9)    | Medium   | S1 keep the known-device cookie (**ADR**)        | none needed beyond #26                           |
 | Token replay                 | Medium   | none that changes who can replay                 | U2 user-visible session list and revoke          |
-| Lost edits on expiry (F5)    | Medium   | S3 local draft rescue, S4 in-place re-sign-in    | U3 idle deadline in the session response         |
+| Lost edits on expiry (F5)    | Medium   | S4 in-place re-sign-in (**done**); S3 declined   | U3 idle deadline in the session response         |
 | Cookie integrity / tabs (F7) | Medium   | S5 per-tab organization, S6 (**done**)           | none                                             |
 | Stale cache across tabs (F8) | Low      | S7 tab user check and broadcast (**done**)       | none                                             |
 | CSRF default fragility       | Low      | S8 explicit middleware and E2E (**done**)        | none                                             |
@@ -52,7 +52,12 @@ sign-in server function stops one visitor from exhausting the shared OrvenCMS bu
 process, like the OrvenCMS limiter, so it is a mitigation, not a guarantee. Off unless
 `ORVEN_SHOWCASE_TRUST_PROXY=true` (otherwise every visitor has the same address).
 
-### S3. Rescue unsaved drafts (F5)
+### S3. Rescue unsaved drafts (F5). Declined in Phase 3A.1
+
+Not implemented: it would persist entry content (possibly unpublished, sensitive text) in
+browser storage that outlives the session and is readable by any script on the origin. S4
+keeps the draft in memory instead. Revisit only with encryption tied to the session and an
+explicit opt-in. The original proposal:
 
 Before a save that may redirect, and on every change (debounced), write the editor's draft to
 `sessionStorage` under `orven-draft:<userId>:<organizationId>:<entryId|new:type>`. Store the
@@ -65,7 +70,13 @@ the key includes the user id, and sign-in as a different user deletes the other 
 Risk to weigh: `sessionStorage` holds content in the browser of a shared machine. It is the
 user's own draft and is cleared on sign-out, but it outlives a session that simply expires.
 
-### S4. Sign in again without leaving the page (F5)
+### S4. Sign in again without leaving the page (F5). Done (Phase 3A.1)
+
+`src/lib/session-recovery.ts` lets the connected editor, while it has unsaved changes, take a
+session-ended redirect from the router. `ReauthDialog` signs the same account in (email fixed)
+and the failed save is retried only if the returned user id matches the tab's
+(`docs/ADR-0003-PER-TAB-CONTEXT.md`). Tests: `e2e/connected/reauth.spec.ts`,
+`src/lib/session-recovery.test.ts`. The original proposal:
 
 Instead of redirecting from an editor, show a sign-in dialog when a save answers "session
 ended", then retry the save. This keeps form state in memory. It needs the sign-in server

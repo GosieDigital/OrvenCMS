@@ -186,13 +186,15 @@ test('an ended OrvenCMS session sends the user to sign-in, then back', async ({
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).toHaveURL(/\/orven\/media$/);
 
-  // A write from an open editor after the session ended.
+  // A write from an open editor after the session ended keeps the page and asks for the
+  // password in place (F5, e2e/connected/reauth.spec.ts).
   await open(page, '/orven/content/new?type=blogPost');
   await revoke();
   await page.locator('#field-title').fill('Never saved');
   await page.locator('#field-body').fill('Text');
   await page.keyboard.press('ControlOrMeta+s');
-  await expect(page).toHaveURL(/\/sign-in\?reason=expired/);
+  await expect(page.getByTestId('reauth-dialog')).toBeVisible();
+  await expect(page).toHaveURL(/\/orven\/content\/new/);
 });
 
 test('sign out ends the OrvenCMS session and protects every page again', async ({

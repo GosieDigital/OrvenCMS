@@ -38,6 +38,7 @@ Authentication details are in `AUTHENTICATION.md`.
 | `ORVEN_API_URL`        | http(s), fixed at startup. The browser never chooses a host                                                                                                                                                                                                                                         | unit tests                                                                                                               |
 | Sign-out outcome       | Sign-out reports `revoked`, `already-ended` or `unconfirmed`. When OrvenCMS could not confirm it (network error, refused CSRF), the UI says the session stays valid until it expires instead of claiming success. The cookie is cleared in every case                                               | unit tests (offline API, forged CSRF); live test                                                                         |
 | Switching after expiry | Switching organization after the session ended redirects to sign-in with the return path, without an error toast                                                                                                                                                                                    | E2E                                                                                                                      |
+| Expiry while editing   | With unsaved changes the editor asks for the password in place (email fixed), keeps the draft in memory only and retries the save for the same user id. Without changes the sign-in redirect is unchanged                                                                                           | E2E: expire then save (wrong and right password), "Not now", clean editor; storage checked; unit tests                   |
 | Production cookie      | `ORVEN_SHOWCASE_COOKIE_SECURE=false` is refused under `pnpm start` (`vite preview` runs with `NODE_ENV=production`), even when `NODE_ENV` is unset                                                                                                                                                  | manual run of the built app, 2026-12-12                                                                                  |
 
 ## Dependency audit
@@ -72,9 +73,14 @@ Authentication details are in `AUTHENTICATION.md`.
   server uses it only if the user is a member, refusing instead of falling back. The cookie is
   `__Host-` prefixed when cookies are secure. It is still unsigned: a value can only choose among
   the user's own memberships. Demo mode keeps one workspace cookie for all tabs.
-- **Lost edits when the session ends (F5).** If the session expires (idle 2 hours, at most
-  7 days) or is ended in another tab while someone edits, the next save redirects to sign-in
-  and the unsaved text is lost. The redirect keeps the return path, not the draft.
+- **Lost edits when the session ends (F5).** Mitigated in Phase 3A.1. While the connected
+  editor has unsaved changes, a session-ended answer opens a sign-in dialog over the editor
+  instead of the sign-in page. The email is fixed to the tab's account. After sign-in the
+  failed save is retried, only if OrvenCMS returns the same user id. **Local recovery boundary:**
+  the draft lives only in the page's memory (React state). Nothing is written to
+  `localStorage`, `sessionStorage`, IndexedDB or cookies, so a reload, a closed tab or a crash
+  still loses it (the editor's leave prompt warns first). A deliberate sign-out in another tab,
+  or another account signing in, closes the page and drops the draft by design.
 - **Account switches in other tabs (F8).** Fixed in Phase 3A.1 (ADR 0003): other tabs leave
   the previous user's data at once through a `BroadcastChannel`, and the server refuses any
   request from a tab that shows another user than the session. Data already rendered stays in
