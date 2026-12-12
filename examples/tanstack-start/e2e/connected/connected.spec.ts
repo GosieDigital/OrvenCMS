@@ -97,7 +97,8 @@ test('upload an image, write a post with Ctrl+S, publish, clean up', async ({ pa
 
   await page.getByRole('button', { name: /^Publish/ }).click();
   await expect(page.locator('[data-status="published"]').first()).toBeVisible();
-  await expect(page.getByText(/revision 2/)).toBeVisible();
+  // Publishing saves the change (revision 2) and publishes it, which is a write too (revision 3).
+  await expect(page.getByText(/revision 3/)).toBeVisible();
 
   await open(page, '/orven/content?type=blogPost&status=published');
   await expect(page.getByRole('link', { name: title })).toBeVisible();
