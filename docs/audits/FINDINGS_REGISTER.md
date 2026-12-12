@@ -65,32 +65,32 @@ Production hardening Phase 0 and Phase 1 (2026-12-11, branch
 `claude/production-hardening-phase1-1797002952`). A finding is marked fixed only when a regression
 test shows that the original behaviour is no longer possible; each record has the details.
 
-| ID     | Status                                                         | Commit    |
-| ------ | -------------------------------------------------------------- | --------- |
-| SEC-01 | Fixed                                                          | `4559c34` |
-| SEC-02 | Partially fixed (by SEC-01)                                    | `4559c34` |
-| SEC-03 | Partially fixed (by SEC-01; residual 409 on new local account) | `4559c34` |
-| SEC-04 | Partially fixed (organization creation needs a platform grant) | `4559c34` |
-| DB-02  | Fixed                                                          | `fef4119` |
-| OPS-04 | Fixed (with DB-02)                                             | `fef4119` |
-| OPS-01 | Fixed (CI Docker job still open, see record)                   | `941c376` |
-| SEC-07 | Open (impact reduced by SEC-01)                                | –         |
-| SEC-06 | Fixed (PR #3)                                                  | `658b195` |
-| GAS-02 | Fixed (PR #4, ADR 0015 implemented)                            | `f0da583` |
-| DB-03  | Fixed for dishes (with GAS-02)                                 | `f0da583` |
-| ADM-01 | Fixed (PR #5)                                                  | `7dfe315` |
-| GAS-01 | Fixed (PR #6, ADR 0017; archive instead of delete)             | `4798f17` |
-| SEC-09 | Fixed (by the SEC-01 work; status recorded in Phase 3)         | `941c376` |
-| OPS-03 | Partially fixed (P3-02: actions SHA-pinned, Dependabot)        | `2d5e076` |
-| OPS-07 | Partially fixed (P3-03a: package managers removed)             | `952d583` |
-| OPS-09 | Fixed (P3-04: causes redacted, key patterns, URL credentials)  | `856792c` |
-| DB-01  | Fixed (P3-05a: publish advances the revision)                  | `43ca2fc` |
-| ADM-04 | Fixed (P3-07: admin offers only permitted actions)             | `985d094` |
-| ADM-05 | Fixed (P3-07: access error with retry)                         | `985d094` |
-| ADM-06 | Fixed (P3-07: upload hint matches the server)                  | `985d094` |
-| ARC-07 | Partially fixed (P3-14: committed OpenAPI snapshot)            | `f550fd5` |
-| OPS-02 | Partially resolved (P3-03b: Docker CI job; not yet required)   | P3-03b    |
-| DOC-03 | Partially resolved (P3-03b: evidence generated in CI)          | P3-03b    |
+| ID     | Status                                                          | Commit    |
+| ------ | --------------------------------------------------------------- | --------- |
+| SEC-01 | Fixed                                                           | `4559c34` |
+| SEC-02 | Partially fixed (by SEC-01)                                     | `4559c34` |
+| SEC-03 | Partially fixed (by SEC-01; residual 409 on new local account)  | `4559c34` |
+| SEC-04 | Partially fixed (organization creation needs a platform grant)  | `4559c34` |
+| DB-02  | Fixed                                                           | `fef4119` |
+| OPS-04 | Fixed (with DB-02)                                              | `fef4119` |
+| OPS-01 | Fixed (CI Docker job still open, see record)                    | `941c376` |
+| SEC-07 | Open (impact reduced by SEC-01)                                 | –         |
+| SEC-06 | Fixed (PR #3)                                                   | `658b195` |
+| GAS-02 | Fixed (PR #4, ADR 0015 implemented)                             | `f0da583` |
+| DB-03  | Fixed for dishes (with GAS-02)                                  | `f0da583` |
+| ADM-01 | Fixed (PR #5)                                                   | `7dfe315` |
+| GAS-01 | Fixed (PR #6, ADR 0017; archive instead of delete)              | `4798f17` |
+| SEC-09 | Fixed (by the SEC-01 work; status recorded in Phase 3)          | `941c376` |
+| OPS-03 | Partially fixed (P3-02: actions SHA-pinned, Dependabot)         | `2d5e076` |
+| OPS-07 | Partially fixed (P3-03a: package managers removed)              | `952d583` |
+| OPS-09 | Fixed (P3-04: causes redacted, key patterns, URL credentials)   | `856792c` |
+| DB-01  | Fixed (P3-05a: publish advances the revision)                   | `43ca2fc` |
+| ADM-04 | Resolved (P3-07 + follow-up: server-computed dish capabilities) | P3-07b    |
+| ADM-05 | Fixed (P3-07: access error with retry)                          | `985d094` |
+| ADM-06 | Fixed (P3-07: upload hint matches the server)                   | `985d094` |
+| ARC-07 | Partially fixed (P3-14: committed OpenAPI snapshot)             | `f550fd5` |
+| OPS-02 | Partially resolved (P3-03b: Docker CI job; not yet required)    | P3-03b    |
+| DOC-03 | Partially resolved (P3-03b: evidence generated in CI)           | P3-03b    |
 
 Owner decisions D1, D2 and D6 are recorded as ADR 0014, 0015 and 0016.
 
@@ -970,6 +970,18 @@ over HTTP`); `tests/integration/src/tenancy.test.ts` (`GAS-02: …`, real server
   (organization-wide editor), and HTTP checks that the server still answers 403 for the hidden
   actions (`tests/integration/src/tenancy.test.ts`). The New organization card stays visible with a
   note: `platform:create-organization` is not exposed in `/access`.
+- **Status (Phase 3, P3-07 follow-up)**: **Resolved** for dishes. The residual gap (a published dish
+  moved to another brand: the admin checked only the working brand, so it offered publish,
+  unpublish and delete to a manager of the new brand, and the server answered 403) is closed by
+  server-computed capabilities. Every dish response and list item now carries `capabilities`
+  (`update`, `publish`, `unpublish`, `delete`, `restoreVersion`), computed by
+  `GastronomyService.dishes.capabilities` with the same scope function (`publicationScopesFor`)
+  as enforcement and one batched snapshot-brand query per page. The admin uses them instead of
+  re-deriving rules. Responses are `Cache-Control: private, no-cache`. Tests: an agreement matrix
+  (5 dish states × 7 roles × 5 actions) that compares each capability with the server's actual
+  decision (`dish-publication.test.ts`), API tests, a PostgreSQL repository test and a real-server
+  brand-change test (`tenancy.test.ts`). Brands, locations and organizations still use the
+  client-side rules, which have no hidden server state.
   Known residual (independent review of PR #16, Low): for a published dish whose working copy was
   moved to another brand, the server also requires `dish:publish` at the published snapshot's brand
   (`publicationScopes`, ADR 0015), which the dish DTO does not expose. A user with `dish:publish`

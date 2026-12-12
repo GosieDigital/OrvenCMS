@@ -31,29 +31,29 @@ register); those are different decisions.
 
 ## 2. Phase 3 task status
 
-| Task   | Findings                                                | State                                                                                             | Depends on | Owner decision        |
-| ------ | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ---------- | --------------------- |
-| P3-00  | OPS-15                                                  | **Blocked** (owner action, not a PR)                                                              | —          | D1, D2                |
-| P3-01  | register, DOC-01, ARC-11                                | Completed (`ef0333a`)                                                                             | —          | —                     |
-| P3-02  | OPS-03, ARC-01                                          | Completed in part (`2d5e076`); CodeQL, CODEOWNERS, `pnpm audit` step and Turbo `transit` not done | —          | — (CodeQL: none)      |
-| P3-03a | OPS-07                                                  | Completed (`952d583`)                                                                             | —          | —                     |
-| P3-03b | OPS-02, DOC-03                                          | In review: Docker workflow (build, smoke, SBOM, provenance, scan); required once ruleset applied  | P3-02      | D3, D4, D15 (decided) |
-| P3-04  | OPS-09                                                  | Completed (`856792c`)                                                                             | —          | —                     |
-| P3-05a | DB-01                                                   | Completed (`43ca2fc`)                                                                             | —          | —                     |
-| P3-05b | CNT-10                                                  | **Blocked**; assessment in section 5                                                              | P3-05a     | D12                   |
-| P3-06  | GAS-03, CNT-08 (CNT-04, CNT-05 later)                   | **Blocked**                                                                                       | —          | D7                    |
-| P3-07  | ADM-04, ADM-05, ADM-06                                  | Completed (`985d094`); residual gap in section 6                                                  | —          | —                     |
-| P3-08  | SEC-07, SEC-11, SEC-16 (part)                           | Not started; no decision needed (see section 8)                                                   | —          | —                     |
-| P3-09  | SEC-05, SEC-10                                          | Not started; no decision needed                                                                   | —          | —                     |
-| P3-10a | DB-04 (media two-phase delete)                          | **Blocked**                                                                                       | —          | D13                   |
-| P3-10b | orphan reconciliation                                   | **Blocked**                                                                                       | P3-10a     | D14                   |
-| P3-11  | ARC-08, PERF-01, OPS-08, OPS-12, OPS-14, SEC-14, DOC-02 | **Blocked**                                                                                       | P3-03b     | D10                   |
-| P3-12  | OPS-06, OPS-13, OPS-05, DB-08                           | **Blocked**                                                                                       | P3-03b     | D9                    |
-| P3-13  | CNT-06 (interim)                                        | **Blocked**                                                                                       | —          | D6                    |
-| P3-14  | ARC-07 (snapshot part)                                  | Completed (`f550fd5`)                                                                             | —          | —                     |
-| P3-15  | OPS-10                                                  | **Blocked**                                                                                       | P3-11      | D8                    |
-| P3-16  | CNT-04, CNT-05                                          | Not started                                                                                       | P3-06      | (via D7)              |
-| P3-17  | DB-06 (RESTRICT FKs, guard test)                        | Not started                                                                                       | P3-10a     | (via D13)             |
+| Task   | Findings                                                | State                                                                                                | Depends on | Owner decision        |
+| ------ | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ---------- | --------------------- |
+| P3-00  | OPS-15                                                  | **Blocked** (owner action, not a PR)                                                                 | —          | D1, D2                |
+| P3-01  | register, DOC-01, ARC-11                                | Completed (`ef0333a`)                                                                                | —          | —                     |
+| P3-02  | OPS-03, ARC-01                                          | Completed in part (`2d5e076`); CodeQL, CODEOWNERS, `pnpm audit` step and Turbo `transit` not done    | —          | — (CodeQL: none)      |
+| P3-03a | OPS-07                                                  | Completed (`952d583`)                                                                                | —          | —                     |
+| P3-03b | OPS-02, DOC-03                                          | Completed (`78350dc`); a required check once the owner imports the ruleset                           | P3-02      | D3, D4, D15 (decided) |
+| P3-04  | OPS-09                                                  | Completed (`856792c`)                                                                                | —          | —                     |
+| P3-05a | DB-01                                                   | Completed (`43ca2fc`)                                                                                | —          | —                     |
+| P3-05b | CNT-10                                                  | **Blocked**; assessment in section 5                                                                 | P3-05a     | D12                   |
+| P3-06  | GAS-03, CNT-08 (CNT-04, CNT-05 later)                   | **Blocked**                                                                                          | —          | D7                    |
+| P3-07  | ADM-04, ADM-05, ADM-06                                  | Completed (`985d094`); residual gap (section 6) closed by server-computed dish capabilities (P3-07b) | —          | —                     |
+| P3-08  | SEC-07, SEC-11, SEC-16 (part)                           | Not started; no decision needed (see section 8)                                                      | —          | —                     |
+| P3-09  | SEC-05, SEC-10                                          | Not started; no decision needed                                                                      | —          | —                     |
+| P3-10a | DB-04 (media two-phase delete)                          | **Blocked**                                                                                          | —          | D13                   |
+| P3-10b | orphan reconciliation                                   | **Blocked**                                                                                          | P3-10a     | D14                   |
+| P3-11  | ARC-08, PERF-01, OPS-08, OPS-12, OPS-14, SEC-14, DOC-02 | **Blocked**                                                                                          | P3-03b     | D10                   |
+| P3-12  | OPS-06, OPS-13, OPS-05, DB-08                           | **Blocked**                                                                                          | P3-03b     | D9                    |
+| P3-13  | CNT-06 (interim)                                        | **Blocked**                                                                                          | —          | D6                    |
+| P3-14  | ARC-07 (snapshot part)                                  | Completed (`f550fd5`)                                                                                | —          | —                     |
+| P3-15  | OPS-10                                                  | **Blocked**                                                                                          | P3-11      | D8                    |
+| P3-16  | CNT-04, CNT-05                                          | Not started                                                                                          | P3-06      | (via D7)              |
+| P3-17  | DB-06 (RESTRICT FKs, guard test)                        | Not started                                                                                          | P3-10a     | (via D13)             |
 
 Dependency maintenance in this continuation (not Phase 3 tasks), each independently reviewed and
 merged: PR #18 `43627fe` (keep `@types/node` on the runtime major, replaces #13), PR #19 `1f12bc4`
@@ -280,6 +280,9 @@ required `If-Match` header: a missing header would answer **428 Precondition Req
 not 400, and the transition release would send the same `Deprecation` header and warning.
 
 ## 6. P3-07 residual gap – published dish moved to another brand
+
+**Status**: Resolved by option 2 (server-computed capabilities) in the P3-07b pull request; the
+analysis below is kept for the record.
 
 Finding (reviewer L1 on PR #16, confirmed in code): `requirePublish` demands `dish:publish` for every
 scope in `publicationScopes(dish)`: the working copy's brand **and**, when the delivered snapshot was

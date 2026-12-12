@@ -99,6 +99,14 @@ export interface DishRepository {
   /** Snapshots of a dish, newest first. */
   listVersions(organizationId: string, dishId: string): Promise<DishVersion[]>;
   findVersion(organizationId: string, dishId: string, version: number): Promise<DishVersion | null>;
+  /**
+   * For each given dish that has a published snapshot (`publishedVersion`, any
+   * status), the brand of that snapshot. Dishes without one are absent.
+   */
+  findPublishedBrands(
+    organizationId: string,
+    ids: readonly string[],
+  ): Promise<Map<string, string | null>>;
   /** The delivered snapshots of the given dishes: only dishes with status `published`. */
   findPublishedByIds(organizationId: string, ids: readonly string[]): Promise<PublishedDish[]>;
 }

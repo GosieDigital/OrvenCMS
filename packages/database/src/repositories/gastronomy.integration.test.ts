@@ -255,6 +255,67 @@ describe('dish repository: snapshots and delivery (GAS-02)', () => {
   });
 });
 
+describe('dish repository: snapshot brands for capabilities (P3-07)', () => {
+  const brand = (organizationId: string, slug: string) =>
+    repos.gastronomy.brands.create({
+      id: generateId(),
+      organizationId,
+      name: slug,
+      slug,
+      description: null,
+      revision: 1,
+      archivedAt: null,
+      createdAt: now(),
+      updatedAt: now(),
+    });
+
+  it('returns the brand of the published snapshot for any status, in one query', async () => {
+    const { organizationId, userId } = await organization('capabilities');
+    const brandA = await brand(organizationId, 'cap-a');
+    const brandB = await brand(organizationId, 'cap-b');
+    // Published under brand A, then the working copy moves to brand B.
+    const moved = await repos.gastronomy.dishes.create({
+      ...draft(organizationId, 'moved'),
+      brandId: brandA.id,
+    });
+    const first = publication(moved, 1, userId);
+    const published = await repos.gastronomy.dishes.publish(first.next, first.snapshot, 1);
+    await repos.gastronomy.dishes.update(
+      { ...published, brandId: brandB.id, revision: published.revision + 1 },
+      published.revision,
+    );
+    // Organization-wide and then unpublished: the snapshot brand is null and kept.
+    const orgWide = await repos.gastronomy.dishes.create(draft(organizationId, 'org-wide'));
+    const second = publication(orgWide, 1, userId);
+    const orgPublished = await repos.gastronomy.dishes.publish(second.next, second.snapshot, 1);
+    await repos.gastronomy.dishes.update(
+      { ...orgPublished, status: 'unpublished', revision: orgPublished.revision + 1 },
+      orgPublished.revision,
+    );
+    const neverPublished = await repos.gastronomy.dishes.create(draft(organizationId, 'draft'));
+
+    const brands = await repos.gastronomy.dishes.findPublishedBrands(organizationId, [
+      moved.id,
+      orgWide.id,
+      neverPublished.id,
+      'not-a-uuid',
+    ]);
+    expect(brands).toEqual(
+      new Map<string, string | null>([
+        [moved.id, brandA.id],
+        [orgWide.id, null],
+      ]),
+    );
+    expect(await repos.gastronomy.dishes.findPublishedBrands(organizationId, [])).toEqual(
+      new Map(),
+    );
+    const other = await organization('capabilities-other');
+    expect(
+      await repos.gastronomy.dishes.findPublishedBrands(other.organizationId, [moved.id]),
+    ).toEqual(new Map());
+  });
+});
+
 describe('dish schema invariants', () => {
   it('rejects published or unpublished dishes without a snapshot, and the legacy status', async () => {
     const { organizationId } = await organization('checks');
