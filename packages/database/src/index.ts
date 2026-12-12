@@ -25,6 +25,7 @@ export {
 } from './repositories/accounts.js';
 export { createContentEntryRepository, createMediaRepository } from './repositories/content.js';
 export { createGastronomyRepositories } from './repositories/gastronomy.js';
+export { createPostgresRateLimitStore, storedRateLimitKey } from './repositories/rate-limit.js';
 export {
   createPlatformGrantRepository,
   createRoleAssignmentRepository,

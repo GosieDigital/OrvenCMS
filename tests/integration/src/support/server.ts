@@ -71,6 +71,55 @@ export async function startTestServer(env: Record<string, string> = {}): Promise
   }
 }
 
+/** Another server instance on an existing database (a second replica, or a restart). */
+export interface TestInstance {
+  application: OrvenApplication;
+  baseUrl: string;
+  close(): Promise<void>;
+}
+
+/**
+ * Starts one more server on the database of `server`, with its own connection
+ * pool, limiter and HTTP port, like a second replica behind a load balancer.
+ */
+export async function startInstance(
+  server: Pick<TestServer, 'database'>,
+  env: Record<string, string> = {},
+): Promise<TestInstance> {
+  const mediaDir = await mkdtemp(join(tmpdir(), 'orven-media-'));
+  const application = createOrvenApplication(
+    loadConfig({
+      NODE_ENV: 'test',
+      ORVEN_DEPLOYMENT_MODE: 'self-hosted',
+      ORVEN_PREVIEW_SECRET: PREVIEW_SECRET,
+      ORVEN_MEDIA_DIR: mediaDir,
+      DATABASE_URL: server.database.connectionString,
+      ORVEN_PORT: '0',
+      ORVEN_AUTH_MODE: 'none',
+      ORVEN_COOKIE_SECURE: 'false',
+      ORVEN_TRUST_PROXY: 'true',
+      ...env,
+    }),
+    { logger: createNoopLogger() },
+  );
+  try {
+    await application.runtime.start();
+  } catch (error) {
+    await rm(mediaDir, { recursive: true, force: true });
+    throw error;
+  }
+  const address = application.address();
+  if (!address) throw new Error('Server did not start listening');
+  return {
+    application,
+    baseUrl: `http://127.0.0.1:${String(address.port)}`,
+    async close() {
+      if (application.runtime.state === 'running') await application.runtime.stop();
+      await rm(mediaDir, { recursive: true, force: true });
+    },
+  };
+}
+
 /** A signed-in browser: the session cookie plus the CSRF token from the session response. */
 export interface Session {
   cookie: string;

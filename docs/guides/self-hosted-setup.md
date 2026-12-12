@@ -127,34 +127,35 @@ read from a hidden prompt, or from stdin when piped
 
 ## Configuration reference
 
-| Variable                                                          | Default              | Description                                                                              |
-| ----------------------------------------------------------------- | -------------------- | ---------------------------------------------------------------------------------------- |
-| `ORVEN_DEPLOYMENT_MODE`                                           | — (required)         | `self-hosted` or `cloud`. Never guessed.                                                 |
-| `DATABASE_URL`                                                    | — (required)         | PostgreSQL connection string.                                                            |
-| `ORVEN_PREVIEW_SECRET`                                            | — (required)         | HMAC secret (≥ 32 chars) for preview links.                                              |
-| `ORVEN_PUBLIC_URL`                                                | —                    | Public base URL for preview and media links.                                             |
-| `ORVEN_HOST` / `ORVEN_PORT`                                       | `127.0.0.1` / `3000` | Listen address.                                                                          |
-| `ORVEN_SETUP_TOKEN`                                               | —                    | Token the setup wizard must present (≥ 16 chars). Required for setup in production.      |
-| `ORVEN_COOKIE_SECURE`                                             | `true` in production | `Secure` + `__Host-` session cookie.                                                     |
-| `ORVEN_SESSION_IDLE_MINUTES`                                      | `120`                | Idle timeout.                                                                            |
-| `ORVEN_SESSION_ABSOLUTE_HOURS`                                    | `168`                | Absolute session lifetime.                                                               |
-| `ORVEN_PREVIEW_TTL_MINUTES`                                       | `30`                 | Lifetime of preview links.                                                               |
-| `ORVEN_TRUST_PROXY`                                               | `false`              | Use the right-most `X-Forwarded-For` entry as the client IP (exactly one trusted proxy). |
-| `ORVEN_MEDIA_DIR`                                                 | `./data/media`       | Upload directory (local storage).                                                        |
-| `ORVEN_ADMIN_DIR`                                                 | —                    | Built admin SPA, served at `/admin`. Set in the Docker image.                            |
-| `ORVEN_AUTH_MODE`                                                 | `none` (self-hosted) | Bearer tokens for API clients: `oidc`, `local` (development) or `none`.                  |
-| `ORVEN_OIDC_ISSUER`, `ORVEN_OIDC_JWKS_URI`, `ORVEN_AUTH_AUDIENCE` | —                    | OIDC bearer tokens.                                                                      |
-| `ORVEN_CORS_ORIGINS`                                              | —                    | Comma-separated origins for browser API clients that use bearer tokens.                  |
-| `ORVEN_AUTO_MIGRATE`                                              | `false`              | Migrate on startup. Prefer the one-shot migration job.                                   |
-| `ORVEN_LOG_LEVEL`                                                 | `info`               | `fatal`…`trace`.                                                                         |
-| `ORVEN_DATABASE_POOL_MAX`                                         | `10`                 | Connection pool size.                                                                    |
-| `ORVEN_DATABASE_CONNECT_TIMEOUT_MS`                               | `5000`               | Give up waiting for a database connection (requests then get 503).                       |
-| `ORVEN_DATABASE_IDLE_TIMEOUT_MS`                                  | `30000`              | Close pooled connections idle this long.                                                 |
-| `ORVEN_DATABASE_STATEMENT_TIMEOUT_MS`                             | `30000`              | PostgreSQL `statement_timeout`.                                                          |
-| `ORVEN_DATABASE_LOCK_TIMEOUT_MS`                                  | `10000`              | PostgreSQL `lock_timeout`.                                                               |
-| `ORVEN_DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS`                   | `60000`              | PostgreSQL `idle_in_transaction_session_timeout`.                                        |
-| `ORVEN_DATABASE_STARTUP_ATTEMPTS`                                 | `5`                  | Connection attempts at start-up (exponential backoff, max 8 s apart).                    |
-| `ORVEN_SHUTDOWN_TIMEOUT_MS`                                       | `25000`              | Force exit if graceful shutdown takes longer.                                            |
+| Variable                                                          | Default              | Description                                                                                    |
+| ----------------------------------------------------------------- | -------------------- | ---------------------------------------------------------------------------------------------- |
+| `ORVEN_DEPLOYMENT_MODE`                                           | — (required)         | `self-hosted` or `cloud`. Never guessed.                                                       |
+| `DATABASE_URL`                                                    | — (required)         | PostgreSQL connection string.                                                                  |
+| `ORVEN_PREVIEW_SECRET`                                            | — (required)         | HMAC secret (≥ 32 chars) for preview links.                                                    |
+| `ORVEN_PUBLIC_URL`                                                | —                    | Public base URL for preview and media links.                                                   |
+| `ORVEN_HOST` / `ORVEN_PORT`                                       | `127.0.0.1` / `3000` | Listen address.                                                                                |
+| `ORVEN_SETUP_TOKEN`                                               | —                    | Token the setup wizard must present (≥ 16 chars). Required for setup in production.            |
+| `ORVEN_COOKIE_SECURE`                                             | `true` in production | `Secure` + `__Host-` session cookie.                                                           |
+| `ORVEN_SESSION_IDLE_MINUTES`                                      | `120`                | Idle timeout.                                                                                  |
+| `ORVEN_SESSION_ABSOLUTE_HOURS`                                    | `168`                | Absolute session lifetime.                                                                     |
+| `ORVEN_PREVIEW_TTL_MINUTES`                                       | `30`                 | Lifetime of preview links.                                                                     |
+| `ORVEN_TRUST_PROXY`                                               | `false`              | Use the right-most `X-Forwarded-For` entry as the client IP (exactly one trusted proxy).       |
+| `ORVEN_RATE_LIMIT_STORE`                                          | `postgres`           | Where sign-in limits are counted (shared by all instances). `memory` is refused in production. |
+| `ORVEN_MEDIA_DIR`                                                 | `./data/media`       | Upload directory (local storage).                                                              |
+| `ORVEN_ADMIN_DIR`                                                 | —                    | Built admin SPA, served at `/admin`. Set in the Docker image.                                  |
+| `ORVEN_AUTH_MODE`                                                 | `none` (self-hosted) | Bearer tokens for API clients: `oidc`, `local` (development) or `none`.                        |
+| `ORVEN_OIDC_ISSUER`, `ORVEN_OIDC_JWKS_URI`, `ORVEN_AUTH_AUDIENCE` | —                    | OIDC bearer tokens.                                                                            |
+| `ORVEN_CORS_ORIGINS`                                              | —                    | Comma-separated origins for browser API clients that use bearer tokens.                        |
+| `ORVEN_AUTO_MIGRATE`                                              | `false`              | Migrate on startup. Prefer the one-shot migration job.                                         |
+| `ORVEN_LOG_LEVEL`                                                 | `info`               | `fatal`…`trace`.                                                                               |
+| `ORVEN_DATABASE_POOL_MAX`                                         | `10`                 | Connection pool size.                                                                          |
+| `ORVEN_DATABASE_CONNECT_TIMEOUT_MS`                               | `5000`               | Give up waiting for a database connection (requests then get 503).                             |
+| `ORVEN_DATABASE_IDLE_TIMEOUT_MS`                                  | `30000`              | Close pooled connections idle this long.                                                       |
+| `ORVEN_DATABASE_STATEMENT_TIMEOUT_MS`                             | `30000`              | PostgreSQL `statement_timeout`.                                                                |
+| `ORVEN_DATABASE_LOCK_TIMEOUT_MS`                                  | `10000`              | PostgreSQL `lock_timeout`.                                                                     |
+| `ORVEN_DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS`                   | `60000`              | PostgreSQL `idle_in_transaction_session_timeout`.                                              |
+| `ORVEN_DATABASE_STARTUP_ATTEMPTS`                                 | `5`                  | Connection attempts at start-up (exponential backoff, max 8 s apart).                          |
+| `ORVEN_SHUTDOWN_TIMEOUT_MS`                                       | `25000`              | Force exit if graceful shutdown takes longer.                                                  |
 
 ## Self-hosted vs. cloud
 
