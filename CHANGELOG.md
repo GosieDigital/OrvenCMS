@@ -8,6 +8,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Security and reliability (production hardening Phase 3)
 
+- **Hono 5**: `@orven/api` now uses `hono` 5.0.1 (was 4.13.24; Hono 4 receives security fixes
+  only until April 2027). The three `createMiddleware` calls, deprecated in Hono 5, are now plain
+  `MiddlewareHandler` functions. Hono 5 requires Node.js 22.12 or later, which matches `engines`. No
+  API behaviour change is intended: the generated OpenAPI document is unchanged, and Orven uses no
+  removed Hono API (signed cookies, runtime adapters, `app.mount`, `req.routePath`).
 - **ARC-07, OpenAPI contract snapshot (P3-14)**: the generated OpenAPI document is committed as
   `packages/api/openapi.json`, and a unit test fails when routes or schemas change it, so every API
   contract change is visible in the pull request diff. Update with
