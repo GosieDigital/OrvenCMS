@@ -53,6 +53,23 @@ test('pages and server functions forbid framing', async ({ page }) => {
   expect(answer?.headers()['content-security-policy']).toBe("frame-ancestors 'none'");
 });
 
+test('uploaded files keep their sandboxing policy', async ({ request }) => {
+  // A seeded SVG in the demo workspace. Opened directly, an SVG is a document that could run
+  // script in this origin; the route's sandbox policy must survive the frame-protection
+  // middleware, which runs on server routes too.
+  const response = await request.get(
+    '/uploads/ws_journal/med_journal_0/harbour-at-low-water-01.svg',
+  );
+  expect(response.status()).toBe(200);
+  expect(response.headers()['content-type']).toBe('image/svg+xml');
+  const policy = response.headers()['content-security-policy'] ?? '';
+  const directives = policy.split(';').map((directive) => directive.trim());
+  expect(directives).toContain('sandbox');
+  expect(directives).toContain("default-src 'none'");
+  expect(directives).toContain("frame-ancestors 'none'");
+  expect(response.headers()['x-content-type-options']).toBe('nosniff');
+});
+
 test('another page cannot frame the showcase', async ({ page, baseURL, pageErrors }) => {
   const target = new URL('/', baseURL).href;
   await page.setContent(`<iframe src="${target}" width="800" height="600"></iframe>`);
