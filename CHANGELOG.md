@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Security and reliability (production hardening Phase 3)
 
+- **P3-09 follow-up**: a sign-in from a known device no longer clears an account lock that other
+  clients set while that sign-in was in progress; the lock is checked in the same database
+  statement that resets the failure count.
 - **CNT-10, publishing names the reviewed revision (D12, stage 1)**: publishing a dish without
   `If-Match`, or a content entry without `revision` in the body, still works but is **deprecated**:
   the response carries a `Deprecation` header (RFC 9745) and the server logs one warning per
