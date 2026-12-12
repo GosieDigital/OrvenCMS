@@ -92,12 +92,12 @@ test shows that the original behaviour is no longer possible; each record has th
 | ARC-07 | Partially fixed (P3-14: committed OpenAPI snapshot)             | `f550fd5` |
 | OPS-02 | Partially resolved (P3-03b: Docker CI job; not yet required)    | P3-03b    |
 | DOC-03 | Partially resolved (P3-03b: evidence generated in CI)           | P3-03b    |
-| CNT-10 | Partially resolved (D12 stage 1: deprecation signal, SDK)       | D12-1     |
+| CNT-10 | Partially resolved (D12 stage 1: deprecation signal, SDK)       | `29f6094` |
 | SEC-05 | Mitigated (P3-09: known-device exemption, failures-only IP)     | `2f3800c` |
 | SEC-10 | Mitigated (P3-09: equal failure writes, dummy hash at start-up) | `2f3800c` |
 | GAS-03 | Resolved (P3-06, D7: referenced dish delete refused, 409)       | `0f890e3` |
 | CNT-08 | Partially resolved (P3-06, D7: referenced entry delete refused) | `0f890e3` |
-| CNT-04 | Partially resolved (P3-16a: only new references checked)        | P3-16a    |
+| CNT-04 | Partially resolved (P3-16a: only new references checked)        | `07231e7` |
 
 Owner decisions D1, D2 and D6 are recorded as ADR 0014, 0015 and 0016.
 
