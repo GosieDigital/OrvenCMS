@@ -94,6 +94,8 @@ test shows that the original behaviour is no longer possible; each record has th
 | DOC-03 | Partially resolved (P3-03b: evidence generated in CI)           | P3-03b    |
 | SEC-05 | Mitigated (P3-09: known-device exemption, failures-only IP)     | P3-09     |
 | SEC-10 | Mitigated (P3-09: equal failure writes, dummy hash at start-up) | P3-09     |
+| GAS-03 | Resolved (P3-06, D7: referenced dish delete refused, 409)       | `0f890e3` |
+| CNT-08 | Partially resolved (P3-06, D7: referenced entry delete refused) | `0f890e3` |
 
 Owner decisions D1, D2 and D6 are recorded as ADR 0014, 0015 and 0016.
 
@@ -769,6 +771,10 @@ FROM`. FK-side indexes remain open.
 - **Finding**: deleting an entry hard-deletes it and its whole version history; no reference check
   for entries that link to it.
 - **Remediation**: soft delete/archive plus reference check. **Blocker**: No. · **Prior**: —.
+- **Status (P3-06, decision D7)**: Partially resolved. Deleting an entry that the draft or published
+  data of another entry references fails with 409 (no cascade), atomically against concurrent
+  saves (same locking as GAS-03; references from the entry itself are ignored). Still open: an
+  unreferenced entry is hard-deleted with its version history (no soft delete or archive; CNT-09).
 
 #### CNT-09 · Low · content
 
@@ -894,6 +900,15 @@ over HTTP`); `tests/integration/src/tenancy.test.ts` (`GAS-02: …`, real server
 - **Status (Phase 3 verification at `ef33bd0`)**: **Open**. Location now
   `gastronomy/src/service.ts:905-925`. Editors can delete never-published draft dishes that drafts
   reference; users with `dish:publish` can delete published dishes used on live pages.
+- **Status (P3-06, decision D7)**: Resolved. Deleting a dish that the draft or published data of
+  any content entry references fails with 409 and deletes nothing (no cascade). The PostgreSQL
+  repository locks the dish (`FOR UPDATE`) before looking for references, and every content write
+  locks the dishes it references (`FOR KEY SHARE`) and fails with 409 if one is gone, so a reference
+  added concurrently is never lost. Verified by `referenced-delete.integration.test.ts` (held-lock
+  interleavings both ways, 25-round save/delete races, lock removal makes 4 tests fail), the API
+  test and the real-server `tenancy.test.ts` (409 until the page is deleted). Not covered: stored
+  versions of entries are not searched (restoring such a version fails validation instead), and
+  unpublishing a referenced dish still drops it from delivery (CNT-05, P3-16).
 
 #### GAS-04 · Medium · gastronomy
 

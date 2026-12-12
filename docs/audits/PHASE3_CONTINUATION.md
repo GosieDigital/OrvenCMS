@@ -41,7 +41,7 @@ register); those are different decisions.
 | P3-04  | OPS-09                                                  | Completed (`856792c`)                                                                                                                                    | —          | —                     |
 | P3-05a | DB-01                                                   | Completed (`43ca2fc`)                                                                                                                                    | —          | —                     |
 | P3-05b | CNT-10                                                  | **Blocked**; assessment in section 5                                                                                                                     | P3-05a     | D12                   |
-| P3-06  | GAS-03, CNT-08 (CNT-04, CNT-05 later)                   | **Blocked**                                                                                                                                              | —          | D7                    |
+| P3-06  | GAS-03, CNT-08 (CNT-04, CNT-05 later)                   | Completed (`0f890e3`): referenced dish/entry delete → 409, no cascade, row-lock protocol (see section 11)                                                | —          | D7 (decided)          |
 | P3-07  | ADM-04, ADM-05, ADM-06                                  | Completed (`985d094`); residual gap (section 6) closed by server-computed dish capabilities (P3-07b, `621456e`)                                          | —          | —                     |
 | P3-08  | SEC-07, SEC-11, SEC-16 (part)                           | Completed (`ad2e1bb`): unverified IdP email cleared, reserved issuer refused, local tokens capped at 7 days                                              | —          | —                     |
 | P3-09  | SEC-05, SEC-10                                          | In review: known-device exemption from lockout and per-IP limit, failures-only IP limiter, equal failure writes, dummy hash at start-up (see section 10) | —          | —                     |
@@ -377,3 +377,29 @@ flip with timeouts (P3-11, D10). OrvenCMS is **not** production-ready until thos
 - **Rollback**: revert the PR; migration `0008` has a `down` that drops `known_devices`.
 - **Residual**: a user without a device can still be locked for 15 minutes; the limiter is per
   process (ARC-08); `ORVEN_TRUST_PROXY` must be set behind a proxy.
+
+## 11. P3-06 design: refusing referenced deletes (D7)
+
+- **Objective** (owner decision D7): deleting a dish or content entry that content references fails
+  with 409; nothing cascades; the check is transactionally safe.
+- **Before**: dishes and entries were hard-deleted without a reference check (GAS-03, CNT-08);
+  pages silently dropped the dish and drafts became unsaveable.
+- **After**: "referenced" means the id occurs in the draft or published data of an entry of the
+  organization (the same text match as the existing media check; stored versions are not
+  searched; an entry's references to itself are ignored). The protocol in PostgreSQL:
+  1. A delete locks its row `FOR UPDATE`, then looks for references, then deletes, in one
+     transaction.
+  2. Every entry write (create, save, publish, restore, shared-field sync) locks the dishes and
+     entries it references `FOR KEY SHARE` in its transaction and fails with 409 when one is gone.
+  3. Either the delete sees the committed reference and refuses, or the write waits for the
+     delete and then finds the row missing. `FOR KEY SHARE` does not block ordinary dish or entry
+     updates, so editing stays concurrent.
+- **Ports**: `ContentEntryRepository.create/update/publish` take the references of the written
+  data; `delete` (entries) and `DishRepository.delete` document the 409. The in-memory fakes follow
+  the same rules (`useContentReferences` connects the gastronomy fake to content).
+- **Compatibility**: no migration; the API gains a documented 409 on both deletes. Media delete
+  keeps its earlier, non-transactional check (unchanged here).
+- **Rollback**: revert the PR; no data changes.
+- **Residual**: unpublishing a referenced dish still drops it from delivery, and publish does not
+  yet validate references in published mode (CNT-05, P3-16); entry version history is still
+  hard-deleted with an unreferenced entry (CNT-08, CNT-09).

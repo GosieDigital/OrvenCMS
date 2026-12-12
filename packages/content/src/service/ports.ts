@@ -89,9 +89,24 @@ export interface PublishedLookup {
  * organization and must apply the access filter in SQL. Entries at
  * organization level are visible only without brand/location restrictions.
  */
+/**
+ * A record that written entry data references (from the schema's reference
+ * fields). Repositories use it to keep referenced records from being deleted
+ * while the write is in flight (D7).
+ */
+export interface EntryReference {
+  target: string;
+  id: string;
+}
+
 export interface ContentEntryRepository {
-  /** Throws `ConflictError` on a duplicate slug, single-type entry or document locale. */
-  create(entry: ContentEntry): Promise<ContentEntry>;
+  /**
+   * Throws `ConflictError` on a duplicate slug, single-type entry or document
+   * locale, and when a referenced record (for `references`) no longer exists.
+   * Implementations must make this check atomic with the write against a
+   * concurrent delete of the referenced record (for example by locking it).
+   */
+  create(entry: ContentEntry, references?: readonly EntryReference[]): Promise<ContentEntry>;
   findById(organizationId: string, id: string): Promise<ContentEntry | null>;
   findByIds(organizationId: string, ids: readonly string[]): Promise<ContentEntry[]>;
   list(
@@ -101,7 +116,11 @@ export interface ContentEntryRepository {
     page: ContentPageRequest,
   ): Promise<ContentPage<ContentEntry>>;
   /** Saves when the stored revision equals `expectedRevision`, else `ConflictError`. */
-  update(entry: ContentEntry, expectedRevision: number): Promise<ContentEntry>;
+  update(
+    entry: ContentEntry,
+    expectedRevision: number,
+    references?: readonly EntryReference[],
+  ): Promise<ContentEntry>;
   /**
    * Saves the entry and appends the version in one transaction (optimistic,
    * like update). Throws `ConflictError` when another published entry of the
@@ -111,7 +130,14 @@ export interface ContentEntryRepository {
     entry: ContentEntry,
     version: ContentEntryVersion,
     expectedRevision: number,
+    references?: readonly EntryReference[],
   ): Promise<ContentEntry>;
+  /**
+   * Deletes the entry with its versions. Throws `ConflictError` when the draft
+   * or published data of another entry references it (D7: no cascade). The
+   * check and the delete are atomic against a concurrent write that adds a
+   * reference.
+   */
   delete(organizationId: string, id: string): Promise<void>;
   /**
    * Whether the draft or published data of any entry in the organization

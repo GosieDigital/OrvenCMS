@@ -10,7 +10,13 @@ import {
   createInMemoryMediaRepository,
   createInMemoryMediaStore,
 } from '@orven/content/testing';
-import { NotFoundError, ValidationError, createEventBus, organizationScope } from '@orven/core';
+import {
+  ConflictError,
+  NotFoundError,
+  ValidationError,
+  createEventBus,
+  organizationScope,
+} from '@orven/core';
 import { createNoopLogger } from '@orven/logger';
 import type { RoleAssignment } from '@orven/permissions';
 import { describe, expect, it } from 'vitest';
@@ -36,6 +42,9 @@ async function setup() {
     .use(gastronomyContentModule)
     .seal();
   const entries = createInMemoryContentEntryRepository();
+  repositories.useContentReferences((organizationId, id) =>
+    entries.referencesId(organizationId, id),
+  );
   const media = { repository: createInMemoryMediaRepository(), store: createInMemoryMediaStore() };
   const content = createContentService({
     registry,
@@ -103,6 +112,7 @@ async function setup() {
   return {
     registry,
     content,
+    gastronomy,
     tenant,
     organization,
     brand,
@@ -179,6 +189,41 @@ describe('gastronomy content module', () => {
     });
     // Draft dishes are never delivered publicly.
     expect(delivered.included.dish?.[secret.id]).toBeUndefined();
+  });
+
+  it('refuses to delete a dish that draft or published content references (D7, GAS-03)', async () => {
+    const { content, gastronomy, tenant, brand, pasta, secret } = await setup();
+    const page = (dishes: string[]) => ({
+      layout: [block('featured-dishes', { dishes: dishes.map((id) => ({ id })) })],
+    });
+    const entry = await content.entries.create(tenant, {
+      contentType: 'page',
+      locale: 'en',
+      title: 'Menu',
+      slug: 'menu',
+      brandId: brand.id,
+      data: page([pasta.id, secret.id]),
+    });
+    // Draft reference: refused, nothing is deleted.
+    await expect(gastronomy.dishes.delete(tenant, secret.id)).rejects.toThrow(ConflictError);
+    expect(await gastronomy.dishes.get(tenant, secret.id)).toMatchObject({ id: secret.id });
+
+    // Published reference that the draft no longer has: still refused.
+    await content.entries.publish(tenant, entry.id);
+    const published = await content.entries.get(tenant, entry.id);
+    await content.entries.update(tenant, entry.id, {
+      data: page([]),
+      revision: published.revision,
+    });
+    await expect(gastronomy.dishes.delete(tenant, pasta.id)).rejects.toThrow(
+      'This dish is used by content',
+    );
+    await expect(gastronomy.dishes.delete(tenant, secret.id)).rejects.toThrow(ConflictError);
+
+    // Once no draft or published data references it, the dish can be deleted.
+    await content.entries.unpublish(tenant, entry.id);
+    await gastronomy.dishes.delete(tenant, secret.id);
+    await expect(gastronomy.dishes.get(tenant, secret.id)).rejects.toThrow(NotFoundError);
   });
 
   it('rejects references to another organization and forged scopes', async () => {
