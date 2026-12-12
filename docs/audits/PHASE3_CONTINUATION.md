@@ -492,8 +492,9 @@ Migration strategy (D12 alternative (a)):
 
 - **Release N** (non-breaking): the OpenAPI schema keeps `revision` optional but documents it as
   "required from release N+1"; a missing revision still publishes, the response carries
-  a `Deprecation` header (RFC 9745: the deprecation date as `@<unix seconds>`) and a `Link` to the CHANGELOG, and the server logs one warning per
-  organization and process (no token or user data in the message). The SDK signature makes
+  a `Deprecation` header (RFC 9745: the deprecation date as `@<unix seconds>`) and a `Link` to
+  the migration notes (`docs/guides/publish-revision-migration.md`), and after a successful publish
+  the server logs one warning per organization and process (no token or user data in the message). The SDK signature makes
   `revision` required (a TypeScript-level break for SDK users, called out in the CHANGELOG). Tests:
   API test for the header, SDK type test (`@ts-expect-error` on a call without revision).
 - **Release N+1** (breaking): schema `required: true`, `z.object({ revision: z.int().min(1) })`;
@@ -646,8 +647,9 @@ flip with timeouts (P3-11, D10). OrvenCMS is **not** production-ready until thos
   stage 2, stale → 412); content publish names it in the body (missing → 400 in stage 2, stale →
   409). Two stages: stage 1 signals, stage 2 enforces after the migration period.
 - **Stage 1 (this change)**: a publish without a revision still publishes. The response carries
-  `Deprecation: @1797033600` (2026-12-12, RFC 9745) and the server logs one warning per organization
-  and kind (`kind`, `organizationId`; no user or token data). With a revision nothing changes. The
+  `Deprecation: @1797033600` (2026-12-12, RFC 9745) and a `Link` with `rel="deprecation"` to
+  `docs/guides/publish-revision-migration.md`. After the publish succeeds, the server logs one
+  warning per organization and kind (`kind`, `organizationId`; no user or token data). With a revision nothing changes. The
   OpenAPI descriptions say the revision will be required. The SDK's `publish` for dishes and
   entries requires `{ revision }` (a TypeScript-level break for SDK users, in the CHANGELOG). The
   admin already sends the revision. Other dish writes (update, delete, unpublish, restore) keep the
@@ -708,7 +710,8 @@ None of these blocks a release criterion. Each would be its own reviewed PR.
 | Source             | Item                                                                                                                                                                  | Kind                   |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
 | #28 review (a)     | `Link: <…publish-revision-migration.md>; rel="deprecation"` added (WS2); `Sunset` once stage 2 has a date                                                             | Link done; Sunset open |
-| #28 review (b)     | Log the D12 deprecation warning only after a successful publish (failed requests are counted today)                                                                   | Logging                |
+| #28 review (b)     | The D12 warning is logged only after a successful publish (WS3); refused, invalid and failed publishes log nothing                                                    | Done                   |
+| #39 review (L1)    | CORS does not expose `Deprecation` and `Link` (`exposeHeaders` in `app.ts`), so cross-origin browsers cannot read them; the guide says so                             | API polish             |
 | D12 stage 2        | Enforce the revision on publish (dish `428`, content `400`) after the migration window (section 12)                                                                   | Owner timing           |
 | #30 review (D6)    | Pinned by `packages/content/src/service/field-access.test.ts` (create, update, restore, publish; top-level and block fields enforced, nested `access` ignored)        | Done (tests)           |
 | D6 tests (info)    | A new translation copies a guarded non-localized value from its document; the field check sees it as set, so the translator needs the field permission (conservative) | Needs D6               |

@@ -128,7 +128,7 @@ function setup(
       ...(body !== undefined && { body: JSON.stringify(body) }),
     });
   };
-  return { app, request, identity, store, accounts };
+  return { app, request, identity, store, accounts, entries };
 }
 
 const locationBody = {
@@ -781,6 +781,127 @@ describe('content over HTTP', () => {
     ).json()) as DishDto;
     return { ...context, organization, base, brand, location, dish, draftDish };
   }
+
+  it('logs the D12 warning only after a deprecated publish succeeded', async () => {
+    const warnings: { message: string; fields: unknown }[] = [];
+    const quiet = createNoopLogger();
+    const logger = {
+      ...quiet,
+      warn: (message: string, fields?: unknown) => warnings.push({ message, fields }),
+      child: () => logger,
+    };
+    const deprecations = () => warnings.filter((warning) => warning.message.includes('D12'));
+    const harness = setup({ logger, platformOperators: ['alice'] });
+    const { request, identity, store, entries } = harness;
+    const organization = (await (
+      await request('POST', '/v1/organizations', 'alice', { name: 'Trattoria Group' })
+    ).json()) as OrganizationDto;
+    const base = `/v1/organizations/${organization.id}`;
+    await request('GET', '/v1/organizations', 'erin');
+    const erin = [...identity.state.users.values()].find((user) => user.subject === 'erin');
+    expect(
+      (await request('POST', `${base}/members`, 'alice', { userId: erin?.id, role: 'editor' }))
+        .status,
+    ).toBe(201);
+    const newDish = async (name: string) =>
+      (await (await request('POST', `${base}/dishes`, 'alice', { name })).json()) as DishDto;
+    const newPage = async (slug: string, layout: unknown[] = []) =>
+      (await (
+        await request('POST', `${base}/content/entries`, 'alice', {
+          contentType: 'page',
+          locale: 'en',
+          title: slug,
+          slug,
+          data: { layout },
+        })
+      ).json()) as { id: string; revision: number };
+    const publishDish = (id: string, subject = 'alice') =>
+      request('POST', `${base}/dishes/${id}/publish`, subject);
+    const publishPage = (id: string, subject = 'alice') =>
+      request('POST', `${base}/content/entries/${id}/publish`, subject);
+
+    // Authorization failure: the editor may not publish. The request is still deprecated
+    // (headers), but nothing was published, so nothing is logged.
+    const dish = await newDish('Tagliatelle');
+    const refused = await publishDish(dish.id, 'erin');
+    expect(refused.status).toBe(403);
+    expect(refused.headers.get('deprecation')).toMatch(/^@\d+$/);
+    const page = await newPage('about');
+    expect((await publishPage(page.id, 'erin')).status).toBe(403);
+
+    // Validation failure: a hero block without its required heading cannot be published.
+    const invalid = await newPage('invalid', [
+      { id: crypto.randomUUID(), type: 'hero', version: 2, data: {} },
+    ]);
+    expect((await publishPage(invalid.id)).status).toBe(400);
+
+    // Missing resource: 404 without a warning.
+    expect((await publishDish(crypto.randomUUID())).status).toBe(404);
+
+    // Transaction failure: the repository write fails after every check passed.
+    const dishPublish = store.dishes.publish.bind(store.dishes);
+    store.dishes.publish = () => Promise.reject(new Error('connection terminated'));
+    expect((await publishDish(dish.id)).status).toBe(500);
+    store.dishes.publish = dishPublish;
+    const entryPublish = entries.publish.bind(entries);
+    entries.publish = () => Promise.reject(new Error('connection terminated'));
+    expect((await publishPage(page.id)).status).toBe(500);
+    entries.publish = entryPublish;
+
+    expect(deprecations()).toEqual([]);
+
+    // Success: one warning per kind and organization, describing a publish that happened.
+    expect((await publishDish(dish.id)).status).toBe(200);
+    expect((await publishPage(page.id)).status).toBe(200);
+    expect(deprecations()).toEqual([
+      {
+        message: expect.any(String) as unknown,
+        fields: { kind: 'dish', organizationId: organization.id },
+      },
+      {
+        message: expect.any(String) as unknown,
+        fields: { kind: 'content', organizationId: organization.id },
+      },
+    ]);
+
+    // Repeats and concurrent successes in the same organization add nothing.
+    const more = await Promise.all([newDish('Ravioli'), newDish('Gnocchi'), newDish('Risotto')]);
+    const statuses = await Promise.all(more.map((next) => publishDish(next.id)));
+    expect(statuses.map((response) => response.status)).toEqual([200, 200, 200]);
+    expect((await publishDish(dish.id)).status).toBe(200);
+    expect(deprecations()).toHaveLength(2);
+  });
+
+  it('logs once when the first deprecated publishes of an organization run concurrently', async () => {
+    const warnings: { message: string; fields: unknown }[] = [];
+    const quiet = createNoopLogger();
+    const logger = {
+      ...quiet,
+      warn: (message: string, fields?: unknown) => warnings.push({ message, fields }),
+      child: () => logger,
+    };
+    const { request } = setup({ logger });
+    const organization = (await (
+      await request('POST', '/v1/organizations', 'alice', { name: 'Osteria' })
+    ).json()) as OrganizationDto;
+    const base = `/v1/organizations/${organization.id}`;
+    const dishes = await Promise.all(
+      ['A', 'B', 'C', 'D', 'E'].map(
+        async (name) =>
+          (await (await request('POST', `${base}/dishes`, 'alice', { name })).json()) as DishDto,
+      ),
+    );
+    const responses = await Promise.all(
+      dishes.map((next) => request('POST', `${base}/dishes/${next.id}/publish`, 'alice')),
+    );
+    expect(responses.map((response) => response.status)).toEqual([200, 200, 200, 200, 200]);
+    expect(warnings.filter((warning) => warning.message.includes('D12'))).toEqual([
+      {
+        message: expect.any(String) as unknown,
+        fields: { kind: 'dish', organizationId: organization.id },
+      },
+    ]);
+  });
 
   it('marks publishing without a revision as deprecated and serializes concurrent publishes (D12)', async () => {
     const warnings: { message: string; fields: unknown }[] = [];
