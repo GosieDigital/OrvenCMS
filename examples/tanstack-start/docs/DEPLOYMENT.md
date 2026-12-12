@@ -138,5 +138,7 @@ setting. Details in `PHASE-3A-REMEDIATION.md`, U1.
   proper Node.js host.
 - TLS is required. `ORVEN_SHOWCASE_COOKIE_SECURE=false` is refused when `NODE_ENV=production`,
   and `pnpm start` runs with `NODE_ENV=production`.
-- Set `frame-ancestors 'none'` on the proxy until the showcase sends it itself (`SECURITY.md`).
+- Frame protection: the showcase sends `frame-ancestors 'none'` and `X-Frame-Options: DENY`
+  once `src/start.ts` sets them (Phase 3A.1). A build without that file needs the proxy to set
+  them. Check the response headers of the deployed site either way.
 - Only self-hosted OrvenCMS is supported (`AUTHENTICATION.md`).
