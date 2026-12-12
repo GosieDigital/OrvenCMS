@@ -56,8 +56,11 @@ export function applyFrameProtection(headers: Headers): void {
 }
 
 /**
- * Clickjacking protection for every response this server sends: pages, server functions and
- * server routes such as `/uploads`. Only `frame-ancestors`: a full Content-Security-Policy would
+ * Clickjacking protection for every response that passes through request middleware: pages,
+ * server functions, server routes such as `/uploads`, and the CSRF middleware's 403, which it
+ * returns without calling the rest of the chain, so this middleware is listed first and wraps
+ * it. Static build assets are served before request middleware and get no frame headers; they
+ * are scripts, styles and fonts, not documents. Only `frame-ancestors`: a full Content-Security-Policy would
  * also govern scripts and images (media loads from the OrvenCMS API origin), and is a separate
  * decision. OrvenCMS media responses are not affected; they come from the API.
  */
@@ -68,5 +71,7 @@ export const frameProtectionMiddleware = createMiddleware().server(async ({ next
 });
 
 export const startInstance = createStart(() => ({
-  requestMiddleware: [csrfMiddleware, frameProtectionMiddleware],
+  // Frame protection first: it wraps the CSRF refusal too. The CSRF check still runs before
+  // any server function or route handler.
+  requestMiddleware: [frameProtectionMiddleware, csrfMiddleware],
 }));
