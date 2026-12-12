@@ -96,6 +96,7 @@ test shows that the original behaviour is no longer possible; each record has th
 | SEC-10 | Mitigated (P3-09: equal failure writes, dummy hash at start-up) | P3-09     |
 | GAS-03 | Resolved (P3-06, D7: referenced dish delete refused, 409)       | `0f890e3` |
 | CNT-08 | Partially resolved (P3-06, D7: referenced entry delete refused) | `0f890e3` |
+| CNT-04 | Partially resolved (P3-16a: only new references checked)        | P3-16a    |
 
 Owner decisions D1, D2 and D6 are recorded as ADR 0014, 0015 and 0016.
 
@@ -716,6 +717,14 @@ FROM`. FK-side indexes remain open.
 - **Remediation**: validate only new or changed references compared with the stored data; unchanged
   ones pass or warn.
 - **Blocker**: No (significant UX blocker; fix before onboarding brand roles). · **Prior**: M9.
+- **Status (P3-16a)**: Partially resolved. A save or restore checks only references that the
+  stored draft does not already contain, and a publish only those that are not live yet; a
+  reference counts as known only with the same target, id and allowed content types. A brand
+  editor can therefore edit an entry an owner linked to organization-wide media, while every
+  reference they add is still checked against their read scope (`service.test.ts`, "unchanged
+  references (CNT-04)"; each test fails without the change). Still open: the first publication by a
+  scoped publisher checks all its references against the publisher's read scope, and publish does
+  not check references in published mode (CNT-05, owner decision on fail versus warn).
 
 #### CNT-05 · Medium · content / gastronomy
 

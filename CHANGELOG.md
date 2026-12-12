@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Security and reliability (production hardening Phase 3)
 
+- **CNT-04, unchanged references (P3-16a)**: saving or restoring an entry checks only the
+  references it adds, and publishing only those that are not live yet. A brand or location editor
+  can now edit an entry that an owner linked to media or entries outside their scope; references
+  they add are still checked against what they can read.
 - **SEC-05, SEC-10, login abuse (P3-09)**: someone who knows an address can no longer keep its
   owner out by failing on purpose.
   - A successful password sign-in sets a known-device cookie (`__Host-orven_device`, or

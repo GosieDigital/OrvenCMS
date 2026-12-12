@@ -52,7 +52,7 @@ register); those are different decisions.
 | P3-13  | CNT-06 (interim)                                        | **Blocked**                                                                                                                                              | —          | D6                    |
 | P3-14  | ARC-07 (snapshot part)                                  | Completed (`f550fd5`)                                                                                                                                    | —          | —                     |
 | P3-15  | OPS-10                                                  | **Blocked**                                                                                                                                              | P3-11      | D8                    |
-| P3-16  | CNT-04, CNT-05                                          | Not started                                                                                                                                              | P3-06      | (via D7)              |
+| P3-16  | CNT-04, CNT-05                                          | P3-16a (CNT-04) in review (section 13); CNT-05 waits for an owner decision (fail or warn at publish)                                                     | P3-06      | (via D7)              |
 | P3-17  | DB-06 (RESTRICT FKs, guard test)                        | Not started                                                                                                                                              | P3-10a     | (via D13)             |
 
 Dependency maintenance in this continuation (not Phase 3 tasks), each independently reviewed and
@@ -403,3 +403,33 @@ flip with timeouts (P3-11, D10). OrvenCMS is **not** production-ready until thos
 - **Residual**: unpublishing a referenced dish still drops it from delivery, and publish does not
   yet validate references in published mode (CNT-05, P3-16); entry version history is still
   hard-deleted with an unreferenced entry (CNT-08, CNT-09).
+
+## 13. P3-16a design: only new references are checked (CNT-04)
+
+- **Objective**: a scoped editor must be able to edit an entry whose existing references they
+  cannot read, without being able to add such references themselves.
+- **Before**: every save, publish and restore resolved every reference against the editor's read
+  scope; a brand editor who only renamed an entry an owner had linked to organization-wide media got
+  "Referenced media not found".
+- **After**: save and restore check the references that the stored draft does not contain; publish
+  checks the references that the published data does not contain. A reference is known when target,
+  id and allowed content types match, so moving an id into a field with a stricter content-type rule
+  is checked again.
+- **Why skipping known references is safe**: each was checked when it was added, in the scope of
+  whoever added it. Existence is still guaranteed: deleting a referenced dish or entry is refused,
+  and a write whose referenced dish or entry is gone fails with 409 (D7 locks); media delete refuses
+  referenced assets.
+- **Not changed**: create checks every reference. The first publication checks every reference
+  against the publisher's read scope, so a brand manager cannot be the first to publish an entry
+  that an owner linked to organization-wide media. Shared-field sync copies values without a
+  reference check, as before.
+- **Open (owner decision)**: CNT-05, whether publish fails or warns when a reference would not
+  resolve in published mode (for example a draft dish). The register marks it as a product decision;
+  nothing here decides it.
+- **Tests**: `service.test.ts` "unchanged references (CNT-04)": editor saves around an unreadable
+  reference; an added, swapped or re-added reference is still refused; republish after the first
+  publication; restore with and without the reference in the draft; an id moved into a stricter
+  field is refused. Each fails without the change.
+- **Compatibility**: no API, schema or migration change; some requests that failed with 400 (validation failed) now
+  succeed.
+- **Rollback**: revert the PR.
