@@ -210,7 +210,7 @@ const restoreDishVersion = createRoute({
 });
 
 export function dishRoutes(service: GastronomyService) {
-  const signalDeprecatedPublish = createDeprecatedPublishSignal('dish');
+  const deprecatedPublish = createDeprecatedPublishSignal('dish');
   /** Sets the dish revision as a strong ETag (for `If-Match`) and returns the DTO. */
   const withEtag = async (c: Context<ApiEnv>, dish: DishRecord) => {
     const [dto] = await present(service, tenantOf(c), [dish]);
@@ -253,8 +253,10 @@ export function dishRoutes(service: GastronomyService) {
       const { dishId } = c.req.valid('param');
       const tenant = tenantOf(c);
       const revision = expectedRevision(c.req.valid('header'));
-      if (revision === undefined) signalDeprecatedPublish(c, tenant.organizationId);
+      const deprecated = revision === undefined;
+      if (deprecated) deprecatedPublish.mark(c);
       const dish = await service.dishes.publish(tenant, dishId, { expectedRevision: revision });
+      if (deprecated) deprecatedPublish.published(c, tenant.organizationId);
       return c.json(await withEtag(c, dish), 200);
     })
     .openapi(unpublishDish, async (c) => {

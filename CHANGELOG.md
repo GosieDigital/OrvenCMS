@@ -127,6 +127,10 @@ All notable changes to this project are documented here. The format follows
   `Link: <…/docs/guides/publish-revision-migration.md>; rel="deprecation"; type="text/html"`
   (RFC 9745), pointing at the new migration guide. OpenAPI documents the header. Revision semantics
   are unchanged.
+- **D12 warning after success**: the `publish without a revision is deprecated (D12)` warning is
+  logged only after the publish succeeded. Refused (403), invalid (400), missing (404) and failed
+  (500) publishes log nothing; they still carry the `Deprecation` and `Link` headers. Concurrent
+  successes still log once per organization and kind.
 - **Owner decision briefs**: `docs/audits/PHASE3_CONTINUATION.md` section 3 adds briefs for the
   open decisions D6, D8, D9, D10, D13 and D14 (question, current behaviour, alternatives,
   security, compatibility, effort, what is blocked). Documentation only; no decision is taken.

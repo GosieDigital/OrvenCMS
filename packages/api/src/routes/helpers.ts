@@ -88,25 +88,35 @@ export const deprecationHeader = {
 const MAX_WARNED_ORGANIZATIONS = 10_000;
 
 /**
- * Marks a publish without a revision as deprecated: sets the `Deprecation`
- * header and a `Link` to the migration notes, and logs one warning per
- * organization and process (the organization id and the kind only; no user or
- * token data).
+ * Signals a publish without a revision (D12 stage 1) in two steps:
+ *
+ * - `mark` runs before the publish and sets the `Deprecation` header and a
+ *   `Link` to the migration notes. The request is deprecated whatever its
+ *   outcome, so error responses carry the headers too.
+ * - `published` runs only after the publish succeeded and logs one warning
+ *   per organization and process (the organization id and the kind only; no
+ *   user or token data). A refused, invalid or failed publish logs nothing,
+ *   so the warning always describes a publish that happened. Check and record
+ *   run without an `await` in between, so concurrent successes log once.
  */
 export function createDeprecatedPublishSignal(kind: 'content' | 'dish') {
   const warned = new Set<string>();
-  return (c: Context<ApiEnv>, organizationId: string) => {
-    c.header(
-      'Deprecation',
-      `@${String(Math.floor(PUBLISH_WITHOUT_REVISION_DEPRECATED_AT.getTime() / 1000))}`,
-    );
-    c.header('Link', PUBLISH_REVISION_DEPRECATION_LINK, { append: true });
-    if (warned.has(organizationId)) return;
-    if (warned.size >= MAX_WARNED_ORGANIZATIONS) warned.clear();
-    warned.add(organizationId);
-    c.get('logger').warn('publish without a revision is deprecated (D12)', {
-      kind,
-      organizationId,
-    });
+  return {
+    mark(c: Context<ApiEnv>) {
+      c.header(
+        'Deprecation',
+        `@${String(Math.floor(PUBLISH_WITHOUT_REVISION_DEPRECATED_AT.getTime() / 1000))}`,
+      );
+      c.header('Link', PUBLISH_REVISION_DEPRECATION_LINK, { append: true });
+    },
+    published(c: Context<ApiEnv>, organizationId: string) {
+      if (warned.has(organizationId)) return;
+      if (warned.size >= MAX_WARNED_ORGANIZATIONS) warned.clear();
+      warned.add(organizationId);
+      c.get('logger').warn('publish without a revision is deprecated (D12)', {
+        kind,
+        organizationId,
+      });
+    },
   };
 }
