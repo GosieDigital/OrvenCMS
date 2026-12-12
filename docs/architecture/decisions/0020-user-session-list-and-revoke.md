@@ -37,15 +37,15 @@ organization-scoped: a session belongs to a user, never to a tenant.
 
 `SessionSummary` (OpenAPI component `SessionSummary`):
 
-| Field           | Type            | Notes                                                      |
-| --------------- | --------------- | ---------------------------------------------------------- |
-| `id`            | string (UUIDv7) | the row id, never the token or its hash                    |
-| `current`       | boolean         | the session that made this request                         |
-| `createdAt`     | ISO-8601 UTC    |                                                            |
-| `lastSeenAt`    | ISO-8601 UTC    | updated at most once a minute (existing touch throttle)    |
-| `idleExpiresAt` | ISO-8601 UTC    |                                                            |
-| `expiresAt`     | ISO-8601 UTC    | absolute deadline                                          |
-| `userAgent`     | string or null  | as stored at sign-in (already truncated to 300 characters) |
+| Field               | Type            | Notes                                                                                                           |
+| ------------------- | --------------- | --------------------------------------------------------------------------------------------------------------- |
+| `id`                | string (UUIDv7) | the row id, never the token or its hash                                                                         |
+| `current`           | boolean         | the session that made this request                                                                              |
+| `createdAt`         | ISO-8601 UTC    |                                                                                                                 |
+| `lastSeenAt`        | ISO-8601 UTC    | updated at most once a minute (existing touch throttle)                                                         |
+| `idleExpiresAt`     | ISO-8601 UTC    |                                                                                                                 |
+| `absoluteExpiresAt` | ISO-8601 UTC    | absolute deadline. Named as in ADR 0021, where `expiresAt` means the earlier of the idle and absolute deadlines |
+| `userAgent`         | string or null  | as stored at sign-in (already truncated to 300 characters)                                                      |
 
 Never returned: `token`, `tokenHash`, `csrfToken`, any other user's data. No IP address: the
 `sessions` table does not store one, and starting to store IPs is a separate privacy decision.
@@ -63,9 +63,16 @@ session`). Bearer and cloud identities have no session rows; they get 403 (`Forb
    session cache, so the next request with a revoked token fails with 401.
 5. **Ending the current session** through `DELETE /v1/auth/sessions/{id}` behaves like
    sign-out: the row is deleted and the cookie is cleared.
-6. **Event.** Each revocation publishes `auth.session.revoked` (`{ userId, sessionId, by:
+6. **Known devices.** A stolen cookie jar also holds the OrvenCMS known-device cookie
+   (`orven_device`, 30 days), which exempts its holder from the account lock for up to 5 wrong
+   passwords. Ending sessions alone leaves it valid; today only a password change clears a
+   user's devices. "Sign out other sessions" therefore also revokes the user's other known
+   devices (all except the one that made the request, if any), and the list shows the number of
+   known devices with a "forget other devices" action. Revoking one session does not touch
+   devices.
+7. **Event.** Each revocation publishes `auth.session.revoked` (`{ userId, sessionId, by:
 'user' }`) on the event bus, so an audit log can record it later. No token data in events or
-   logs.
+   logs. The accounts service has no event-bus dependency today; this adds one.
 
 Ports and packages (ADR 0003 boundaries unchanged):
 

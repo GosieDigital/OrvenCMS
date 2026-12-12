@@ -51,6 +51,13 @@ What a client cannot do with it:
    `idle_expires_at`. Ending a session sooner is always safe; this switch can only do that, never
    extend one. It does not count as activity for any other purpose either.
 
+   Where the touch happens matters: today every cookie request is authenticated, and slid, in
+   the shared session middleware (`packages/api/src/app.ts`) before any route runs. A
+   non-touching call inside the route handler would come too late. The middleware must skip the
+   touch for this one route (an explicit allowlist of non-touching routes, checked by path and
+   method), and every other route keeps sliding. The mutation test below catches a route that
+   still slides.
+
 3. **Time format.** All values are RFC 3339 / ISO-8601 in UTC with a `Z` suffix and millisecond
    precision (`Date.prototype.toISOString`). No time zones, no offsets, no epoch numbers. Clients
    compute `remaining = deadline − serverTime` and count it down on a monotonic clock
@@ -80,6 +87,18 @@ What a client cannot do with it:
   test must prove it.
 - `serverTime` reveals the server clock to an authenticated user; standard HTTP `Date` headers
   already do.
+
+## Alternatives considered
+
+| Option                                                                                                          | Verdict                                                                                                                                                        |
+| --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| (a) Separate non-touching route `GET /v1/auth/session/deadlines`                                                | **Proposed.** Clearest: it cannot extend a session, is cheap (no membership lookups) and keeps the existing route unchanged.                                   |
+| (b) Query option on the existing route (`?touch=false`)                                                         | Equally safe (it can only shorten), but mixes semantics on a heavier response (CSRF token, memberships) and adds a flag that is easy to forget. Second choice. |
+| (c) Session metadata resource (`GET /v1/auth/sessions/current`, from ADR 0020), non-touching, with `serverTime` | Combines U2 and U3 into one schema. A good option if ADR 0020 is accepted first; then (a) is not needed.                                                       |
+| (d) Push (SSE or WebSocket)                                                                                     | Needs its own non-touching authentication, multi-instance fan-out and proxy and BFF support. Heavy for little gain.                                            |
+| (e) Deadlines as response headers on every authenticated response                                               | Lets clients count down passively and call (a) only near the end. Compatible with (a); can be added later.                                                     |
+
+U2 (ADR 0020) and U3 (this ADR) stay separate decisions: either can be accepted alone.
 
 ## Backward compatibility
 
