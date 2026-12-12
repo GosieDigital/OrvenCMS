@@ -15,6 +15,40 @@ every settings write with HTTP 403 ("not permitted through this proxy"). Refused
 
 Nothing on this page has been applied until the read-back in section 4 confirms it.
 
+### Live state (read back on 2026-12-12, after the decisions)
+
+**None of the D1 and D2 settings is active yet.** Until the read-back below shows otherwise, the
+review and CI policy is followed as a manual process: every change goes through a pull request, the
+Orven-PR-Reviewer approves the exact head commit, all four checks pass on that commit, and every
+review thread is resolved before a squash merge. GitHub does not enforce any of it.
+
+| Read-back                                       | Result on 2026-12-12                                         |
+| ----------------------------------------------- | ------------------------------------------------------------ |
+| `GET repos/{repo}/rulesets`                     | `[]` (no ruleset)                                            |
+| `GET repos/{repo}/rules/branches/main`          | `[]` (no rule applies to `main`)                             |
+| `GET repos/{repo}/branches/main` → `protected`  | `false`                                                      |
+| `security_and_analysis` (all five entries)      | `disabled`                                                   |
+| `allow_merge_commit` / `allow_rebase_merge`     | `true` / `true` (D1 wants both off)                          |
+| `allow_squash_merge` / `delete_branch_on_merge` | `true` / `false` (D1 wants both on)                          |
+| `GET repos/{repo}/vulnerability-alerts`         | not readable through the proxy (HTTP 403), so status unknown |
+| `GET repos/{repo}/actions/permissions/workflow` | not readable through the proxy (HTTP 403)                    |
+| Visibility                                      | public                                                       |
+
+The session's token reports `admin: true` on the repository. The refusal comes from the session's
+proxy, not from GitHub permissions, so the automation cannot apply the settings by any route. It
+does not try workarounds.
+
+**Eligibility:** the repository is public, so secret scanning, push protection, Dependabot alerts
+and Dependabot security updates are available without GitHub Advanced Security. Changing them needs
+admin rights on the repository (the owner has them).
+
+**Owner action (one sitting, about ten minutes):**
+
+1. Import the ruleset (section 2).
+2. Change the merge settings and turn on the four D2 features (section 3).
+3. Run the read-back (section 4), and send the output so it can be recorded in
+   `docs/audits/PHASE3_CONTINUATION.md`.
+
 ## 1. Review policy (D1)
 
 - **Who maintains:** the git history (`git log --format=%an`) shows a single human author. The
@@ -30,7 +64,21 @@ Nothing on this page has been applied until the read-back in section 4 confirms 
 
 The reviewed source of the ruleset is [`.github/rulesets/main.json`](../../.github/rulesets/main.json).
 `pnpm check:ruleset` (also run by CI) fails if the file loses one of the protections below, or if a
-required check no longer names a workflow job.
+required check no longer names a workflow job. It reads every file in `.github/workflows/`, not only
+`ci.yml`. It also fails if a workflow change could let a required check be skipped, because GitHub
+counts a skipped required check as passing:
+
+- a job without an explicit `name:`;
+- a required job whose workflow does not run on `pull_request`, or runs on it only with `branches`,
+  `paths` or `types` filters;
+- a required job with a job-level `if:`.
+
+On the ruleset side, it fails if:
+
+- stale approvals are no longer dismissed on push;
+- the approval count is not a whole number of zero or more;
+- approvals are required but approval of the most recent push is not;
+- a required check is listed twice.
 
 | Rule                   | Setting                                                                                                                                                                                                                                               |
 | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

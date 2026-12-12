@@ -126,6 +126,12 @@ All notable changes to this project are documented here. The format follows
 - **Owner decision briefs**: `docs/audits/PHASE3_CONTINUATION.md` section 3 adds briefs for the
   open decisions D6, D8, D9, D10, D13 and D14 (question, current behaviour, alternatives,
   security, compatibility, effort, what is blocked). Documentation only; no decision is taken.
+- **Ruleset guard (D1)**: `pnpm check:ruleset` now also fails when a workflow change could let a
+  required check be skipped (unnamed job, job-level `if:`, missing or filtered `pull_request`
+  trigger, in any workflow file), when stale approvals stop being dismissed, when approvals are
+  required without last-push approval, and on duplicate required checks.
+  `docs/operations/repository-settings.md` records the 2026-12-12 read-back: no ruleset and no D2
+  feature is active yet; the owner applies them.
 
 ### Security and reliability (production hardening Phase 2)
 
