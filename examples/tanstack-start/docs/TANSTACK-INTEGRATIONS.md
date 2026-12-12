@@ -39,9 +39,10 @@ what changes when the data is remote.
 - **Cookies:** the workspace and sidebar state are cookies, read with `getCookie` on the
   server. The workspace cookie is HTTP-only. In connected mode, the visitor's OrvenCMS session
   is one more server-only cookie (`session.server.ts`, see `AUTHENTICATION.md`).
-- **CSRF:** Start's default middleware covers every server function, GET included (verified
-  in `createStartHandler`). It checks `Sec-Fetch-Site`, then `Origin`, then `Referer`, and
-  rejects requests with none of them. The app has no `src/start.ts`, so the default applies.
+- **CSRF:** the explicit `csrfMiddleware` in `src/start.ts` covers every server function, GET
+  included. It checks `Sec-Fetch-Site`, then `Origin`, then `Referer`, and rejects requests
+  with none of them. `src/start.test.ts` runs it against each case, so changing an option
+  fails a unit test.
 - **Redirects from server functions:** a server function can `throw redirect(...)`; the
   client fetcher rethrows it. Connected mode uses this for ended sessions
   (`guard.server.ts`). **Gotcha:** `useServerFn` catches redirects and navigates by itself,

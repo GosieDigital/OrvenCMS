@@ -1,5 +1,5 @@
 import { createServerFn } from '@tanstack/react-start';
-import { deleteCookie } from '@tanstack/react-start/server';
+import { deleteCookie, getRequestHeader } from '@tanstack/react-start/server';
 import { z } from 'zod';
 import { safeRedirect, signInSchema } from '../../lib/orven';
 import type { SignInStatus } from '../../lib/orven';
@@ -7,7 +7,15 @@ import { getShowcaseMode } from '../config.server';
 import type { ServiceResult } from '../services/errors';
 import { fail } from '../services/errors';
 import { buildOrvenClient, getConnectedConfig, visitorMetadata } from '../orven/client.server';
-import { isSessionEnded, signIn, signOut, type SignOutOutcome } from '../orven/auth.server';
+import {
+  isSessionEnded,
+  signIn,
+  signOut,
+  signOutForTab,
+  type SignOutOutcome,
+} from '../orven/auth.server';
+import { endSessionIfSignedOut } from '../orven/guard.server';
+import { TAB_USER_HEADER } from '../../lib/tab-context';
 import {
   organizationCookieName,
   clearSession,
@@ -101,10 +109,20 @@ export const signOutFn = createServerFn({ method: 'POST' }).handler(
   async (): Promise<{ ok: true; outcome: SignOutOutcome }> => {
     if (getShowcaseMode() !== 'connected') return { ok: true, outcome: 'already-ended' };
     const config = getConnectedConfig();
-    const session = readSession(config);
-    const { outcome } = session
-      ? await signOut(config, session, visitorMetadata(config))
-      : { outcome: 'already-ended' as const };
+    let outcome: SignOutOutcome;
+    try {
+      ({ outcome } = await signOutForTab(
+        config,
+        readSession(config),
+        getRequestHeader(TAB_USER_HEADER),
+        visitorMetadata(config),
+      ));
+    } catch (error) {
+      // A stale tab of another account: send it to /session-changed and keep the cookies,
+      // which belong to the browser's current, valid session.
+      endSessionIfSignedOut(error);
+      throw error;
+    }
     // Deleted in every case: the visitor asked to leave this device.
     clearSession(config);
     return { ok: true, outcome };
