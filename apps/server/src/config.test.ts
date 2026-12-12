@@ -97,6 +97,19 @@ describe('loadConfig', () => {
     ).toThrow(/ORVEN_SETUP_TOKEN/);
   });
 
+  it('SEC-11: refuses the issuer reserved for local password accounts', () => {
+    expect(() =>
+      loadConfig({
+        ...base,
+        ORVEN_LOCAL_AUTH_SECRET: 'a-development-secret-of-32-characters',
+        ORVEN_LOCAL_AUTH_ISSUER: 'orven:local',
+      }),
+    ).toThrow(/ORVEN_LOCAL_AUTH_ISSUER/);
+    expect(() =>
+      loadConfig({ ...base, ORVEN_AUTH_MODE: 'oidc', ORVEN_OIDC_ISSUER: 'orven:local' }),
+    ).toThrow(/ORVEN_OIDC_ISSUER/);
+  });
+
   it('accepts OIDC configuration', () => {
     const config = loadConfig({
       ...base,

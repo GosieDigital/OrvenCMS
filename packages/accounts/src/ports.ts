@@ -1,4 +1,4 @@
-import type { OrvenUser } from '@orven/auth';
+import { PASSWORD_ACCOUNT_ISSUER, type OrvenUser } from '@orven/auth';
 import type { ResourceScope } from '@orven/core';
 import type { Role } from '@orven/permissions';
 import type { Brand, Location, Organization } from '@orven/gastronomy';
@@ -7,7 +7,7 @@ export const DEPLOYMENT_MODES = ['self-hosted', 'cloud'] as const;
 export type DeploymentMode = (typeof DEPLOYMENT_MODES)[number];
 
 /** Issuer of users that sign in with a local password (self-hosted). */
-export const LOCAL_ISSUER = 'orven:local';
+export const LOCAL_ISSUER = PASSWORD_ACCOUNT_ISSUER;
 
 export interface InstallationSettings {
   defaultLocale: string;

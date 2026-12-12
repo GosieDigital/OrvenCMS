@@ -74,7 +74,8 @@ test shows that the original behaviour is no longer possible; each record has th
 | DB-02  | Fixed                                                           | `fef4119` |
 | OPS-04 | Fixed (with DB-02)                                              | `fef4119` |
 | OPS-01 | Fixed (CI Docker job still open, see record)                    | `941c376` |
-| SEC-07 | Open (impact reduced by SEC-01)                                 | –         |
+| SEC-07 | Mitigated (P3-08: unverified IdP email cleared)                 | P3-08     |
+| SEC-11 | Partially resolved (P3-08: reserved issuer, 7-day local tokens) | P3-08     |
 | SEC-06 | Fixed (PR #3)                                                   | `658b195` |
 | GAS-02 | Fixed (PR #4, ADR 0015 implemented)                             | `f0da583` |
 | DB-03  | Fixed for dishes (with GAS-02)                                  | `f0da583` |
@@ -292,6 +293,15 @@ controlled scope headers never widen a scoped role`, plus the existing forged-he
   `database/src/repositories/identity.ts:33-34`. Additional residual: a stale stored email also
   makes `createLocalUser` answer 409 for that address
   (`database/src/repositories/accounts.ts:216-220`).
+- **Status (Phase 3, P3-08)**: **Mitigated**. The OIDC adapter now reports an `email` claim that is
+  not verified as `null` (absent claim: `undefined`), and `upsertFromIdentity` clears the stored
+  address on `null` instead of keeping it (`coalesce` only for an absent claim). A member whose
+  provider stops verifying an address no longer matches it in `members.add` and no longer blocks it
+  for `createLocalUser`. Tests: adapter (verified, unverified, string `"false"`, absent), in-memory
+  service (`members.add` by email fails after the address is unverified), PostgreSQL repository.
+  Residual: the address is cleared on that user's **next** authenticated request; a user who never
+  signs in again keeps it. An address simply omitted from access tokens is kept by design (many
+  providers never put `email` in access tokens). No `email_verified_at` column was added.
 
 #### SEC-08 · Low · gastronomy
 
@@ -343,6 +353,14 @@ controlled scope headers never widen a scoped role`, plus the existing forged-he
 - **Remediation**: reject issuer `orven:local`; never store email from local tokens (or store as
   unverified); cap token lifetime.
 - **Blocker**: No. · **Prior**: —.
+- **Status (Phase 3, P3-08)**: **Partially resolved**. The issuer `orven:local` (password accounts)
+  is refused for `ORVEN_LOCAL_AUTH_ISSUER` and `ORVEN_OIDC_ISSUER` at startup, and by both
+  authenticators and `signLocalToken`. Local tokens live at most 7 days: the token CLI refuses a
+  longer `--expires`, and the server refuses local tokens without `iat` or issued more than 7 days
+  ago, including tokens minted elsewhere with the secret. Unchanged, and accepted: emails from
+  local tokens are still stored, because the secret holder can already impersonate any subject;
+  there is still no revocation short of rotating the secret. Local mode stays refused in production
+  unless `ORVEN_ALLOW_LOCAL_AUTH_IN_PRODUCTION` is set.
 
 #### SEC-12 · Informational · api
 

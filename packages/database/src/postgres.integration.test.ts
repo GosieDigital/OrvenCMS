@@ -143,6 +143,30 @@ describe('PostgreSQL repositories', () => {
     expect(second).toEqual({ ...first, displayName: 'U' });
   });
 
+  it('SEC-07: forgets an email the provider no longer verifies, keeps it when omitted', async () => {
+    const subject = `sec07-${generateId()}`;
+    const user = await repos.users.upsertFromIdentity({
+      issuer: 'idp',
+      subject,
+      email: 'old@example.com',
+    });
+    // Omitted claim: stored address kept.
+    expect(await repos.users.upsertFromIdentity({ issuer: 'idp', subject })).toMatchObject({
+      id: user.id,
+      email: 'old@example.com',
+    });
+    // New verified address replaces it.
+    expect(
+      await repos.users.upsertFromIdentity({ issuer: 'idp', subject, email: 'new@example.com' }),
+    ).toMatchObject({ email: 'new@example.com' });
+    // Reported but unverified (null): cleared, and no longer found by address.
+    expect(
+      await repos.users.upsertFromIdentity({ issuer: 'idp', subject, email: null }),
+    ).toMatchObject({ id: user.id, email: null });
+    const holders = await repos.accounts.findUsersByEmail('new@example.com');
+    expect(holders.map((holder) => holder.id)).not.toContain(user.id);
+  });
+
   it('round-trips locations with JSON columns', async () => {
     const { organization, brand } = await createOrganization('loc');
     const location: Location = {

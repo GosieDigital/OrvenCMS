@@ -8,6 +8,16 @@ All notable changes to this project are documented here. The format follows
 
 ### Security and reliability (production hardening Phase 3)
 
+- **SEC-07, SEC-11, identity hardening (P3-08)**:
+  - OIDC: when a token carries an `email` that is not verified, the address stored for that user
+    is now cleared (it was kept before), so a stale address no longer identifies the member when
+    roles are added by email. A token without an `email` claim keeps the stored address, as before.
+  - The issuer `orven:local` is reserved for password accounts. The server refuses it at startup
+    for `ORVEN_LOCAL_AUTH_ISSUER` and `ORVEN_OIDC_ISSUER`.
+  - **Behaviour change in local bearer mode** (development/tests): tokens live at most 7 days.
+    `pnpm --filter @orven/server token --expires` refuses longer lifetimes, and the server refuses
+    local tokens without `iat` or issued more than 7 days ago. Re-mint long-lived local tokens.
+    Emails in local tokens are still stored as given.
 - **ADM-04 follow-up, dish capabilities (P3-07)**: dish responses and list items gain an additive
   `capabilities` object (`update`, `publish`, `unpublish`, `delete`, `restoreVersion`) that the
   server computes for the caller with the same rules it enforces, including ADR 0015's rule that

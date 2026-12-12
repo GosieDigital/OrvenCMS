@@ -40,9 +40,13 @@ Set `ORVEN_AUTH_MODE`:
 
 - `oidc`: tokens from your identity provider (`ORVEN_OIDC_ISSUER`, audience `ORVEN_AUTH_AUDIENCE`).
   Users are created on first use from `iss` + `sub`. Roles are granted in OrvenCMS, never taken from
-  token claims.
+  token claims. An `email` is stored only when `email_verified` is true. When a token reports the
+  address as unverified, the stored address is removed, so it no longer identifies the member. A
+  token without an `email` claim leaves the stored address unchanged.
 - `local`: HS256 tokens signed with `ORVEN_LOCAL_AUTH_SECRET`, for development and tests only.
-  `pnpm --filter @orven/server token --sub alice` mints one. This mode is refused in production
+  `pnpm --filter @orven/server token --sub alice` mints one. Local tokens live at most 7 days, and
+  the server refuses older ones. The issuer (`ORVEN_LOCAL_AUTH_ISSUER`, default `orven-local`) must
+  not be `orven:local`, which belongs to password accounts. This mode is refused in production
   unless explicitly allowed.
 - `none`: no bearer tokens; browser sessions only.
 
