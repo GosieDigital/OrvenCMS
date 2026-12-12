@@ -114,6 +114,11 @@ export function ConnectedEditor({
   const [reauth, setReauth] = useState<SignInReason | null>(null);
   const [signedOut, setSignedOut] = useState(false);
   const pendingIntent = useRef<EntryIntent | null>(null);
+  // A publish that the ended session interrupted. It is never replayed by itself: after the
+  // re-sign-in the user confirms it, and it then runs as a fresh request that the server checks
+  // again (session user, tab organization, revision, publish permission).
+  const [confirmPublish, setConfirmPublish] = useState(false);
+  const [interruptedPublish, setInterruptedPublish] = useState(false);
   const initialBody = useRef(entry?.draft?.body ?? '');
   const bodyReadOnly = (saved?.bodyLossy.length ?? 0) > 0;
 
@@ -162,7 +167,10 @@ export function ConnectedEditor({
         // (session recovery below) and this save is retried after it. Otherwise the router's
         // mutation cache sends the visitor to sign-in with a return path.
         if (!isRedirect(error)) toast.error('Not saved', { description: 'Try again.' });
-        else if (signInReason(error)) pendingIntent.current = meta.intent;
+        else if (signInReason(error)) {
+          pendingIntent.current = meta.intent;
+          setInterruptedPublish(meta.intent === 'publish');
+        }
         return;
       }
       if (!result.ok) {
@@ -246,9 +254,13 @@ export function ConnectedEditor({
     }
     announceSession({ type: 'signed-in', userId });
     setSignedOut(false);
+    // Permissions may have changed while signed out: the confirmation reads fresh ones.
+    void queryClient.invalidateQueries({ queryKey: shellQuery.queryKey });
     const intent = pendingIntent.current;
     pendingIntent.current = null;
-    if (intent) submit(intent);
+    setInterruptedPublish(false);
+    if (intent === 'save') submit('save');
+    else if (intent === 'publish') setConfirmPublish(true);
     else toast.success('Signed in again', { description: 'Your changes are not saved yet.' });
   };
 
@@ -619,7 +631,25 @@ export function ConnectedEditor({
         onCancel={() => {
           setReauth(null);
           setSignedOut(true);
+          // "Not now" ends the interrupted publish. A later sign-in may retry a save, never a
+          // publish the user walked away from.
+          if (pendingIntent.current === 'publish') pendingIntent.current = null;
+          setInterruptedPublish(false);
         }}
+        pendingPublish={interruptedPublish}
+      />
+      <ConfirmDialog
+        open={confirmPublish}
+        onOpenChange={setConfirmPublish}
+        title="Publish now?"
+        description={
+          canPublish
+            ? 'Your session ended while you were publishing, so nothing was published. Publish the current version of this page now, including any changes made since?'
+            : 'Your session ended while you were publishing, so nothing was published. Your account can no longer publish this entry. Save it as a draft instead.'
+        }
+        confirmLabel={canPublish ? 'Publish' : 'Close'}
+        destructive={false}
+        onConfirm={canPublish ? () => submit('publish') : () => undefined}
       />
     </>
   );

@@ -2,7 +2,7 @@ import { OrvenApiError } from '@orven/sdk';
 import type { SessionDto } from '@orven/sdk';
 import type { ServiceResult } from '../services/errors';
 import { fail } from '../services/errors';
-import { buildOrvenClient } from './client.server';
+import { assertTabUser, buildOrvenClient } from './client.server';
 import type { ClientOptions, ConnectedConfig } from './client.server';
 import { USER_ID, extractApiDevice, extractApiSession } from './session.server';
 import type { StoredDevice, StoredSession } from './session.server';
@@ -136,6 +136,23 @@ export async function signOut(
   } catch (error) {
     return { outcome: isSessionEnded(error) ? 'already-ended' : 'unconfirmed' };
   }
+}
+
+/**
+ * Sign-out requested by one tab. A tab that still shows another account than the cookie's
+ * session (it missed a sign-in in another tab) must not end that other account's session, so
+ * the tab's user is checked first: a mismatch throws `TabContextChangedError` and revokes
+ * nothing. A tab that sends no user (none pinned yet) acts on the cookie's session.
+ */
+export async function signOutForTab(
+  config: Pick<ConnectedConfig, 'apiUrl'>,
+  session: StoredSession | undefined,
+  tabUserId: string | undefined,
+  options: Omit<ClientOptions, 'session'> = {},
+): Promise<{ outcome: SignOutOutcome }> {
+  if (!session) return { outcome: 'already-ended' };
+  assertTabUser(session, tabUserId);
+  return signOut(config, session, options);
 }
 
 /** True for failures that mean "this visitor's session is gone": sign in again. */

@@ -21,14 +21,14 @@ API can do; this page covers how the example uses it.
 ORVEN_SHOWCASE_MODE=connected ORVEN_API_URL=http://localhost:4000 pnpm dev
 ```
 
-| Variable                       | Required  | Meaning                                                                                          |
-| ------------------------------ | --------- | ------------------------------------------------------------------------------------------------ |
-| `ORVEN_SHOWCASE_MODE`          | no        | `demo` (default) or `connected`                                                                  |
-| `ORVEN_API_URL`                | connected | API base URL without `/v1`, http(s) only                                                         |
-| `ORVEN_SHOWCASE_COOKIE_SECURE` | no        | `true` (default): `__Host-` + `Secure` session cookie; `false` only for plain HTTP off localhost |
-| `ORVEN_SHOWCASE_TRUST_PROXY`   | no        | `true`: take the visitor's address from `X-Forwarded-For` (behind a proxy only)                  |
-| `ORVEN_ORGANIZATION_ID`        | no        | Organization to open first (UUID); otherwise the first membership                                |
-| `ORVEN_LOCALE`                 | no        | Content locale (`de`, `en-GB`); otherwise the organization's default locale                      |
+| Variable                       | Required  | Meaning                                                                                                                                  |
+| ------------------------------ | --------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `ORVEN_SHOWCASE_MODE`          | prod      | `demo` or `connected`. Defaults to `demo` only in development; production refuses to start without it                                    |
+| `ORVEN_API_URL`                | connected | API base URL without `/v1`, http(s) only                                                                                                 |
+| `ORVEN_SHOWCASE_COOKIE_SECURE` | no        | `true` (default): `__Host-` + `Secure` session cookie; `false` only for plain HTTP off localhost, refused in production (HTTPS required) |
+| `ORVEN_SHOWCASE_TRUST_PROXY`   | no        | `true`: take the visitor's address from `X-Forwarded-For` (behind a proxy only)                                                          |
+| `ORVEN_ORGANIZATION_ID`        | no        | Organization to open first (UUID); otherwise the first membership                                                                        |
+| `ORVEN_LOCALE`                 | no        | Content locale (`de`, `en-GB`); otherwise the organization's default locale                                                              |
 
 Invalid settings stop the server with a list of problems that names each variable and never
 echoes its value (`src/server/config.server.ts`).

@@ -60,7 +60,9 @@ browser ──(showcase cookie, same origin)──▶ showcase server ──(Orv
    and mutations alike. After signing in again, the visitor returns to the page. Exception: while
    the connected editor has unsaved changes, it takes the redirect itself and shows a sign-in
    dialog over the page (email fixed to the tab's account). The draft stays in memory only, and
-   the failed save is retried if OrvenCMS returns the same user id (F5, `SECURITY.md`).
+   the failed save is retried if OrvenCMS returns the same user id (F5, `SECURITY.md`). A failed
+   publish is never retried by itself: after signing in, the editor asks "Publish now?" and only
+   an explicit confirmation sends a new publish request, which the server checks again.
 5. **Sign-out** (`signOutFn`): calls `auth.logout`, which revokes the session in OrvenCMS. The
    showcase cookies are deleted even if the API was unreachable, and the UI clears the query
    cache.

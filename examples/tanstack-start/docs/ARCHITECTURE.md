@@ -173,5 +173,5 @@ owner `usr_local`. Connected mode signs each visitor in with their own OrvenCMS 
   and the acting user.
 - Upload size and type are enforced on the server, and storage keys are validated.
 - Markdown is rendered by `@tanstack/markdown` without raw HTML passthrough.
-- Server functions rely on Start's default CSRF middleware (same-origin checks). Demo mode has
+- Server functions are protected by the CSRF middleware in `src/start.ts` (same-origin checks). Demo mode has
   no visitor authentication: do not expose it on a network.

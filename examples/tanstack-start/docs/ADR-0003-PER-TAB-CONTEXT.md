@@ -115,7 +115,11 @@ keep their organization by design.
 - An unsaved draft in a tab that another account took over is dropped with the page. Saving it
   as the new user would be the bug F8 describes. `docs/PHASE-3A-REMEDIATION.md` S3/S4 cover
   drafts for the same user.
-- Server functions that do not call OrvenCMS (sign-in, sign-out, status) ignore the headers.
+- Sign-out checks the tab's user too (`signOutForTab`, Phase 3A.3): a stale tab that still
+  shows another account than the cookie's session is sent to `/session-changed` and revokes
+  nothing, so it cannot end the other account's session. A tab with no pinned user (none
+  shown yet) signs out the cookie's session.
+- Sign-in and the status check ignore the headers: they act on the browser's session.
 
 ## Tests
 

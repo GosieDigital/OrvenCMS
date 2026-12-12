@@ -4,8 +4,14 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { ALICE, FAKE_LOCKOUT, VICTOR, createFakeOrven } from '../../test/fake-orven';
-import { buildOrvenClient } from './client.server';
-import { isSessionEnded, signIn, signOut, syncDeviceAfterSignIn } from './auth.server';
+import { TabContextChangedError, buildOrvenClient } from './client.server';
+import {
+  isSessionEnded,
+  signIn,
+  signOut,
+  signOutForTab,
+  syncDeviceAfterSignIn,
+} from './auth.server';
 
 const API = 'https://cms.example.test';
 const credentials = { email: ALICE.email, password: ALICE.password };
@@ -384,5 +390,46 @@ describe('device cookie lifecycle (ADR-0002)', () => {
       cookie,
     );
     expect(actions).toEqual([]);
+  });
+});
+
+describe('signOutForTab', () => {
+  async function signedIn() {
+    const fake = createFakeOrven();
+    const result = await signIn({ apiUrl: API }, credentials, { fetch: fake.fetch });
+    if (!result.ok) throw new Error(result.message);
+    return { fake, session: result.session };
+  }
+
+  it('refuses a tab that shows another user and revokes nothing', async () => {
+    const { fake, session } = await signedIn();
+    await expect(
+      signOutForTab({ apiUrl: API }, session, 'another-user-id', { fetch: fake.fetch }),
+    ).rejects.toBeInstanceOf(TabContextChangedError);
+    expect(fake.sessions.has(session.token)).toBe(true);
+    expect(fake.calls.some((call) => call.path === '/v1/auth/logout')).toBe(false);
+  });
+
+  it("ends the session when the tab shows the session's user", async () => {
+    const { fake, session } = await signedIn();
+    await expect(
+      signOutForTab({ apiUrl: API }, session, session.userId, { fetch: fake.fetch }),
+    ).resolves.toEqual({ outcome: 'revoked' });
+    expect(fake.sessions.has(session.token)).toBe(false);
+  });
+
+  it('acts on the cookie session when the tab has not pinned a user yet', async () => {
+    const { fake, session } = await signedIn();
+    await expect(
+      signOutForTab({ apiUrl: API }, session, undefined, { fetch: fake.fetch }),
+    ).resolves.toEqual({ outcome: 'revoked' });
+  });
+
+  it('reports an already-ended session without calling the API', async () => {
+    const fake = createFakeOrven();
+    await expect(
+      signOutForTab({ apiUrl: API }, undefined, 'any', { fetch: fake.fetch }),
+    ).resolves.toEqual({ outcome: 'already-ended' });
+    expect(fake.calls).toHaveLength(0);
   });
 });

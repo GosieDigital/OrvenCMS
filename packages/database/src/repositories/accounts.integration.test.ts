@@ -306,6 +306,20 @@ describe('local accounts', () => {
       lockedUntil: null,
     });
 
+    // With `keepLockActiveAt`, an active lock and its count stay; an expired one is cleared.
+    await repos.accounts.recordLoginFailure(user.id, policy);
+    await repos.accounts.recordLoginFailure(user.id, policy);
+    await repos.accounts.recordLoginSuccess(user.id, now);
+    expect(await repos.accounts.findLocalAccountByUserId(user.id)).toMatchObject({
+      failedLoginCount: 2,
+      lockedUntil,
+    });
+    await repos.accounts.recordLoginSuccess(user.id, new Date(lockedUntil.getTime() + 1));
+    expect(await repos.accounts.findLocalAccountByUserId(user.id)).toMatchObject({
+      failedLoginCount: 0,
+      lockedUntil: null,
+    });
+
     // Concurrent failures are counted exactly (no lost updates) and lock once.
     await Promise.all(
       Array.from({ length: 5 }, () =>
