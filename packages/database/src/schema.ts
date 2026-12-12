@@ -169,6 +169,13 @@ export interface KnownDevicesTable {
   expiresAt: Date;
 }
 
+/** Shared fixed-window rate-limit counters (D10). Keys are `<class>:<sha256>`. */
+export interface RateLimitCountersTable {
+  key: string;
+  hits: number;
+  windowEndsAt: Date;
+}
+
 export interface ContentEntriesTable {
   id: string;
   organizationId: string;
@@ -239,6 +246,7 @@ export interface OrvenDatabase {
   localAccounts: LocalAccountsTable;
   sessions: SessionsTable;
   knownDevices: KnownDevicesTable;
+  rateLimitCounters: RateLimitCountersTable;
   contentEntries: ContentEntriesTable;
   contentEntryVersions: ContentEntryVersionsTable;
   mediaAssets: MediaAssetsTable;

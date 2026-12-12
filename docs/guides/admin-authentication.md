@@ -46,8 +46,10 @@ account per lock, 10 per IP and 5 per device.
 
 Behind a reverse proxy, set `ORVEN_TRUST_PROXY=true` (exactly one proxy that appends the client
 address). Otherwise all clients share one per-IP budget; the device cookie still keeps known
-browsers in, but new browsers of every user share that budget. The limiter is held in memory per
-server process (see ARC-08 for multi-replica deployments).
+browsers in, but new browsers of every user share that budget. The counters live in PostgreSQL and
+are shared by every server instance; if they cannot be counted, sign-in answers `503` instead of
+skipping the limit ([ADR 0019](../architecture/decisions/0019-shared-rate-limit-store.md),
+[runbook](../operations/rate-limit-store.md)).
 
 ## Permissions come from the server
 

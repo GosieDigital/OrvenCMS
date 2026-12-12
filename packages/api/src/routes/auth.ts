@@ -244,7 +244,7 @@ export function publicAuthRoutes(options: AuthRouteOptions) {
       return c.json(await accounts.setup.status(), 200);
     })
     .openapi(setupRoute, async (c) => {
-      options.setupLimiter.hit(`setup:${options.clientIp(c)}`);
+      await options.setupLimiter.hit(`setup:${options.clientIp(c)}`);
       const { setupToken, ...input } = c.req.valid('json');
       await accounts.setup.complete(input, { setupToken });
       c.get('logger').info('installation setup completed');
@@ -314,7 +314,7 @@ export function sessionRoutes(options: AuthRouteOptions) {
     .openapi(changePasswordRoute, async (c) => {
       const session = c.get('session');
       if (!session) throw new AuthenticationError('Password changes require a session sign-in');
-      options.loginLimiter.hit(`password:${session.user.id}`);
+      await options.loginLimiter.hit(`password:${session.user.id}`);
       await accounts.sessions.changePassword(session, c.req.valid('json'));
       return c.body(null, 204);
     });

@@ -26,6 +26,24 @@ describe('loadConfig', () => {
     });
   });
 
+  it('counts sign-in limits in PostgreSQL by default and refuses memory in production (D10)', () => {
+    expect(loadConfig(base).rateLimit).toEqual({ store: 'postgres' });
+    expect(loadConfig({ ...base, ORVEN_RATE_LIMIT_STORE: 'memory' }).rateLimit).toEqual({
+      store: 'memory',
+    });
+    expect(() => loadConfig({ ...base, ORVEN_RATE_LIMIT_STORE: 'redis' })).toThrow(
+      ConfigurationError,
+    );
+    expect(() =>
+      loadConfig({
+        ...base,
+        NODE_ENV: 'production',
+        ORVEN_SETUP_TOKEN: 'a-setup-token-of-24-chars',
+        ORVEN_RATE_LIMIT_STORE: 'memory',
+      }),
+    ).toThrow(/ORVEN_RATE_LIMIT_STORE/);
+  });
+
   it('enables local bearer tokens in development when a secret is configured', () => {
     const config = loadConfig({
       ...base,

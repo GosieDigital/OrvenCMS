@@ -8,6 +8,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Security and reliability (production hardening Phase 3)
 
+- **D10, shared sign-in limits (ARC-08 for sign-in, OPS-11)**: login, setup and password-change
+  limits are counted in PostgreSQL (migration `0009_rate_limit_counters`, keys hashed), so they
+  hold across replicas and restarts. Counting is one atomic upsert on the database clock. If the
+  store cannot count, the attempt fails closed with `503`; a failed refund leaves the attempt
+  counted. New `ORVEN_RATE_LIMIT_STORE` (`postgres` default; `memory` is refused in production).
+  Limits, windows, lockout and known-device rules are unchanged. `RateLimiter` methods are now
+  async, and `LoginAttemptLimiter.reserve`/`release` may return promises. See ADR 0019 and the
+  runbook `docs/operations/rate-limit-store.md`.
 - **P3-09 follow-up**: a sign-in from a known device no longer clears an account lock that other
   clients set while that sign-in was in progress; the lock is checked in the same database
   statement that resets the failure count.

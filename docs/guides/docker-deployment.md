@@ -87,37 +87,38 @@ to start with them.
 `ORVEN_AUTO_MIGRATE=false`, `DATABASE_URL` and `ORVEN_MEDIA_DIR` itself. Startup fails with a list
 of every invalid value, so a mistake never falls back to an insecure default.
 
-| Variable                                        | Required    | Default (image / server)    | Description                                                                                                |
-| ----------------------------------------------- | ----------- | --------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `POSTGRES_PASSWORD`                             | yes         | —                           | Database password (compose only, also used to build `DATABASE_URL`).                                       |
-| `POSTGRES_USER`, `POSTGRES_DB`                  | no          | `orven`, `orven`            | Database role and name (compose only).                                                                     |
-| `ORVEN_DEPLOYMENT_MODE`                         | yes         | set to `self-hosted`        | `self-hosted` or `cloud`. Never guessed.                                                                   |
-| `DATABASE_URL`                                  | yes         | set by compose              | `postgres://user:password@host:5432/db`.                                                                   |
-| `ORVEN_PREVIEW_SECRET`                          | yes         | —                           | HMAC secret for preview links, at least 32 characters.                                                     |
-| `ORVEN_PUBLIC_URL`                              | recommended | —                           | Public base URL, e.g. `https://cms.example.com`. Used for preview and media links.                         |
-| `ORVEN_SETUP_TOKEN`                             | for setup   | —                           | The setup wizard must present it (at least 16 characters). In production, setup refuses to run without it. |
-| `ORVEN_TRUST_PROXY`                             | no          | `false`                     | Take the client IP from the right-most `X-Forwarded-For` entry. Only behind exactly one proxy.             |
-| `ORVEN_COOKIE_SECURE`                           | no          | `true` in production        | `Secure` + `__Host-` session cookie. `false` is rejected in production.                                    |
-| `ORVEN_AUTH_MODE`                               | no          | `none` (self-hosted)        | Bearer tokens for API clients: `oidc`, `local` (development only) or `none`.                               |
-| `ORVEN_OIDC_ISSUER`                             | with `oidc` | —                           | OIDC issuer URL. `ORVEN_OIDC_JWKS_URI` and `ORVEN_AUTH_AUDIENCE` (`orven-api`) are optional.               |
-| `ORVEN_CORS_ORIGINS`                            | no          | empty                       | Comma-separated browser origins allowed to call the API.                                                   |
-| `ORVEN_LOG_LEVEL`                               | no          | `info`                      | `trace`, `debug`, `info`, `warn`, `error`, `fatal`.                                                        |
-| `ORVEN_DATABASE_POOL_MAX`                       | no          | `10`                        | Connection pool size.                                                                                      |
-| `ORVEN_DATABASE_CONNECT_TIMEOUT_MS`             | no          | `5000`                      | Give up waiting for a database connection (requests then get 503).                                         |
-| `ORVEN_DATABASE_IDLE_TIMEOUT_MS`                | no          | `30000`                     | Close pooled connections idle this long.                                                                   |
-| `ORVEN_DATABASE_STATEMENT_TIMEOUT_MS`           | no          | `30000`                     | PostgreSQL `statement_timeout`.                                                                            |
-| `ORVEN_DATABASE_LOCK_TIMEOUT_MS`                | no          | `10000`                     | PostgreSQL `lock_timeout`.                                                                                 |
-| `ORVEN_DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS` | no          | `60000`                     | PostgreSQL `idle_in_transaction_session_timeout`.                                                          |
-| `ORVEN_DATABASE_STARTUP_ATTEMPTS`               | no          | `5`                         | Connection attempts at start-up (exponential backoff, max 8 s apart).                                      |
-| `ORVEN_SHUTDOWN_TIMEOUT_MS`                     | no          | `25000`                     | Force exit if graceful shutdown takes longer.                                                              |
-| `ORVEN_SESSION_IDLE_MINUTES`                    | no          | `120`                       | Session idle timeout.                                                                                      |
-| `ORVEN_SESSION_ABSOLUTE_HOURS`                  | no          | `168`                       | Absolute session lifetime.                                                                                 |
-| `ORVEN_PREVIEW_TTL_MINUTES`                     | no          | `30`                        | Lifetime of preview links.                                                                                 |
-| `ORVEN_AUTO_MIGRATE`                            | no          | `false` (forced by compose) | Let the server migrate at startup. Keep `false`; the `migrate` job does it.                                |
-| `ORVEN_HOST`, `ORVEN_PORT`                      | no          | `0.0.0.0`, `3000` (image)   | Listen address inside the container.                                                                       |
-| `ORVEN_MEDIA_DIR`                               | no          | `/var/lib/orven/media`      | Upload directory. Must be a volume.                                                                        |
-| `ORVEN_ADMIN_DIR`                               | no          | `/app/admin`                | Built admin SPA, served at `/admin`. Unset it to run the API without the admin.                            |
-| `ORVEN_IMAGE`                                   | no          | `orven-server:local`        | Local tag of the image that Compose builds for `migrate` and `orven` (compose only; never pulled).         |
+| Variable                                        | Required    | Default (image / server)    | Description                                                                                                 |
+| ----------------------------------------------- | ----------- | --------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `POSTGRES_PASSWORD`                             | yes         | —                           | Database password (compose only, also used to build `DATABASE_URL`).                                        |
+| `POSTGRES_USER`, `POSTGRES_DB`                  | no          | `orven`, `orven`            | Database role and name (compose only).                                                                      |
+| `ORVEN_DEPLOYMENT_MODE`                         | yes         | set to `self-hosted`        | `self-hosted` or `cloud`. Never guessed.                                                                    |
+| `DATABASE_URL`                                  | yes         | set by compose              | `postgres://user:password@host:5432/db`.                                                                    |
+| `ORVEN_PREVIEW_SECRET`                          | yes         | —                           | HMAC secret for preview links, at least 32 characters.                                                      |
+| `ORVEN_PUBLIC_URL`                              | recommended | —                           | Public base URL, e.g. `https://cms.example.com`. Used for preview and media links.                          |
+| `ORVEN_SETUP_TOKEN`                             | for setup   | —                           | The setup wizard must present it (at least 16 characters). In production, setup refuses to run without it.  |
+| `ORVEN_TRUST_PROXY`                             | no          | `false`                     | Take the client IP from the right-most `X-Forwarded-For` entry. Only behind exactly one proxy.              |
+| `ORVEN_RATE_LIMIT_STORE`                        | no          | `postgres`                  | Sign-in limits counted in PostgreSQL, shared by all replicas (ADR 0019). `memory` is refused in production. |
+| `ORVEN_COOKIE_SECURE`                           | no          | `true` in production        | `Secure` + `__Host-` session cookie. `false` is rejected in production.                                     |
+| `ORVEN_AUTH_MODE`                               | no          | `none` (self-hosted)        | Bearer tokens for API clients: `oidc`, `local` (development only) or `none`.                                |
+| `ORVEN_OIDC_ISSUER`                             | with `oidc` | —                           | OIDC issuer URL. `ORVEN_OIDC_JWKS_URI` and `ORVEN_AUTH_AUDIENCE` (`orven-api`) are optional.                |
+| `ORVEN_CORS_ORIGINS`                            | no          | empty                       | Comma-separated browser origins allowed to call the API.                                                    |
+| `ORVEN_LOG_LEVEL`                               | no          | `info`                      | `trace`, `debug`, `info`, `warn`, `error`, `fatal`.                                                         |
+| `ORVEN_DATABASE_POOL_MAX`                       | no          | `10`                        | Connection pool size.                                                                                       |
+| `ORVEN_DATABASE_CONNECT_TIMEOUT_MS`             | no          | `5000`                      | Give up waiting for a database connection (requests then get 503).                                          |
+| `ORVEN_DATABASE_IDLE_TIMEOUT_MS`                | no          | `30000`                     | Close pooled connections idle this long.                                                                    |
+| `ORVEN_DATABASE_STATEMENT_TIMEOUT_MS`           | no          | `30000`                     | PostgreSQL `statement_timeout`.                                                                             |
+| `ORVEN_DATABASE_LOCK_TIMEOUT_MS`                | no          | `10000`                     | PostgreSQL `lock_timeout`.                                                                                  |
+| `ORVEN_DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS` | no          | `60000`                     | PostgreSQL `idle_in_transaction_session_timeout`.                                                           |
+| `ORVEN_DATABASE_STARTUP_ATTEMPTS`               | no          | `5`                         | Connection attempts at start-up (exponential backoff, max 8 s apart).                                       |
+| `ORVEN_SHUTDOWN_TIMEOUT_MS`                     | no          | `25000`                     | Force exit if graceful shutdown takes longer.                                                               |
+| `ORVEN_SESSION_IDLE_MINUTES`                    | no          | `120`                       | Session idle timeout.                                                                                       |
+| `ORVEN_SESSION_ABSOLUTE_HOURS`                  | no          | `168`                       | Absolute session lifetime.                                                                                  |
+| `ORVEN_PREVIEW_TTL_MINUTES`                     | no          | `30`                        | Lifetime of preview links.                                                                                  |
+| `ORVEN_AUTO_MIGRATE`                            | no          | `false` (forced by compose) | Let the server migrate at startup. Keep `false`; the `migrate` job does it.                                 |
+| `ORVEN_HOST`, `ORVEN_PORT`                      | no          | `0.0.0.0`, `3000` (image)   | Listen address inside the container.                                                                        |
+| `ORVEN_MEDIA_DIR`                               | no          | `/var/lib/orven/media`      | Upload directory. Must be a volume.                                                                         |
+| `ORVEN_ADMIN_DIR`                               | no          | `/app/admin`                | Built admin SPA, served at `/admin`. Unset it to run the API without the admin.                             |
+| `ORVEN_IMAGE`                                   | no          | `orven-server:local`        | Local tag of the image that Compose builds for `migrate` and `orven` (compose only; never pulled).          |
 
 ## Health endpoints
 
