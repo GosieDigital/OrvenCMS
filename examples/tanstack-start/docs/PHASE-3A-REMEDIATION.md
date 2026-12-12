@@ -13,7 +13,7 @@ approval before implementation.
 | ---------------------------- | -------- | ------------------------------------------------------------------------ | ------------------------------------------------ |
 | Shared login budget (F1)     | High     | S2 pre-limit, showcase allowlist (**done**; mitigation, not a fix)       | U1 (#48), D10 store (#49): open PRs              |
 | Targeted lockout (F2, F9)    | Medium   | S1 keep the known-device cookie (**done**; mitigates known devices only) | B7 failures that decay with time (core)          |
-| Token replay                 | Medium   | none that changes who can replay                                         | U2 session list and revoke (ADR 0020, proposed) |
+| Token replay (B1)            | High     | none that changes who can replay; blocks production (3A.3 threat model)  | U2 session list and revoke (ADR 0020, proposed)  |
 | Lost edits on expiry (F5)    | Medium   | S4 in-place re-sign-in (**done**); S3 declined                           | U3 session deadlines (ADR 0021, proposed)        |
 | Cookie integrity / tabs (F7) | Medium   | S5 per-tab organization, S6 (**done**)                                   | none                                             |
 | Stale cache across tabs (F8) | Low      | S7 tab user check and broadcast (**done**)                               | none                                             |

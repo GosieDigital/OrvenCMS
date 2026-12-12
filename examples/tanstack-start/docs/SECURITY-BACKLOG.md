@@ -1,6 +1,6 @@
-# Security backlog (Phase 3A.2)
+# Security backlog (Phase 3A.3)
 
-Known security and robustness gaps that remain after Phase 3A.2. Nothing here is resolved by
+Known security and robustness gaps that remain after Phase 3A.3. Nothing here is resolved by
 this document. Each item records the risk, what limits it today and the proposed next step.
 Items are closed only by a change with regression tests, never by editing this page.
 
@@ -14,14 +14,24 @@ proposals.
 
 ## Summary
 
-| #   | Item                              | Priority | Upstream needed       | Blocks production                      |
-| --- | --------------------------------- | -------- | --------------------- | -------------------------------------- |
-| B1  | Session-token replay from the BFF | P1       | yes (U2, ADR 0020)    | no; accepted risk needs owner sign-off |
-| B2  | No full Content-Security-Policy   | P1       | no                    | owner decision; recommended yes        |
-| B3  | Demo-mode shared workspace cookie | P3       | no                    | no (the demo is not for production)    |
-| B4  | Drafts lost on reload or crash    | P2       | preferably (autosave) | no                                     |
-| B5  | No session-expiry warning         | P2       | yes (U3, ADR 0021)    | no                                     |
-| B6  | No user session management        | P1       | yes (U2, ADR 0020)    | no; pairs with B1                      |
+"Workstream" names who moves the item next: **Showcase** (this example), **Core** (OrvenCMS
+packages, needs its own PR and review), **Operator** (per deployment), **Owner** (a decision).
+No item has a named person yet; assigning one is an owner action.
+
+| #   | Item                                                    | Priority | Workstream          | Upstream needed        | Blocks production                                  |
+| --- | ------------------------------------------------------- | -------- | ------------------- | ---------------------- | -------------------------------------------------- |
+| B1  | Session-token replay from the BFF                       | P1       | Core, Owner         | yes (end-sessions, U2) | **yes**; see `B1-SESSION-TOKEN-THREAT-MODEL.md`    |
+| B2  | No full Content-Security-Policy                         | P1       | Showcase            | no                     | yes until #54 is reviewed and merged               |
+| B3  | Demo-mode shared workspace cookie                       | P3       | Showcase            | no                     | no (the demo is not for production)                |
+| B4  | Drafts lost on reload or crash                          | P2       | Showcase            | preferably (autosave)  | no                                                 |
+| B5  | No session-expiry warning                               | P2       | Core, then Showcase | yes (U3, ADR 0021)     | no                                                 |
+| B6  | No user session management                              | P1       | Core                | yes (U2, ADR 0020)     | no; part of B1's medium-term plan                  |
+| B7  | Account lockout by others for browsers without a device | P1       | Core                | yes (failure decay)    | owner decision; recommended yes for public sign-in |
+| B8  | Core rate-limit keys IPv6 per address, not per /64      | P2       | Core                | yes                    | no                                                 |
+| B9  | Rate-limit store: isolation retries and memory warning  | P3       | Core                | yes                    | no                                                 |
+| B10 | Request bodies buffered before authentication           | P2       | Showcase, Operator  | no                     | no, if the proxy limits body size                  |
+| B11 | API host shown on the sign-in page                      | P3       | Showcase            | no                     | no                                                 |
+| B12 | `.env.example` files not updated for 3A.2/3A.3 settings | P2       | Owner               | no                     | no; docs list the settings                         |
 
 ## B1. Session-token replay if the showcase server is compromised
 
@@ -47,18 +57,24 @@ proposals.
   | Shorter lifetimes                               | Smaller replay window. Operator setting in OrvenCMS today; applies to every client of that server.                                                                            | Replay within the window.               |
   | Revocation (U2, ADR 0020)                       | The user sees sessions and ends unknown ones: the window becomes "until noticed".                                                                                             | Replay before the user notices.         |
 
-- **Proposed solution.** First U2 (ADR 0020, proposed). Next, operators of public deployments
-  review the OrvenCMS session lifetimes. Do **not** build a server-side store or cookie
-  encryption without a separate design and review: neither addresses server compromise, and a
-  key or store adds new things to protect.
-- **Upstream needed.** Yes, for revocation (U2).
-- **Blocks production.** No, if the owner accepts the residual risk in writing. Recorded in
-  `PRODUCTION-READINESS.md`.
+- **Proposed solution (Phase 3A.3).** The full threat model, the ten questions and the ranked
+  plan are in [B1-SESSION-TOKEN-THREAT-MODEL.md](B1-SESSION-TOKEN-THREAT-MODEL.md). Immediate:
+  owner-set shorter lifetimes, an operator command that ends sessions per user and for all
+  users (core), operator logging and debugging rules, an incident runbook. Medium term: an
+  encrypted session cookie (reviewed design only), U2, monitoring. Upstream: sender-constrained
+  BFF sessions. None of these stops a compromised server from using the tokens it sees.
+- **Upstream needed.** Yes: the end-sessions command (immediate), U2, sender constraint.
+- **Blocks production.** **Yes.** Phase 3A.3 does not accept B1 as an unmitigated risk. It stays
+  open until the immediate steps are done and the owner accepts the residual risk in writing.
 - **Priority.** P1.
 
 ## B2. No full Content-Security-Policy
 
-- **Risk.** Only `frame-ancestors 'none'` (and `X-Frame-Options: DENY`) is set (`src/start.ts`).
+- **Status (Phase 3A.3).** Implemented and tested in GosieDigital/OrvenCMS#54: an enforced
+  policy with per-request nonces, no `'unsafe-inline'`/`'unsafe-eval'` for scripts, every E2E
+  test failing on any violation (`SECURITY.md`, "Content-Security-Policy"). Not reviewed, not
+  merged; this item closes when #54 merges.
+- **Risk (before #54).** Only `frame-ancestors 'none'` (and `X-Frame-Options: DENY`) is set (`src/start.ts`).
   Without `script-src` and related directives, an injected script would run with the page's
   full rights.
 - **Impact.** Script injection on the showcase origin could call the showcase's server functions
@@ -143,3 +159,58 @@ proposals.
 - **Upstream needed.** Yes.
 - **Blocks production.** No, on its own; with B1 it is the main argument for owner sign-off.
 - **Priority.** P1.
+
+## B7. Account lockout by others for browsers without a known device
+
+- **Risk.** OrvenCMS locks an account for 15 minutes after 10 failed logins since the last
+  success, with no time decay. Anyone who knows an email address can keep that account locked
+  for every browser without a known-device cookie (a new browser, cleared cookies).
+- **Current mitigation.** Known devices are exempt (ADR-0002, #50). The showcase pre-limit (S2)
+  slows one visitor but does not prevent this.
+- **Proposed solution.** Core: count failures in a sliding window instead of since the last
+  success, and cap the lock duration growth.
+- **Upstream needed.** Yes. **Blocks production.** Owner decision; recommended yes for a public
+  sign-in page. **Priority.** P1.
+
+## B8. Core rate-limit keys IPv6 per address
+
+- **Risk.** Core (#48, #49) keys a client by its full IPv6 address. A client with a /64 has
+  2^64 keys and can spread failures over them. The showcase pre-limit groups IPv6 by /64; core
+  does not yet, and does not canonicalise IPv6 text forms before keying.
+- **Proposed solution.** Core: canonicalise and key IPv6 by /64. **Upstream needed.** Yes.
+  **Blocks production.** No. **Priority.** P2.
+
+## B9. Rate-limit store edge cases
+
+- **Risk.** Under PostgreSQL `SERIALIZABLE` isolation (not the default) the store's upsert can
+  fail with 40001 and is not retried; the request is refused (fail closed). A bare-metal start
+  without `NODE_ENV=production` uses the memory store without a warning.
+- **Proposed solution.** Core: retry 40001 once; warn when the memory store runs outside tests.
+  **Upstream needed.** Yes. **Blocks production.** No. **Priority.** P3.
+
+## B10. Request bodies buffered before authentication
+
+- **Risk.** Server functions read the request body before the session is checked, so an
+  unauthenticated client can make the showcase buffer large bodies.
+- **Current mitigation.** None in the showcase. `DEPLOYMENT.md` requires a reverse proxy with
+  body limits.
+- **Proposed solution.** Operator: proxy body limit (e.g. 10 MB for uploads, 1 MB otherwise).
+  Showcase: reject oversized `content-length` early. **Blocks production.** No, with the proxy
+  limit in place. **Priority.** P2.
+
+## B11. API host shown on the sign-in page
+
+- **Risk.** The connected sign-in page names the OrvenCMS host. That discloses the API's
+  address to anyone, which matters only if it is meant to be private.
+- **Proposed solution.** Show it only after sign-in, or make it configurable. **Blocks
+  production.** No. **Priority.** P3.
+
+## B12. `.env.example` files
+
+- **Risk.** The root `.env.example` still documents `ORVEN_TRUST_PROXY` and lacks
+  `ORVEN_TRUSTED_PROXIES` (#48); the example's `.env.example` lacks
+  `ORVEN_SHOWCASE_MEDIA_ORIGINS` (#54). An operator copying them gets an old setting refused at
+  start-up (fail closed) or misses a new one.
+- **Why still open.** The automated session that made these changes is not allowed to read or
+  edit `.env*` files. **Owner action:** update both files when #48 and #54 merge.
+- **Blocks production.** No. **Priority.** P2.

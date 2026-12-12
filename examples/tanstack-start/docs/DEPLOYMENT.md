@@ -169,8 +169,12 @@ Consequences:
 - `pnpm start` runs `vite preview`, which is not a hardened production server. Put a real
   reverse proxy in front of it (timeouts, body limits, header hygiene), or deploy the build to a
   proper Node.js host.
-- TLS is required. `ORVEN_SHOWCASE_COOKIE_SECURE=false` is refused when `NODE_ENV=production`,
-  and `pnpm start` runs with `NODE_ENV=production`.
+- Session tokens (B1, `B1-SESSION-TOKEN-THREAT-MODEL.md`): no proxy, CDN or platform may log
+  `Cookie` or `Set-Cookie`; no Node.js inspector, heap snapshots or core dumps on the production
+  showcase; use `https://` for `ORVEN_API_URL` on any network you do not fully control. Connected
+  mode is not production-ready while B1 is open.
+- TLS is required. `ORVEN_SHOWCASE_COOKIE_SECURE=false` is refused by a production build and
+  whenever `NODE_ENV=production`, so production cookies are always `Secure`.
 - Frame protection: the showcase sends `frame-ancestors 'none'` and `X-Frame-Options: DENY`
   once `src/start.ts` sets them (Phase 3A.1). A build without that file needs the proxy to set
   them. Check the response headers of the deployed site either way.
