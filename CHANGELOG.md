@@ -144,6 +144,21 @@ All notable changes to this project are documented here. The format follows
   top-level properties and missing `pull_request` parameters. The runbook documents every rule,
   the four required checks, the import steps and what GitHub cannot enforce. The ruleset is not
   active until the owner imports it.
+- **P3-00 settings read-back (16:07Z)**: the owner's changes are verified live. Merge settings
+  are squash only, with head branches deleted after merge, and Dependabot security updates are
+  enabled. Secret scanning, push protection, non-provider patterns and validity checks are still
+  `disabled`. Dependabot alerts and Actions permissions are not readable from the session.
+  `PHASE3_CONTINUATION.md` section 18 has the details. P3-00 stays partially complete.
+- **P3-00 final verification**: the owner's new ruleset `main protection` (id `29368260`) replaces
+  `29363877` with an identical configuration and equals `.github/rulesets/main.json`. Merge
+  settings and D2 are still not applied, and Dependabot alerts and Actions permissions are not
+  readable from the session. `PHASE3_CONTINUATION.md` section 17 has the 23-point matrix. P3-00
+  stays partially complete.
+- **P3-00 hardening attempt**: the session's GitHub proxy refused every settings write (merge
+  settings, secret scanning, Dependabot, Actions permissions), so no GitHub setting changed. The
+  ruleset file now keeps `require_extra_approval_for_unattributed_changes: true` (owner decision),
+  and the guard requires it. The runbook and `PHASE3_CONTINUATION.md` section 16 have the 23-point
+  matrix and the owner actions. P3-00 is partially complete.
 - **Ruleset read-back (D1, D2)**: the live configuration after the owner imported the ruleset is
   recorded in `PHASE3_CONTINUATION.md` section 15. The `main` ruleset is active and matches the
   file, plus one extra import parameter that has no effect at 0 approvals. The D1 merge settings
