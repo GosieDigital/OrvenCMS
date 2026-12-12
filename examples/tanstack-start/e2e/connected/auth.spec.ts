@@ -132,6 +132,39 @@ test('organizations: only memberships count, and switching clears the cache', as
   await expect(switcher).toContainText(current);
 });
 
+test('switching organization after the session ended goes to sign-in, not a crash', async ({
+  page,
+  context,
+}) => {
+  await signIn(page);
+  await open(page, '/orven/content?type=blogPost');
+  const switcher = page
+    .locator('header')
+    .getByRole('button')
+    .filter({ hasText: /Group|Org/ })
+    .first();
+  await switcher.click();
+  const options = page.getByRole('menuitemradio');
+  test.skip((await options.count()) < 2, 'The account belongs to one organization only.');
+
+  const { cookie, csrfToken } = apiSessionOf((await sessionCookie(context))?.value ?? '');
+  const response = await fetch(`${API}/v1/auth/logout`, {
+    method: 'POST',
+    headers: { cookie, 'x-orven-csrf': csrfToken },
+  });
+  expect(response.status).toBe(204);
+
+  await options
+    .filter({ hasNotText: (await switcher.textContent())?.trim() ?? '' })
+    .first()
+    .click();
+  await expect(page).toHaveURL(/\/sign-in\?/);
+  const url = new URL(page.url());
+  expect(url.searchParams.get('reason')).toBe('expired');
+  expect(url.searchParams.get('redirect')).toBe('/orven/content?type=blogPost');
+  await expect(page.getByText('Could not switch workspace.')).toHaveCount(0);
+});
+
 test('an ended OrvenCMS session sends the user to sign-in, then back', async ({
   page,
   context,

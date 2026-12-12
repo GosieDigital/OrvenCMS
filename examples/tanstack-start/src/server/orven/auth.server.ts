@@ -75,19 +75,23 @@ function signInFailure(error: unknown) {
 }
 
 /**
- * Ends the visitor's OrvenCMS session on the server (`POST /v1/auth/logout`, with CSRF). Best
- * effort: an already expired session is fine, and the caller deletes the cookie either way.
+ * What happened to the OrvenCMS session on sign-out: `revoked` (ended now), `already-ended` (the
+ * API answered 401), or `unconfirmed` (the API could not be reached or refused, so the session
+ * may stay valid until it expires). The caller deletes the cookie in every case.
  */
+export type SignOutOutcome = 'revoked' | 'already-ended' | 'unconfirmed';
+
+/** Ends the visitor's OrvenCMS session on the server (`POST /v1/auth/logout`, with CSRF). */
 export async function signOut(
   config: Pick<ConnectedConfig, 'apiUrl'>,
   session: StoredSession,
   options: Omit<ClientOptions, 'session'> = {},
-): Promise<{ revoked: boolean }> {
+): Promise<{ outcome: SignOutOutcome }> {
   try {
     await buildOrvenClient(config, { ...options, session }).auth.logout();
-    return { revoked: true };
-  } catch {
-    return { revoked: false };
+    return { outcome: 'revoked' };
+  } catch (error) {
+    return { outcome: isSessionEnded(error) ? 'already-ended' : 'unconfirmed' };
   }
 }
 

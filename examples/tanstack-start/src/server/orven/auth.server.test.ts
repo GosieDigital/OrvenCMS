@@ -145,7 +145,7 @@ describe('signOut', () => {
     const result = await signIn({ apiUrl: API }, credentials, { fetch: fake.fetch });
     if (!result.ok) throw new Error(result.message);
     expect(await signOut({ apiUrl: API }, result.session, { fetch: fake.fetch })).toEqual({
-      revoked: true,
+      outcome: 'revoked',
     });
     expect(fake.sessions.has(result.session.token)).toBe(false);
     const logout = fake.calls.find((call) => call.path === '/v1/auth/logout');
@@ -159,14 +159,25 @@ describe('signOut', () => {
     expect(isSessionEnded(error)).toBe(true);
   });
 
-  it('is best effort when the session had already ended', async () => {
+  it('reports a session that had already ended', async () => {
     const fake = createFakeOrven();
     const result = await signIn({ apiUrl: API }, credentials, { fetch: fake.fetch });
     if (!result.ok) throw new Error(result.message);
     fake.revokeSessionsOf(ALICE.id);
     expect(await signOut({ apiUrl: API }, result.session, { fetch: fake.fetch })).toEqual({
-      revoked: false,
+      outcome: 'already-ended',
     });
+  });
+
+  it('does not claim the session ended when OrvenCMS cannot be reached', async () => {
+    const fake = createFakeOrven();
+    const result = await signIn({ apiUrl: API }, credentials, { fetch: fake.fetch });
+    if (!result.ok) throw new Error(result.message);
+    const offline: typeof fetch = () => Promise.reject(new TypeError('fetch failed'));
+    expect(await signOut({ apiUrl: API }, result.session, { fetch: offline })).toEqual({
+      outcome: 'unconfirmed',
+    });
+    expect(fake.sessions.has(result.session.token)).toBe(true);
   });
 
   it('cannot end a session without its CSRF token', async () => {
@@ -175,7 +186,7 @@ describe('signOut', () => {
     if (!result.ok) throw new Error(result.message);
     const forged = { ...result.session, csrfToken: 'z'.repeat(43) };
     expect(await signOut({ apiUrl: API }, forged, { fetch: fake.fetch })).toEqual({
-      revoked: false,
+      outcome: 'unconfirmed',
     });
     expect(fake.sessions.has(result.session.token)).toBe(true);
   });

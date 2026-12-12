@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
+import { Link, isRedirect, useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
 import { useServerFn } from '@tanstack/react-start';
 import {
   BellIcon,
@@ -87,9 +87,11 @@ function WorkspaceSwitcher({ shell }: { shell: ShellData }) {
   const router = useRouter();
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const switchFn = useServerFn(switchWorkspace);
   const mutation = useMutation({
-    mutationFn: (workspaceId: string) => switchFn({ data: { workspaceId } }),
+    // Called directly, not through useServerFn: a sign-in redirect then fails the mutation and
+    // reaches the router's cache handler (return path, cache cleared) instead of resolving to
+    // undefined here.
+    mutationFn: (workspaceId: string) => switchWorkspace({ data: { workspaceId } }),
     onSuccess: async (workspace) => {
       // Every cached query belongs to the old workspace. The shell is reset in place rather than
       // removed: clear() would detach the mounted header's observer from the shell query, so the
@@ -105,7 +107,9 @@ function WorkspaceSwitcher({ shell }: { shell: ShellData }) {
       await router.invalidate();
       toast.success(`Switched to ${workspace.name}`);
     },
-    onError: () => toast.error('Could not switch workspace.'),
+    onError: (error) => {
+      if (!isRedirect(error)) toast.error('Could not switch workspace.');
+    },
   });
 
   return (
@@ -295,16 +299,20 @@ function UserMenu({ shell }: { shell: ShellData }) {
   const shortcuts = useShortcutsDialog();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const signOut = useServerFn(signOutFn);
   const signOutMutation = useMutation({
-    mutationFn: () => signOut(),
-    onSuccess: async ({ revoked }) => {
+    mutationFn: () => signOutFn(),
+    onSuccess: async ({ outcome }) => {
       // Navigate first so no mounted query refetches with the ended session, then forget
       // everything cached for this user.
       await navigate({ to: '/sign-in', search: { reason: 'signed-out' }, replace: true });
       queryClient.clear();
-      if (!revoked)
+      if (outcome === 'already-ended')
         toast.info('Signed out on this device. The OrvenCMS session had already ended.');
+      if (outcome === 'unconfirmed')
+        toast.warning('Signed out on this device only', {
+          description:
+            'OrvenCMS could not confirm the end of the session. It stays valid until it expires.',
+        });
     },
     onError: () => toast.error('Could not sign out. Try again.'),
   });

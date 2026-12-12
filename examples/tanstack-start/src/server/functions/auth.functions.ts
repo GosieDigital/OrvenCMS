@@ -7,7 +7,7 @@ import { getShowcaseMode } from '../config.server';
 import type { ServiceResult } from '../services/errors';
 import { fail } from '../services/errors';
 import { buildOrvenClient, getConnectedConfig, visitorMetadata } from '../orven/client.server';
-import { isSessionEnded, signIn, signOut } from '../orven/auth.server';
+import { isSessionEnded, signIn, signOut, type SignOutOutcome } from '../orven/auth.server';
 import {
   ORGANIZATION_COOKIE,
   clearSession,
@@ -97,14 +97,15 @@ export const signInFn = createServerFn({ method: 'POST' })
   });
 
 export const signOutFn = createServerFn({ method: 'POST' }).handler(
-  async (): Promise<{ ok: true; revoked: boolean }> => {
-    if (getShowcaseMode() !== 'connected') return { ok: true, revoked: false };
+  async (): Promise<{ ok: true; outcome: SignOutOutcome }> => {
+    if (getShowcaseMode() !== 'connected') return { ok: true, outcome: 'already-ended' };
     const config = getConnectedConfig();
     const session = readSession(config);
-    const { revoked } = session
+    const { outcome } = session
       ? await signOut(config, session, visitorMetadata(config))
-      : { revoked: false };
+      : { outcome: 'already-ended' as const };
+    // Deleted in every case: the visitor asked to leave this device.
     clearSession(config);
-    return { ok: true, revoked };
+    return { ok: true, outcome };
   },
 );
