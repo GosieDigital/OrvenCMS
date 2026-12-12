@@ -27,6 +27,7 @@ import { createInMemoryGastronomyRepositories } from '@orven/gastronomy/testing'
 import { createNoopLogger } from '@orven/logger';
 import { PLATFORM_PERMISSIONS, type PlatformGrantRepository } from '@orven/permissions';
 import { createApi, generateOpenApiDocument, type Problem } from './index.js';
+import { PUBLISH_REVISION_DEPRECATION_LINK } from './routes/helpers.js';
 
 const auth = {
   secret: 'api-test-secret-with-at-least-32-chars!',
@@ -813,6 +814,7 @@ describe('content over HTTP', () => {
     const untagged = await request('POST', `${base}/dishes/${first.id}/publish`, 'alice');
     expect(untagged.status).toBe(200);
     expect(untagged.headers.get('deprecation')).toMatch(/^@\d+$/);
+    expect(untagged.headers.get('link')).toBe(PUBLISH_REVISION_DEPRECATION_LINK);
     const second = await newDish('Ravioli');
     const tagged = await request(
       'POST',
@@ -825,18 +827,21 @@ describe('content over HTTP', () => {
     );
     expect(tagged.status).toBe(200);
     expect(tagged.headers.get('deprecation')).toBeNull();
+    expect(tagged.headers.get('link')).toBeNull();
 
     // Content: without a revision it still publishes, with a Deprecation header.
     const page = await newPage('about');
     const bare = await request('POST', `${base}/content/entries/${page.id}/publish`, 'alice');
     expect(bare.status).toBe(200);
     expect(bare.headers.get('deprecation')).toMatch(/^@\d+$/);
+    expect(bare.headers.get('link')).toBe(PUBLISH_REVISION_DEPRECATION_LINK);
     const other = await newPage('menu');
     const named = await request('POST', `${base}/content/entries/${other.id}/publish`, 'alice', {
       revision: other.revision,
     });
     expect(named.status).toBe(200);
     expect(named.headers.get('deprecation')).toBeNull();
+    expect(named.headers.get('link')).toBeNull();
 
     // One warning per kind and organization, without user or token data.
     await request('POST', `${base}/content/entries/${page.id}/publish`, 'alice');

@@ -123,6 +123,10 @@ All notable changes to this project are documented here. The format follows
   read-only view instead of a button that the server answers with 403. The server's checks are
   unchanged. A failed access request now shows an error with Retry instead of loading forever, and
   the media upload hint no longer lists SVG, which the server refuses.
+- **Deprecation link (D12 follow-up)**: a publish without a revision now also answers
+  `Link: <…/docs/guides/publish-revision-migration.md>; rel="deprecation"; type="text/html"`
+  (RFC 9745), pointing at the new migration guide. OpenAPI documents the header. Revision semantics
+  are unchanged.
 - **Owner decision briefs**: `docs/audits/PHASE3_CONTINUATION.md` section 3 adds briefs for the
   open decisions D6, D8, D9, D10, D13 and D14 (question, current behaviour, alternatives,
   security, compatibility, effort, what is blocked). Documentation only; no decision is taken.
