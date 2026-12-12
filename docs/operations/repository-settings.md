@@ -24,24 +24,21 @@ The automation does not try workarounds.
 
 Nothing on this page has been applied until the read-back in section 4 confirms it.
 
-### Live state (read back 2026-12-12T15:35Z; P3-00 final verification)
+### Live state (read back 2026-12-12T16:06Z, after the owner's settings changes)
 
-The full read-back and the 23-point matrix are in section 17 of
-`docs/audits/PHASE3_CONTINUATION.md`. Sections 15 and 16 there keep the earlier reads.
+The full read-back and the 23-point matrix are in section 18 of
+`docs/audits/PHASE3_CONTINUATION.md`. Sections 15 to 17 there keep the earlier reads.
 
-- **Active:** ruleset `main protection` (id `29368260`, created 2026-12-12T15:32:59Z; by the
-  owner, per the owner's report) targets `refs/heads/main`, has no bypass actors, and enforces the
-  five rules and four required checks of section 2. `main` reports `protected: true`.
-  - It replaces ruleset `29363877`, which now answers 404. The two configurations are identical.
-  - It is the only ruleset on the repository, so nothing overlaps.
-  - It equals `.github/rulesets/main.json`, including
-    `require_extra_approval_for_unattributed_changes: true` (owner decision: keep it).
-- **Not applied (owner action, section 3):** the merge settings (merge commits and rebase merging
-  still allowed, head branches not deleted) and the D2 secret-scanning features and Dependabot
-  security updates (all `disabled`).
-- **Not readable from the automation:** Dependabot alerts, the `automated-security-fixes` endpoint
-  and the Actions workflow permissions (proxy 403 above). The owner reads them in the UI or with the
-  commands of section 4 from their own machine.
+- **Active and verified:**
+  - Ruleset `main protection` (id `29368260`) is unchanged since 15:35Z. It equals
+    `.github/rulesets/main.json`, including `require_extra_approval_for_unattributed_changes: true`.
+  - Merge settings (owner change): merge commits off, rebase merging off, squash merging on, head
+    branches deleted after merge.
+  - Dependabot security updates (owner change): `security_and_analysis.dependabot_security_updates`
+    is `enabled`.
+- **Still `disabled`:** secret scanning, push protection, non-provider patterns and validity checks.
+- **Not readable from the automation:** Dependabot alerts (`vulnerability-alerts`) and the Actions
+  workflow permissions (proxy 403 above).
 
 The Orven-PR-Reviewer approval of the exact head commit stays a process rule. GitHub does not
 enforce it, because the ruleset requires 0 approvals.

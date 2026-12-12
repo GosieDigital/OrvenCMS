@@ -144,6 +144,11 @@ All notable changes to this project are documented here. The format follows
   top-level properties and missing `pull_request` parameters. The runbook documents every rule,
   the four required checks, the import steps and what GitHub cannot enforce. The ruleset is not
   active until the owner imports it.
+- **P3-00 settings read-back (16:07Z)**: the owner's changes are verified live. Merge settings
+  are squash only, with head branches deleted after merge, and Dependabot security updates are
+  enabled. Secret scanning, push protection, non-provider patterns and validity checks are still
+  `disabled`. Dependabot alerts and Actions permissions are not readable from the session.
+  `PHASE3_CONTINUATION.md` section 18 has the details. P3-00 stays partially complete.
 - **P3-00 final verification**: the owner's new ruleset `main protection` (id `29368260`) replaces
   `29363877` with an identical configuration and equals `.github/rulesets/main.json`. Merge
   settings and D2 are still not applied, and Dependabot alerts and Actions permissions are not

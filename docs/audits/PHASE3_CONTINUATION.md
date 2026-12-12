@@ -33,7 +33,7 @@ register); those are different decisions.
 
 | Task   | Findings                                                | State                                                                                                                                                                                          | Depends on | Owner decision        |
 | ------ | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | --------------------- |
-| P3-00  | OPS-15                                                  | **In part**: D1 ruleset `29368260` verified (section 17); D1 merge settings and D2 not applied, Dependabot alerts and Actions permissions not readable                                         | —          | D1, D2                |
+| P3-00  | OPS-15                                                  | **In part**: ruleset, merge settings and Dependabot security updates verified (section 18); secret scanning (4 features) `disabled`; Dependabot alerts and Actions permissions not readable    | —          | D1, D2                |
 | P3-01  | register, DOC-01, ARC-11                                | Completed (`ef0333a`)                                                                                                                                                                          | —          | —                     |
 | P3-02  | OPS-03, ARC-01                                          | Completed in part (`2d5e076`); CodeQL, CODEOWNERS, `pnpm audit` step and Turbo `transit` not done                                                                                              | —          | — (CodeQL: none)      |
 | P3-03a | OPS-07                                                  | Completed (`952d583`)                                                                                                                                                                          | —          | —                     |
@@ -1011,3 +1011,52 @@ show a plan restriction.
   - Settings → Code security: items 15–20.
   - Settings → Actions → General: items 21 and 22.
   - Then a read-back from a machine without this proxy, for items 19, 21 and 22.
+
+## 18. P3-00 verification after the owner's settings changes (2026-12-12)
+
+The owner reported changing the outstanding settings. This is a fresh read at 2026-12-12T16:06:07Z,
+repeated at 16:07:53Z, with the same results. The automation changed no setting. The session's
+`gh` still goes through the proxy, which refuses the same endpoints as before (HTTP 403).
+
+### What changed since section 17
+
+- **Merge settings (owner):** `allow_merge_commit: false`, `allow_rebase_merge: false`,
+  `allow_squash_merge: true`, `delete_branch_on_merge: true`. All four match the target.
+- **Dependabot security updates (owner):** `dependabot_security_updates` in
+  `security_and_analysis` is `enabled`.
+- **Unchanged and still `disabled`:** `secret_scanning`, `secret_scanning_push_protection`,
+  `secret_scanning_non_provider_patterns` and `secret_scanning_validity_checks`. The API does not
+  say why. Possible causes are a toggle that was not saved, or an organization policy or plan
+  restriction. Only the owner's Settings → Code security page shows which.
+- **Ruleset `29368260`:** byte-identical to section 17, apart from `current_user_can_bypass`. It
+  equals `.github/rulesets/main.json` of this PR, apart from GitHub's two empty defaults.
+
+### Verification matrix (2026-12-12T16:07:53Z)
+
+| #    | Requirement                       | Live state                                                                     | Status                           |
+| ---- | --------------------------------- | ------------------------------------------------------------------------------ | -------------------------------- |
+| 1–10 | Ruleset and `main` protection     | `29368260` active, `refs/heads/main` only, 5 rules, 4 checks @15368, no bypass | Manually configured and verified |
+| 11   | Merge commits disabled            | `allow_merge_commit: false`                                                    | Manually configured and verified |
+| 12   | Rebase merging disabled           | `allow_rebase_merge: false`                                                    | Manually configured and verified |
+| 13   | Squash merging enabled            | `allow_squash_merge: true`                                                     | Already correctly configured     |
+| 14   | Automatic branch deletion         | `delete_branch_on_merge: true`                                                 | Manually configured and verified |
+| 15   | Secret scanning                   | `disabled`                                                                     | Incorrect                        |
+| 16   | Push protection                   | `disabled`                                                                     | Incorrect                        |
+| 17   | Non-provider patterns             | `disabled` (plan eligibility not shown by the API)                             | Incorrect                        |
+| 18   | Validity checks                   | `disabled` (plan eligibility not shown by the API)                             | Incorrect                        |
+| 19   | Dependabot alerts                 | `vulnerability-alerts`: proxy 403                                              | Blocked by proxy                 |
+| 20   | Dependabot security updates       | `security_and_analysis.dependabot_security_updates: enabled`                   | Manually configured and verified |
+| 21   | Actions default permissions       | `actions/permissions/workflow`: proxy 403                                      | Blocked by proxy                 |
+| 22   | Actions cannot create/approve PRs | `actions/permissions/workflow`: proxy 403                                      | Blocked by proxy                 |
+| 23   | Copilot extra approval            | `require_extra_approval_for_unattributed_changes: true`                        | Manually configured and verified |
+
+Item 19 is not inferred from item 20. They are separate settings, and the alerts endpoint was not
+readable.
+
+### P3-00 status: partially complete
+
+- **Open, owner action:**
+  - Items 15–18: check Settings → Code security. If a toggle is unavailable, record the stated plan
+    or policy restriction.
+  - Items 19, 21 and 22: run the read-back of `docs/operations/repository-settings.md` section 4
+    from a machine without this proxy. Record the output here.
