@@ -107,6 +107,11 @@ table). #22 and #23 were merged earlier in the same session.
 
 Only the owner can take these decisions. Nothing in this continuation applies or prejudges them.
 
+`DECISION_PACKAGE.md` (2026-12-12) puts the open decisions D6, D8, D9, D10, D13 and D14 in priority
+order by release impact. For each it gives code paths, migration risks, the cost of delay and
+acceptance criteria. It also has a short brief on CNT-05 and the evidence needed before D12 stage 2
+may start. It decides nothing.
+
 ### D1 – Branch ruleset and who approves (blocks P3-00)
 
 - **Question**: apply the ruleset of `PHASE3_READINESS_ASSESSMENT.md` section 3.2 to `main` (no
