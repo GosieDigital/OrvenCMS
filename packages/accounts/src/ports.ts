@@ -123,6 +123,20 @@ export interface AccountSession {
   userAgent: string | null;
 }
 
+/**
+ * A browser that signed in successfully before (P3-09). Only the SHA-256 hash
+ * of its random token is stored.
+ */
+export interface KnownDevice {
+  id: string;
+  userId: string;
+  tokenHash: string;
+  failedCount: number;
+  createdAt: Date;
+  lastUsedAt: Date;
+  expiresAt: Date;
+}
+
 export interface SessionRepository {
   create(session: AccountSession): Promise<AccountSession>;
   findByTokenHash(tokenHash: string): Promise<AccountSession | null>;
@@ -130,7 +144,20 @@ export interface SessionRepository {
   delete(id: string): Promise<void>;
   /** Removes all sessions of a user, optionally keeping one. */
   deleteForUser(userId: string, exceptSessionId?: string): Promise<void>;
+  /** Removes expired sessions and expired known devices. */
   deleteExpired(now: Date): Promise<number>;
+  /** Stores a device and keeps only the newest `keepPerUser` devices of its user. */
+  createDevice(device: KnownDevice, keepPerUser: number): Promise<void>;
+  findDeviceByTokenHash(tokenHash: string): Promise<KnownDevice | null>;
+  /** Marks a successful sign-in from the device: resets its failure count. */
+  touchDevice(id: string, lastUsedAt: Date): Promise<void>;
+  /**
+   * Counts a failed sign-in from the device atomically and revokes (deletes)
+   * the device once `maxFailures` is reached. Returns true when revoked.
+   */
+  recordDeviceFailure(id: string, maxFailures: number): Promise<boolean>;
+  /** Revokes every device of a user (password change or reset). */
+  deleteDevicesForUser(userId: string): Promise<void>;
 }
 
 /**

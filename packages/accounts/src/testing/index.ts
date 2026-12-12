@@ -15,6 +15,7 @@ import {
   type AccountSession,
   type Installation,
   type LocalAccount,
+  type KnownDevice,
   type SessionRepository,
 } from '../ports.js';
 
@@ -34,6 +35,7 @@ export function createInMemoryIdentityStore(
   const users = new Map<string, OrvenUser>();
   const accounts = new Map<string, LocalAccount>();
   const sessions = new Map<string, AccountSession>();
+  const devices = new Map<string, KnownDevice>();
   const assignments: RoleAssignment[] = [];
   const platformGrants: PlatformGrant[] = [];
   const imported = new Set<string>();
@@ -274,7 +276,34 @@ export function createInMemoryIdentityStore(
           count += 1;
         }
       }
+      for (const [id, device] of devices) if (device.expiresAt <= now) devices.delete(id);
       return count;
+    },
+    async createDevice(device, keepPerUser) {
+      devices.set(device.id, { ...device });
+      const own = [...devices.values()]
+        .filter((candidate) => candidate.userId === device.userId)
+        .sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime());
+      for (const old of own.slice(keepPerUser)) devices.delete(old.id);
+    },
+    async findDeviceByTokenHash(tokenHash) {
+      const device = [...devices.values()].find((candidate) => candidate.tokenHash === tokenHash);
+      return device ? { ...device } : null;
+    },
+    async touchDevice(id, lastUsedAt) {
+      const device = devices.get(id);
+      if (device) Object.assign(device, { lastUsedAt, failedCount: 0 });
+    },
+    async recordDeviceFailure(id, maxFailures) {
+      const device = devices.get(id);
+      if (!device) return true;
+      device.failedCount += 1;
+      if (device.failedCount < maxFailures) return false;
+      devices.delete(id);
+      return true;
+    },
+    async deleteDevicesForUser(userId) {
+      for (const [id, device] of devices) if (device.userId === userId) devices.delete(id);
     },
   };
 
@@ -310,6 +339,6 @@ export function createInMemoryIdentityStore(
     accounts: accountRepository,
     sessions: sessionRepository,
     /** Raw state for assertions. */
-    state: { users, accounts, sessions, assignments, platformGrants },
+    state: { users, accounts, sessions, devices, assignments, platformGrants },
   };
 }

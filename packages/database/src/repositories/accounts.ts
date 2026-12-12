@@ -329,7 +329,66 @@ export function createSessionRepository(db: OrvenKysely): SessionRepository {
         .deleteFrom('sessions')
         .where((eb) => eb.or([eb('expiresAt', '<=', now), eb('idleExpiresAt', '<=', now)]))
         .executeTakeFirst();
+      await db.deleteFrom('knownDevices').where('expiresAt', '<=', now).execute();
       return Number(result.numDeletedRows);
+    },
+
+    createDevice: (device, keepPerUser) =>
+      withAccountErrors(() =>
+        db.transaction().execute(async (trx) => {
+          await trx.insertInto('knownDevices').values(device).execute();
+          // Bound storage per user: drop all but the newest devices.
+          await trx
+            .deleteFrom('knownDevices')
+            .where('userId', '=', device.userId)
+            .where(
+              'id',
+              'not in',
+              trx
+                .selectFrom('knownDevices')
+                .select('id')
+                .where('userId', '=', device.userId)
+                .orderBy('createdAt', 'desc')
+                .orderBy('id', 'desc')
+                .limit(keepPerUser),
+            )
+            .execute();
+        }),
+      ),
+
+    findDeviceByTokenHash: async (tokenHash) =>
+      (await db
+        .selectFrom('knownDevices')
+        .selectAll()
+        .where('tokenHash', '=', tokenHash)
+        .executeTakeFirst()) ?? null,
+
+    touchDevice: async (id, lastUsedAt) => {
+      if (!isUuid(id)) return;
+      await db
+        .updateTable('knownDevices')
+        .set({ lastUsedAt, failedCount: 0 })
+        .where('id', '=', id)
+        .execute();
+    },
+
+    recordDeviceFailure: async (id, maxFailures) => {
+      if (!isUuid(id)) return false;
+      // One statement each: concurrent failures cannot skip the revocation.
+      const row = await db
+        .updateTable('knownDevices')
+        .set((eb) => ({ failedCount: eb('failedCount', '+', 1) }))
+        .where('id', '=', id)
+        .returning('failedCount')
+        .executeTakeFirst();
+      if (!row) return true;
+      if (row.failedCount < maxFailures) return false;
+      await db.deleteFrom('knownDevices').where('id', '=', id).execute();
+      return true;
+    },
+
+    deleteDevicesForUser: async (userId) => {
+      await db.deleteFrom('knownDevices').where('userId', '=', userId).execute();
     },
   };
 }

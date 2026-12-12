@@ -4,7 +4,7 @@ import { AuthenticationError } from '@orven/core';
 import { ROLES, PERMISSIONS } from '@orven/permissions';
 import type { RoleAssignmentRepository } from '@orven/permissions';
 import type { Context } from 'hono';
-import { deleteCookie, setCookie } from 'hono/cookie';
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import type { ApiEnv } from '../env.js';
 import { conflictResponse, errorResponses, problemSchema, rateLimitResponse } from '../problem.js';
 import type { RateLimiter } from '../security.js';
@@ -122,6 +122,12 @@ const loginRoute = createRoute({
   path: '/auth/login',
   tags,
   summary: 'Sign in with email and password (self-hosted)',
+  description:
+    'Sets a session cookie and a known-device cookie. Failed attempts are limited per client ' +
+    'address and lock the account after repeated failures; a browser that presents a valid ' +
+    'known-device cookie for the account is exempt from both, so the owner can still sign in ' +
+    'while someone else is guessing. A known device is revoked after repeated failures and when ' +
+    'the password changes.',
   request: { body: jsonBody(LoginRequest, 'Credentials') },
   responses: {
     200: jsonResponse(SessionView, 'Signed in; a session cookie is set'),
@@ -163,6 +169,7 @@ export interface AuthRouteOptions {
   accounts: AccountsService;
   roleAssignments: RoleAssignmentRepository;
   cookieName: string;
+  deviceCookieName: string;
   secureCookies: boolean;
   loginLimiter: RateLimiter;
   setupLimiter: RateLimiter;
@@ -181,6 +188,20 @@ export function setSessionCookie(
     sameSite: 'Strict',
     path: '/',
     expires: expiresAt,
+  });
+}
+
+function setDeviceCookie(
+  c: Context<ApiEnv>,
+  options: Pick<AuthRouteOptions, 'deviceCookieName' | 'secureCookies'>,
+  device: { token: string; expiresAt: Date },
+): void {
+  setCookie(c, options.deviceCookieName, device.token, {
+    httpOnly: true,
+    secure: options.secureCookies,
+    sameSite: 'Strict',
+    path: '/',
+    expires: device.expiresAt,
   });
 }
 
@@ -232,6 +253,7 @@ export function publicAuthRoutes(options: AuthRouteOptions) {
         { userAgent: c.req.header('user-agent') ?? null },
       );
       setSessionCookie(c, options, login.token, login.session.expiresAt);
+      setDeviceCookie(c, options, login.device);
       return c.json(
         await sessionView(options.roleAssignments, login, login.session, 'session'),
         201,
@@ -240,14 +262,21 @@ export function publicAuthRoutes(options: AuthRouteOptions) {
     .openapi(loginRoute, async (c) => {
       const credentials = c.req.valid('json');
       const ip = options.clientIp(c);
-      options.loginLimiter.hit(`login-ip:${ip}`);
-      options.loginLimiter.hit(`login-email:${credentials.email.toLowerCase()}`);
+      // SEC-05 (P3-09): only failures count, and only for clients without a
+      // known device of the account. There is no per-email limiter: the
+      // account lock bounds guessing, and the known device keeps the owner in.
+      const key = `login-ip:${ip}`;
       const login = await accounts.sessions.login(credentials, {
         userAgent: c.req.header('user-agent') ?? null,
+        deviceToken: getCookie(c, options.deviceCookieName) ?? null,
+        limiter: {
+          check: () => options.loginLimiter.check(key),
+          recordFailure: () => options.loginLimiter.record(key),
+        },
       });
-      options.loginLimiter.reset(`login-email:${credentials.email.toLowerCase()}`);
       c.get('logger').info('user signed in', { userId: login.user.id });
       setSessionCookie(c, options, login.token, login.session.expiresAt);
+      setDeviceCookie(c, options, login.device);
       return c.json(
         await sessionView(options.roleAssignments, login, login.session, 'session'),
         200,

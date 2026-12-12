@@ -2706,6 +2706,7 @@
           "Authentication"
         ],
         "summary": "Sign in with email and password (self-hosted)",
+        "description": "Sets a session cookie and a known-device cookie. Failed attempts are limited per client address and lock the account after repeated failures; a browser that presents a valid known-device cookie for the account is exempt from both, so the owner can still sign in while someone else is guessing. A known device is revoked after repeated failures and when the password changes.",
         "requestBody": {
           "required": true,
           "description": "Credentials",

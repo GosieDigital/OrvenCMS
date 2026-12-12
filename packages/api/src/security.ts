@@ -8,6 +8,10 @@ import { RateLimitError } from '@orven/core';
 export interface RateLimiter {
   /** Counts one hit for `key`; throws `RateLimitError` when over the limit. */
   hit(key: string): void;
+  /** Throws `RateLimitError` when `key` is at the limit, without counting a hit. */
+  check(key: string): void;
+  /** Counts one hit for `key` without throwing (used to count failures only). */
+  record(key: string): void;
   reset(key: string): void;
 }
 
@@ -44,29 +48,48 @@ export function createRateLimiter(options: {
     }
   };
 
+  const retryAfter = (window: { start: number }, time: number) =>
+    Math.max(1, Math.ceil((window.start + options.windowMs - time) / 1000));
+
+  const current = (key: string, time: number) => {
+    const window = windowsFor(key).get(key);
+    return window && time - window.start < options.windowMs ? window : undefined;
+  };
+
+  const count = (key: string, time: number) => {
+    const windows = windowsFor(key);
+    let window = current(key, time);
+    if (!window) {
+      windows.delete(key);
+      if (windows.size >= maxKeys) sweep(windows, time);
+      // Still full: evict the oldest window (Map keeps insertion order).
+      while (windows.size >= maxKeys) {
+        const oldest = windows.keys().next();
+        if (oldest.done === true) break;
+        windows.delete(oldest.value);
+      }
+      window = { start: time, count: 0 };
+      windows.set(key, window);
+    }
+    window.count += 1;
+    return window;
+  };
+
   return {
     hit(key) {
       const time = now();
-      const windows = windowsFor(key);
-      let window = windows.get(key);
-      if (!window || time - window.start >= options.windowMs) {
-        windows.delete(key);
-        if (windows.size >= maxKeys) sweep(windows, time);
-        // Still full: evict the oldest window (Map keeps insertion order).
-        while (windows.size >= maxKeys) {
-          const oldest = windows.keys().next();
-          if (oldest.done === true) break;
-          windows.delete(oldest.value);
-        }
-        window = { start: time, count: 0 };
-        windows.set(key, window);
+      const window = count(key, time);
+      if (window.count > options.limit) throw new RateLimitError(retryAfter(window, time));
+    },
+    check(key) {
+      const time = now();
+      const window = current(key, time);
+      if (window && window.count >= options.limit) {
+        throw new RateLimitError(retryAfter(window, time));
       }
-      window.count += 1;
-      if (window.count > options.limit) {
-        throw new RateLimitError(
-          Math.max(1, Math.ceil((window.start + options.windowMs - time) / 1000)),
-        );
-      }
+    },
+    record(key) {
+      count(key, now());
     },
     reset(key) {
       windowsFor(key).delete(key);
@@ -77,6 +100,9 @@ export function createRateLimiter(options: {
 export const SESSION_COOKIE = 'orven_session';
 /** Secure cookies use the `__Host-` prefix: host-only, path=/, HTTPS only. */
 export const SECURE_SESSION_COOKIE = '__Host-orven_session';
+/** Known-device cookie set after a password sign-in (P3-09, SEC-05). */
+export const DEVICE_COOKIE = 'orven_device';
+export const SECURE_DEVICE_COOKIE = '__Host-orven_device';
 export const CSRF_HEADER = 'x-orven-csrf';
 export const BRAND_HEADER = 'x-orven-brand';
 export const LOCATION_HEADER = 'x-orven-location';

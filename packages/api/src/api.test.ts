@@ -588,6 +588,46 @@ describe('setup wizard and cookie sessions over HTTP', () => {
     expect(limited.headers.get('retry-after')).toMatch(/^\d+$/);
   });
 
+  it('keeps the owner signed in from a known device while others are limited and locked (P3-09)', async () => {
+    const { app } = setup({ rateLimits: { login: { limit: 3, windowMs: 60_000 } } });
+    const installed = await app.request('/v1/setup', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(setupBody),
+    });
+    expect(installed.status).toBe(201);
+    const deviceHeader = installed.headers
+      .getSetCookie()
+      .find((cookie) => cookie.startsWith('orven_device='));
+    expect(deviceHeader).toMatch(/HttpOnly/i);
+    expect(deviceHeader).toMatch(/SameSite=Strict/i);
+    expect(deviceHeader).toMatch(/Path=\//);
+    const device = (deviceHeader ?? '').split(';')[0] ?? '';
+    const login = (password: string, cookie?: string) =>
+      app.request('/v1/auth/login', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...(cookie && { cookie }) },
+        body: JSON.stringify({ email: setupBody.admin.email, password }),
+      });
+    // Successful sign-ins do not use up the per-client budget.
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      expect((await login(setupBody.admin.password)).status).toBe(200);
+    }
+    // An attacker on the same client address exhausts the budget…
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      expect((await login('wrong password!!')).status).toBe(401);
+    }
+    expect((await login(setupBody.admin.password)).status).toBe(429);
+    // …but the owner's browser is not limited.
+    const owner = await login(setupBody.admin.password, device);
+    expect(owner.status).toBe(200);
+    expect(owner.headers.getSetCookie().some((cookie) => cookie.startsWith(device))).toBe(true);
+    // A forged device cookie is treated as no device.
+    expect(
+      (await login(setupBody.admin.password, 'orven_device=forged-token-0123456789')).status,
+    ).toBe(429);
+  });
+
   it('has no setup or password login in cloud mode', async () => {
     const { app } = setup({ mode: 'cloud' });
     expect(await (await app.request('/v1/setup/status')).json()).toMatchObject({

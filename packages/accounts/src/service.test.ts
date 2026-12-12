@@ -10,7 +10,13 @@ import {
 import { createGastronomyService } from '@orven/gastronomy';
 import { createInMemoryGastronomyRepositories } from '@orven/gastronomy/testing';
 import { describe, expect, it } from 'vitest';
-import { createAccountsService, LOCKOUT_POLICY, type SetupInput } from './service.js';
+import {
+  createAccountsService,
+  DEVICE_POLICY,
+  LOCKOUT_POLICY,
+  type LoginAttemptLimiter,
+  type SetupInput,
+} from './service.js';
 import { createInMemoryIdentityStore } from './testing/index.js';
 
 const FAST = { logN: 10, blockSize: 8, parallelization: 1, keyLength: 32, saltLength: 16 };
@@ -223,6 +229,193 @@ describe('sessions', () => {
     });
     await expect(accounts.sessions.authenticate(second.token)).rejects.toThrow(AuthenticationError);
     await expect(accounts.sessions.authenticate(first.token)).resolves.toBeDefined();
+  });
+});
+
+describe('known devices (P3-09, SEC-05, SEC-10)', () => {
+  const WRONG = 'wrong password!!';
+  const maria = (password = PASSWORD) => ({ email: 'maria@example.com', password });
+
+  function countingLimiter(limit = Number.POSITIVE_INFINITY) {
+    const state = { checks: 0, failures: 0 };
+    const limiter: LoginAttemptLimiter = {
+      check() {
+        state.checks += 1;
+        if (state.failures >= limit) throw new Error('rate limited');
+      },
+      recordFailure() {
+        state.failures += 1;
+      },
+    };
+    return { state, limiter };
+  }
+
+  async function installed(now?: () => Date) {
+    const context = setup(now ? { now } : {});
+    await context.accounts.setup.complete(setupInput);
+    const first = await context.accounts.sessions.login(maria());
+    return { ...context, device: first.device };
+  }
+
+  it('issues a device token on sign-in and stores only its hash', async () => {
+    const { identity, device } = await installed();
+    expect(device.token.length).toBeGreaterThanOrEqual(20);
+    const stored = [...identity.state.devices.values()];
+    expect(stored).toHaveLength(1);
+    expect(stored[0]?.tokenHash).not.toBe(device.token);
+    expect(JSON.stringify(stored)).not.toContain(device.token);
+  });
+
+  it('lets the owner in from a known device while the account is locked for everyone else', async () => {
+    const { accounts, device } = await installed();
+    for (let attempt = 0; attempt < LOCKOUT_POLICY.maxFailures; attempt += 1) {
+      await expect(accounts.sessions.login(maria(WRONG))).rejects.toThrow(AuthenticationError);
+    }
+    // Untrusted clients stay locked, even with the right password.
+    await expect(accounts.sessions.login(maria())).rejects.toThrow(AuthenticationError);
+    await expect(
+      accounts.sessions.login(maria(), { deviceToken: 'not-a-known-device-token-at-all' }),
+    ).rejects.toThrow(AuthenticationError);
+    // The known device is exempt and keeps its token.
+    const login = await accounts.sessions.login(maria(), { deviceToken: device.token });
+    expect(login.device.token).toBe(device.token);
+  });
+
+  it('never exempts another account: a device belongs to one user', async () => {
+    const context = setup();
+    const result = await context.accounts.setup.complete(setupInput);
+    const { accounts } = context;
+    const { device } = await accounts.sessions.login(maria());
+    const owner = await context.tenantFor(result.userId, result.organization.id);
+    await accounts.members.add(
+      owner,
+      {
+        email: 'luca@example.com',
+        role: 'editor',
+        brandId: result.brand?.id,
+        displayName: 'Luca',
+        password: 'Ravioli on Thursday at seven, please',
+      },
+      () => Promise.resolve(),
+    );
+    const luca = (password: string) => ({ email: 'luca@example.com', password });
+    for (let attempt = 0; attempt < LOCKOUT_POLICY.maxFailures; attempt += 1) {
+      await expect(accounts.sessions.login(luca(WRONG))).rejects.toThrow(AuthenticationError);
+    }
+    // Maria's device does not unlock Luca's account.
+    await expect(
+      accounts.sessions.login(luca('Ravioli on Thursday at seven, please'), {
+        deviceToken: device.token,
+      }),
+    ).rejects.toThrow(AuthenticationError);
+  });
+
+  it('revokes a device after repeated wrong passwords from it', async () => {
+    const { accounts, identity, device } = await installed();
+    for (let attempt = 0; attempt < DEVICE_POLICY.maxFailures; attempt += 1) {
+      await expect(
+        accounts.sessions.login(maria(WRONG), { deviceToken: device.token }),
+      ).rejects.toThrow(AuthenticationError);
+    }
+    expect(identity.state.devices.size).toBe(0);
+    // A later sign-in from that browser is untrusted and gets a new token.
+    const login = await accounts.sessions.login(maria(), { deviceToken: device.token });
+    expect(login.device.token).not.toBe(device.token);
+  });
+
+  it('resets the device failure count on success', async () => {
+    const { accounts, identity, device } = await installed();
+    for (let attempt = 0; attempt < DEVICE_POLICY.maxFailures - 1; attempt += 1) {
+      await expect(
+        accounts.sessions.login(maria(WRONG), { deviceToken: device.token }),
+      ).rejects.toThrow(AuthenticationError);
+    }
+    await accounts.sessions.login(maria(), { deviceToken: device.token });
+    expect([...identity.state.devices.values()][0]?.failedCount).toBe(0);
+  });
+
+  it('does not trust an expired device', async () => {
+    let now = new Date('2026-12-01T10:00:00Z');
+    const { accounts, device } = await installed(() => now);
+    now = new Date(now.getTime() + DEVICE_POLICY.ttlMs + 1000);
+    for (let attempt = 0; attempt < LOCKOUT_POLICY.maxFailures; attempt += 1) {
+      await expect(accounts.sessions.login(maria(WRONG))).rejects.toThrow(AuthenticationError);
+    }
+    await expect(accounts.sessions.login(maria(), { deviceToken: device.token })).rejects.toThrow(
+      AuthenticationError,
+    );
+  });
+
+  it('keeps at most the newest devices per user', async () => {
+    const { accounts, identity } = await installed();
+    for (let index = 0; index < DEVICE_POLICY.keepPerUser + 3; index += 1) {
+      await accounts.sessions.login(maria());
+    }
+    expect(identity.state.devices.size).toBe(DEVICE_POLICY.keepPerUser);
+  });
+
+  it('revokes all devices on password change and on operator reset', async () => {
+    const { accounts, identity, device } = await installed();
+    const current = await accounts.sessions.authenticate(
+      (await accounts.sessions.login(maria(), { deviceToken: device.token })).token,
+    );
+    await accounts.sessions.changePassword(current, {
+      currentPassword: PASSWORD,
+      newPassword: 'another long passphrase 2027',
+    });
+    expect(identity.state.devices.size).toBe(0);
+    await accounts.sessions.login(maria('another long passphrase 2027'));
+    expect(identity.state.devices.size).toBe(1);
+    await accounts.recovery.resetPassword('maria@example.com', 'a third long passphrase 2028');
+    expect(identity.state.devices.size).toBe(0);
+  });
+
+  it('consults and charges the client limiter only for untrusted attempts, and only failures', async () => {
+    const { accounts, device } = await installed();
+    const { state, limiter } = countingLimiter();
+    await accounts.sessions.login(maria(), { limiter });
+    expect(state).toEqual({ checks: 1, failures: 0 });
+    await expect(accounts.sessions.login(maria(WRONG), { limiter })).rejects.toThrow();
+    await expect(
+      accounts.sessions.login({ email: 'nobody@example.com', password: WRONG }, { limiter }),
+    ).rejects.toThrow();
+    expect(state).toEqual({ checks: 3, failures: 2 });
+    // A known device skips the limiter entirely, failures included.
+    await expect(
+      accounts.sessions.login(maria(WRONG), { deviceToken: device.token, limiter }),
+    ).rejects.toThrow(AuthenticationError);
+    await accounts.sessions.login(maria(), { deviceToken: device.token, limiter });
+    expect(state).toEqual({ checks: 3, failures: 2 });
+  });
+
+  it('refuses untrusted clients over the limit before checking the password', async () => {
+    const { accounts, identity, device } = await installed();
+    const { limiter } = countingLimiter(0);
+    await expect(accounts.sessions.login(maria(), { limiter })).rejects.toThrow('rate limited');
+    // Not counted as an account failure, and the known device still works.
+    expect([...identity.state.accounts.values()][0]?.failedLoginCount).toBe(0);
+    await expect(
+      accounts.sessions.login(maria(), { deviceToken: device.token, limiter }),
+    ).resolves.toBeDefined();
+  });
+
+  it('writes the same failure bookkeeping for unknown and known addresses (SEC-10)', async () => {
+    const { accounts, identity } = await installed();
+    const calls: string[] = [];
+    const original = identity.accounts.recordLoginFailure.bind(identity.accounts);
+    identity.accounts.recordLoginFailure = async (userId, policy) => {
+      calls.push(userId);
+      return original(userId, policy);
+    };
+    await expect(
+      accounts.sessions.login({ email: 'nobody@example.com', password: WRONG }),
+    ).rejects.toThrow('Invalid email or password');
+    await expect(accounts.sessions.login(maria(WRONG))).rejects.toThrow(
+      'Invalid email or password',
+    );
+    expect(calls).toHaveLength(2);
+    // The unknown address wrote against an id that matches no account.
+    expect(identity.state.users.has(calls[0] ?? '')).toBe(false);
   });
 });
 

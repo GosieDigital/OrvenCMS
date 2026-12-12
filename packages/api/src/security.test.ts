@@ -29,4 +29,20 @@ describe('rate limiter', () => {
     for (let index = 0; index < 50; index += 1) limiter.hit(`login-ip:10.0.0.${String(index)}`);
     expect(() => limiter.hit('login-email:victim@example.com')).toThrow(RateLimitError);
   });
+
+  it('checks without counting and records without throwing (failures-only budgets)', () => {
+    let time = 0;
+    const limiter = createRateLimiter({ limit: 2, windowMs: 1000, now: () => time });
+    limiter.check('login-ip:a');
+    limiter.check('login-ip:a');
+    limiter.record('login-ip:a');
+    limiter.check('login-ip:a');
+    limiter.record('login-ip:a');
+    // Recording past the limit never throws; checking does.
+    expect(() => limiter.record('login-ip:a')).not.toThrow();
+    expect(() => limiter.check('login-ip:a')).toThrow(RateLimitError);
+    expect(() => limiter.check('login-ip:b')).not.toThrow();
+    time = 1000;
+    expect(() => limiter.check('login-ip:a')).not.toThrow();
+  });
 });

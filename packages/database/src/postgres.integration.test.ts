@@ -93,8 +93,11 @@ describe('migrations', () => {
       '0005_platform_grants',
       '0006_dish_publication',
       '0007_hospitality_lifecycle',
+      '0008_known_devices',
     ]);
     expect(status.every((migration) => migration.executedAt instanceof Date)).toBe(true);
+
+    expect(await migrateDown(database.db)).toEqual(['Down 0008_known_devices']);
 
     expect(await migrateDown(database.db)).toEqual(['Down 0007_hospitality_lifecycle']);
     expect(await migrateDown(database.db)).toEqual(['Down 0006_dish_publication']);
@@ -116,6 +119,7 @@ describe('migrations', () => {
       'Up 0005_platform_grants',
       'Up 0006_dish_publication',
       'Up 0007_hospitality_lifecycle',
+      'Up 0008_known_devices',
     ]);
     expect(await migrateToLatest(database.db)).toEqual([]);
   });
