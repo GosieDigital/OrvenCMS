@@ -22,6 +22,11 @@ export const testAddress = () => `198.51.100.${String(randomInt(1, 255))}`;
 /** Signs in through the showcase's sign-in page. */
 export async function signIn(page: Page, who: { email: string; password: string } = OWNER) {
   await open(page, '/sign-in');
+  await submitSignIn(page, who);
+}
+
+/** Submits a sign-in form that is already open (possibly since before another tab signed in). */
+export async function submitSignIn(page: Page, who: { email: string; password: string }) {
   await page.getByLabel('Email').fill(who.email);
   await page.getByLabel('Password').fill(who.password);
   await page.getByRole('button', { name: 'Sign in' }).click();

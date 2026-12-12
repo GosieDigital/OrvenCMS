@@ -7,6 +7,7 @@ import {
   apiSession,
   ensureSecondOrganization,
   signIn,
+  submitSignIn,
   testAddress,
 } from './session';
 
@@ -82,19 +83,18 @@ test('F7: a tab keeps saving into its own organization after another tab switche
     ).toBe(404);
 
     // Reading in tab 1 also stays in its organization: the new entry is in its list.
-    await page.getByRole('link', { name: 'Content' }).first().click();
+    await page.getByRole('link', { name: 'Content', exact: true }).first().click();
     await expect(page.getByRole('link', { name: title })).toBeVisible();
     // Tab 2 shows the other organization, where the entry does not exist.
     await open(tab2, '/orven/content?type=blogPost');
     await expect(switcherOf(tab2)).toContainText(SECOND_ORG);
     await expect(tab2.getByRole('link', { name: title })).toHaveCount(0);
   } finally {
-    await api.call('DELETE', `/v1/organizations/${originalId}/content/entries/${entryId}`);
+    // Wherever it landed. The organization cookie belongs to this test's browser context only.
+    for (const id of [originalId, secondId]) {
+      await api.call('DELETE', `/v1/organizations/${id}/content/entries/${entryId}`);
+    }
     await api.logout();
-    // Switch back for the other tests.
-    await switcherOf(tab2).click();
-    await tab2.getByRole('menuitemradio').filter({ hasText: original }).click();
-    await expect(switcherOf(tab2)).toContainText(original);
   }
 });
 
@@ -104,18 +104,21 @@ test('F8: signing in to another account in one tab closes the other tabs’ cont
 }) => {
   test.skip(!VIEWER, 'Set ORVEN_E2E_VIEWER_EMAIL and ORVEN_E2E_VIEWER_PASSWORD for this test.');
   if (!VIEWER) return;
+  // A signed-in visitor cannot open the sign-in page, so a second account comes from a sign-in
+  // form another tab opened earlier (or after the first session expired).
+  const tab2 = await secondTab(context, '/sign-in');
+  const tab3 = await secondTab(context, '/sign-in');
   await signIn(page, OWNER);
   await open(page, '/orven/content?type=blogPost');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 
   // The same user signing in again in another tab changes nothing here.
-  const tab2 = await context.newPage();
-  await signIn(tab2, OWNER);
+  await submitSignIn(tab3, OWNER);
   await page.waitForTimeout(500);
   await expect(page).toHaveURL(/\/orven\/content/);
 
   // Another account: this tab leaves the owner's content at once.
-  await signIn(tab2, VIEWER);
+  await submitSignIn(tab2, VIEWER);
   await expect(page).toHaveURL(/\/session-changed\?reason=account$/);
   await expect(page.getByTestId('session-changed')).toBeVisible();
   await expect(page.locator('body')).not.toContainText(OWNER.email);
@@ -139,14 +142,14 @@ test('F8: without the broadcast, the server still refuses the stale tab', async 
   await context.addInitScript(() => {
     Reflect.deleteProperty(window, 'BroadcastChannel');
   });
+  const tab2 = await secondTab(context, '/sign-in');
   await signIn(page, OWNER);
   await open(page, '/orven/content/new?type=blogPost');
   const title = `Stale tab ${String(Date.now())}`;
   await page.locator('#field-title').fill(title);
   await page.locator('#field-body').fill('Written by the owner.');
 
-  const tab2 = await context.newPage();
-  await signIn(tab2, VIEWER);
+  await submitSignIn(tab2, VIEWER);
   // Tab 1 has not noticed.
   await expect(page).toHaveURL(/\/orven\/content\/new/);
 
