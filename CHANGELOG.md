@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Security and reliability (production hardening Phase 3)
 
+- **CNT-04, unchanged references (P3-16a)**: saving or restoring an entry checks only the
+  references it adds, and publishing only those that are not live yet. A brand or location editor
+  can now edit an entry that an owner linked to media or entries outside their scope; references
+  they add are still checked against what they can read.
 - **P3-06 follow-up (tests only)**: a content service test now fails if any entry write path
   stops passing the references of its data to the repository, which would silently disable the
   D7 locks. The in-memory content repository records its writes (`writes`) for such checks.
