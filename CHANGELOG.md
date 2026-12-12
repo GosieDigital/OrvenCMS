@@ -139,6 +139,11 @@ All notable changes to this project are documented here. The format follows
   logged only after the publish succeeded. Refused (403), invalid (400), missing (404) and failed
   (500) publishes log nothing; they still carry the `Deprecation` and `Link` headers. Concurrent
   successes still log once per organization and kind.
+- **Ruleset targets `refs/heads/main` (D1)**: `.github/rulesets/main.json` now names `main`
+  explicitly instead of `~DEFAULT_BRANCH`. The guard also rejects any other target, unsupported
+  top-level properties and missing `pull_request` parameters. The runbook documents every rule,
+  the four required checks, the import steps and what GitHub cannot enforce. The ruleset is not
+  active until the owner imports it.
 - **Owner decision briefs**: `docs/audits/PHASE3_CONTINUATION.md` section 3 adds briefs for the
   open decisions D6, D8, D9, D10, D13 and D14 (question, current behaviour, alternatives,
   security, compatibility, effort, what is blocked). Documentation only; no decision is taken.
