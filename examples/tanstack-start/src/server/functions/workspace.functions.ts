@@ -142,13 +142,6 @@ export const updateSettingsFn = createServerFn({ method: 'POST' })
 export const resetDemoDataFn = createServerFn({ method: 'POST' })
   .validator(z.object({ confirm: z.literal('reset') }))
   .handler(async () => {
-    const [{ getDatabase, resolveStorageRoot }, { seedDatabase }] = await Promise.all([
-      import('../db/client.server'),
-      import('../seed/seed.server'),
-    ]);
-    const { rm } = await import('node:fs/promises');
-    const storageRoot = resolveStorageRoot();
-    // Remove uploaded files too, so the library and the database agree after the reset.
-    await rm(storageRoot, { recursive: true, force: true });
-    return seedDatabase(getDatabase().db, { storageRoot });
+    const { resetDemoData } = await import('../demo-reset.server');
+    return resetDemoData();
   });

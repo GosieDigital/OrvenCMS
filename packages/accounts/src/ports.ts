@@ -95,8 +95,14 @@ export interface AccountRepository {
    * account) and returns true; `recordLoginSuccess` undoes the count.
    */
   reserveLoginAttempt(userId: string, policy: LoginFailurePolicy): Promise<boolean>;
-  /** Resets the failure counter and lock. */
-  recordLoginSuccess(userId: string): Promise<void>;
+  /**
+   * Resets the failure counter and lock. With `keepLockActiveAt`, an account
+   * whose lock is still active at that time is left unchanged, in the same
+   * statement: a known-device sign-in must not unlock the account for other
+   * clients, even when a concurrent burst locked it after the device's request
+   * read the account (P3-09 follow-up).
+   */
+  recordLoginSuccess(userId: string, keepLockActiveAt?: Date): Promise<void>;
   /** Replaces the password hash (also clears lockout). */
   setPassword(userId: string, passwordHash: string): Promise<void>;
   /**

@@ -1,4 +1,6 @@
-import { defaultServerConditions, defineConfig, type PluginOption } from 'vite';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { defaultServerConditions, defineConfig, type Plugin, type PluginOption } from 'vite';
 import { devtools } from '@tanstack/devtools-vite';
 import { tanstackStart } from '@tanstack/react-start/plugin/vite';
 import viteReact from '@vitejs/plugin-react';
@@ -12,7 +14,23 @@ import { redact } from '@tanstack/redact/vite';
  */
 const runtime = process.env.ORVEN_RUNTIME === 'redact' ? 'redact' : 'react';
 
+/**
+ * `vite preview` (`pnpm start`) loads the server build lazily, on the first request. Load it at
+ * start-up instead, so the entry's configuration check (`src/server.ts`) stops the server
+ * before it listens: a production server without `ORVEN_SHOWCASE_MODE` must not start at all.
+ */
+function validateOnPreview(): Plugin {
+  return {
+    name: 'orven-showcase:validate-on-preview',
+    async configurePreviewServer(server) {
+      const outDir = server.config.environments.ssr?.build.outDir ?? 'dist/server';
+      await import(pathToFileURL(join(server.config.root, outDir, 'server.js')).href);
+    },
+  };
+}
+
 const plugins: PluginOption[] = [
+  validateOnPreview(),
   devtools({ removeDevtoolsOnBuild: true }),
   tailwindcss(),
   tanstackStart(),
@@ -33,10 +51,13 @@ if (runtime === 'redact') {
  */
 const SDK_CONDITIONS = ['@orven/source'];
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   resolve: { tsconfigPaths: true },
   define: {
     'import.meta.env.VITE_ORVEN_RUNTIME': JSON.stringify(runtime),
+    // Every build is a production build for the fail-closed checks (`isProductionRuntime`),
+    // even one made with NODE_ENV=development, which turns import.meta.env.PROD off.
+    'import.meta.env.ORVEN_PRODUCTION_BUILD': JSON.stringify(command === 'build'),
   },
   ssr: {
     resolve: { conditions: [...SDK_CONDITIONS, ...defaultServerConditions] },
@@ -45,4 +66,4 @@ export default defineConfig({
       : { external: ['better-sqlite3'] }),
   },
   plugins,
-});
+}));
