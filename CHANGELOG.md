@@ -14,7 +14,7 @@ All notable changes to this project are documented here. The format follows
     `orven_device` on local HTTP; HttpOnly, `SameSite=Strict`, 30 days). Only its SHA-256 hash is
     stored (new table `known_devices`, migration `0008`).
   - Attempts with a valid device cookie for that account skip the account lock and the per-IP
-    limit. Five wrong passwords from a device revoke it; a password change or operator reset
+    limit; such a sign-in does not lift the lock for other clients. Five wrong passwords from a device revoke it; a password change or operator reset
     revokes all devices of the user; at most 10 devices per user are kept.
   - Every other client keeps the full protection: 10 failed attempts per 15 minutes per IP, and the
     15-minute lock after 10 failures. **Behaviour change**: the per-IP limit now counts failures

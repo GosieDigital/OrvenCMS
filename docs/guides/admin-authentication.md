@@ -31,7 +31,8 @@ Anyone who knows an address can fail ten times and lock the account. So that thi
 owner out, a successful sign-in also sets a **known-device cookie** (HttpOnly, `SameSite=Strict`,
 30 days). Attempts that present a valid device cookie **for that account**:
 
-- ignore the account lock and the per-IP limit, so the owner can still sign in;
+- ignore the account lock and the per-IP limit, so the owner can still sign in (this does not
+  lift the lock for other clients);
 - count against the device instead: after 5 wrong passwords from it, the device is revoked.
 
 Every other client keeps the full protection: the per-IP limit and the 10-failure lock. The device

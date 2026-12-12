@@ -284,6 +284,24 @@ describe('known devices (P3-09, SEC-05, SEC-10)', () => {
     expect(login.device.token).toBe(device.token);
   });
 
+  it('does not clear an active lock when the owner signs in from a known device', async () => {
+    const { accounts, identity, device } = await installed();
+    for (let attempt = 0; attempt < LOCKOUT_POLICY.maxFailures + 2; attempt += 1) {
+      await expect(accounts.sessions.login(maria(WRONG))).rejects.toThrow(AuthenticationError);
+    }
+    const lockedUntil = [...identity.state.accounts.values()][0]?.lockedUntil;
+    expect(lockedUntil).not.toBeNull();
+    await expect(
+      accounts.sessions.login(maria(), { deviceToken: device.token }),
+    ).resolves.toBeDefined();
+    // The lock and the count stay for everyone else.
+    expect([...identity.state.accounts.values()][0]).toMatchObject({
+      lockedUntil,
+      failedLoginCount: LOCKOUT_POLICY.maxFailures,
+    });
+    await expect(accounts.sessions.login(maria())).rejects.toThrow(AuthenticationError);
+  });
+
   it('never exempts another account: a device belongs to one user', async () => {
     const context = setup();
     const result = await context.accounts.setup.complete(setupInput);

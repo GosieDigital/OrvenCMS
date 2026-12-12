@@ -90,10 +90,12 @@ describe('known devices keep the owner signed in during a guessing attack (P3-09
     const owner = await attempt(ADMIN_PASSWORD, { device });
     const session = await sessionFrom(owner, 200);
     expect(session.userId).toBe(userId);
-    // The owner's success clears the lock for everyone again.
+    // The owner's sign-in does not lift the lock for anyone else (review M1).
     const after = await attempt(ADMIN_PASSWORD);
-    expect(after.status).toBe(200);
+    expect(after.status).toBe(401);
     await after.body?.cancel();
+    // Lift the lock for the next tests (an operator reset clears it).
+    await server.application.accounts.recovery.resetPassword(EMAIL, ADMIN_PASSWORD);
   });
 
   it('exempts the known browser from the per-address limit, which counts failures only', async () => {
@@ -158,6 +160,13 @@ describe('known devices keep the owner signed in during a guessing attack (P3-09
     const owner = await attempt(ADMIN_PASSWORD, { device });
     expect(owner.status).toBe(200);
     await owner.body?.cancel();
+    const stillLocked = await server.database.db
+      .selectFrom('localAccounts')
+      .select(['failedLoginCount', 'lockedUntil'])
+      .where('userId', '=', userId)
+      .executeTakeFirstOrThrow();
+    expect(stillLocked).toEqual(account);
+    await server.application.accounts.recovery.resetPassword(EMAIL, ADMIN_PASSWORD);
   });
 
   it('gives a burst through one device only its 5 attempts, then treats it as unknown', async () => {

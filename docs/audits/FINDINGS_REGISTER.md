@@ -249,7 +249,8 @@ organizations (bearer and session)`, gastronomy service test). Provisioning, quo
   only; the per-email limiter is removed. Every budget (per IP, account, device) is reserved
   atomically **before** the password check and refunded on success, so a concurrent burst gets no
   more evaluations than a serial one (review finding H1 on PR #26; burst tests in the service, API,
-  PostgreSQL repository and real-server suites). Untrusted clients keep the 10-failure / 15-minute lock and
+  PostgreSQL repository and real-server suites); a known-device sign-in leaves an active lock in place for other clients
+  (review finding M1). Untrusted clients keep the 10-failure / 15-minute lock and
   the per-IP limit, so guessing is bounded as before. Verified by service tests, API tests,
   PostgreSQL repository tests and `tests/integration/src/login-abuse.test.ts` (real server). Residual:
   a user without a device (new browser, cleared cookies) can still be locked out for 15 minutes;
