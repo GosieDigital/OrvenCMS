@@ -64,6 +64,9 @@ describe('publishing names the reviewed revision (D12 stage 1)', () => {
       session: admin,
     });
     expect(dishResponse.headers.get('deprecation')).toMatch(/^@\d+$/);
+    expect(dishResponse.headers.get('link')).toMatch(
+      /^<https:\/\/[^>]+publish-revision-migration\.md>; rel="deprecation"/,
+    );
     expect((await expectJson<{ status: string }>(dishResponse, 200)).status).toBe('published');
 
     const page = await newPage('about');
@@ -74,6 +77,9 @@ describe('publishing names the reviewed revision (D12 stage 1)', () => {
       { session: admin },
     );
     expect(pageResponse.headers.get('deprecation')).toMatch(/^@\d+$/);
+    expect(pageResponse.headers.get('link')).toMatch(
+      /^<https:\/\/[^>]+publish-revision-migration\.md>; rel="deprecation"/,
+    );
     expect((await expectJson<{ status: string }>(pageResponse, 200)).status).toBe('published');
   });
 
@@ -84,6 +90,7 @@ describe('publishing names the reviewed revision (D12 stage 1)', () => {
       headers: { 'if-match': `"${String(dish.revision)}"` },
     });
     expect(response.headers.get('deprecation')).toBeNull();
+    expect(response.headers.get('link')).toBeNull();
     await expectJson(response, 200);
   });
 

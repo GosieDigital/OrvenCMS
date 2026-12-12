@@ -93,8 +93,9 @@ await content.entries.unpublish(tenant, entry.id); // stops delivery, keeps the 
 
 Always pass the `revision` you reviewed: a stale one fails with `ConflictError` (HTTP 409), so you
 never publish someone else's newer edit. Over HTTP, publishing without it is deprecated (the
-response has a `Deprecation` header) and will be refused with 400; dish publish uses `If-Match`
-the same way (stale 412, missing will be 428).
+response has a `Deprecation` header and a `Link` to
+[the migration notes](publish-revision-migration.md)) and will be refused with 400; dish publish
+uses `If-Match` the same way (stale 412, missing will be 428).
 
 Publishing requires `content:publish` and validates in `publish` mode: required fields, template
 rules (required, first and unique blocks), minimum counts. Errors come back as a

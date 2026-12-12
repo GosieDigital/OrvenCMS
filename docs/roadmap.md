@@ -28,7 +28,7 @@ Status labels used throughout the project:
 | Admin: setup, login, content editor/page builder, members, media, dishes, locations                 | Fully implemented (core flows; see limits below)                                                    |
 | Plugin system: manifest, lifecycle, config, events, content contributions                           | Foundation created                                                                                  |
 | Plugin API routes, admin extensions, isolation                                                      | Not yet implemented (architecture defined in ADR 0008)                                              |
-| Docker image (built locally, base images pinned by digest), compose template with migration job     | Foundation created (validated locally, not in CI; CI job required by ADR 0016, OPS-02)              |
+| Docker image (built locally, base images pinned by digest), compose template with migration job     | Foundation created (built, smoke-tested and scanned in CI; not yet a required check, see OPS-02)    |
 | Menus, categories, availability                                                                     | Prepared (schemas only)                                                                             |
 | Framework examples (Next.js, Nuxt, Astro, SvelteKit)                                                | Prepared (placeholders)                                                                             |
 
@@ -45,6 +45,13 @@ Known limits:
   top-level fields, and its synchronization across translations is not atomic. Open product
   decisions are listed in `docs/architecture/content-engine/FIELD_SYSTEM.md`.
 - Content entries have no archive operation (brands and locations do, ADR 0017).
+- Field-level `access` is enforced for top-level fields of a content type and of a block (on create,
+  update and version restore; publish publishes the stored draft). `access` inside a group,
+  component or array is accepted but not enforced (owner decision D6).
+- Deleting a media asset is not transactional, and an entry may keep a reference to a deleted asset
+  (DB-04, owner decisions D13 and D14).
+- Publishing without the reviewed revision is deprecated but still accepted (D12 stage 1; stage 2
+  will require it).
 - Location edits (address, time zone, opening hours) are public immediately; locations are not
   versioned like dishes (ADR 0017).
 - A stale-revision 409 shares the `conflict` problem code with other conflicts.
