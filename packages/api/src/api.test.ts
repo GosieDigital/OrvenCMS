@@ -751,6 +751,24 @@ describe('content over HTTP', () => {
     expect(file.status).toBe(200);
     expect(file.headers.get('x-content-type-options')).toBe('nosniff');
     expect(file.headers.get('content-security-policy')).toContain("default-src 'none'");
+    // Regression: the global security headers used to overwrite this with
+    // `same-origin`, so sites on other origins could not embed public media.
+    expect(file.headers.get('cross-origin-resource-policy')).toBe('cross-origin');
+    // Every other security header still applies to media.
+    expect(file.headers.get('x-frame-options')).toBe('SAMEORIGIN');
+    expect(file.headers.get('referrer-policy')).toBe('no-referrer');
+    expect(file.headers.get('strict-transport-security')).toContain('max-age=');
+    // The API itself, and media management, stay same-origin.
+    expect(upload.headers.get('cross-origin-resource-policy')).toBe('same-origin');
+    const health = await app.request('/health');
+    expect(health.headers.get('cross-origin-resource-policy')).toBe('same-origin');
+    const listing = await app.request(`${base}/media`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(listing.headers.get('cross-origin-resource-policy')).toBe('same-origin');
+    // A path that only looks like media does not get the relaxed policy.
+    const lookalike = await app.request('/v1/media/x');
+    expect(lookalike.headers.get('cross-origin-resource-policy')).toBe('same-origin');
 
     const html = new FormData();
     html.set('file', new File(['<script>alert(1)</script>'], 'x.png', { type: 'image/png' }));

@@ -182,7 +182,23 @@ export function createApi(deps: ApiDependencies): OpenAPIHono<ApiEnv> {
       durationMs: Math.round(performance.now() - started),
     });
   });
-  app.use('*', secureHeaders());
+  // Security headers are set after the handler and overwrite whatever it set, so
+  // handlers cannot weaken them. Media files are public by URL (see
+  // docs/development/media-security.md) and meant to be embedded by sites on other
+  // origins, so only `/media/*` allows cross-origin embedding; every other header
+  // is identical.
+  const defaultSecurityHeaders: MiddlewareHandler<ApiEnv> = secureHeaders();
+  const mediaSecurityHeaders: MiddlewareHandler<ApiEnv> = secureHeaders({
+    crossOriginResourcePolicy: 'cross-origin',
+  });
+  app.use(
+    '*',
+    createMiddleware<ApiEnv>((c, next) =>
+      (c.req.method === 'GET' || c.req.method === 'HEAD') && c.req.path.startsWith('/media/')
+        ? mediaSecurityHeaders(c, next)
+        : defaultSecurityHeaders(c, next),
+    ),
+  );
   if (deps.corsOrigins && deps.corsOrigins.length > 0) {
     app.use(
       '*',
@@ -378,7 +394,7 @@ export function createApi(deps: ApiDependencies): OpenAPIHono<ApiEnv> {
         'cache-control': 'public, max-age=31536000, immutable',
         'x-content-type-options': 'nosniff',
         'content-security-policy': "default-src 'none'; sandbox",
-        'cross-origin-resource-policy': 'cross-origin',
+        // Cross-Origin-Resource-Policy comes from the media security headers above.
       });
     });
   }
