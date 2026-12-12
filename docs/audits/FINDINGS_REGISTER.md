@@ -65,39 +65,39 @@ Production hardening Phase 0 and Phase 1 (2026-12-11, branch
 `claude/production-hardening-phase1-1797002952`). A finding is marked fixed only when a regression
 test shows that the original behaviour is no longer possible; each record has the details.
 
-| ID     | Status                                                          | Commit    |
-| ------ | --------------------------------------------------------------- | --------- |
-| SEC-01 | Fixed                                                           | `4559c34` |
-| SEC-02 | Partially fixed (by SEC-01)                                     | `4559c34` |
-| SEC-03 | Partially fixed (by SEC-01; residual 409 on new local account)  | `4559c34` |
-| SEC-04 | Partially fixed (organization creation needs a platform grant)  | `4559c34` |
-| DB-02  | Fixed                                                           | `fef4119` |
-| OPS-04 | Fixed (with DB-02)                                              | `fef4119` |
-| OPS-01 | Fixed (CI Docker job still open, see record)                    | `941c376` |
-| SEC-07 | Mitigated (P3-08: unverified IdP email cleared)                 | `ad2e1bb` |
-| SEC-11 | Partially resolved (P3-08: reserved issuer, 7-day local tokens) | `ad2e1bb` |
-| SEC-06 | Fixed (PR #3)                                                   | `658b195` |
-| GAS-02 | Fixed (PR #4, ADR 0015 implemented)                             | `f0da583` |
-| DB-03  | Fixed for dishes (with GAS-02)                                  | `f0da583` |
-| ADM-01 | Fixed (PR #5)                                                   | `7dfe315` |
-| GAS-01 | Fixed (PR #6, ADR 0017; archive instead of delete)              | `4798f17` |
-| SEC-09 | Fixed (by the SEC-01 work; status recorded in Phase 3)          | `941c376` |
-| OPS-03 | Partially fixed (P3-02: actions SHA-pinned, Dependabot)         | `2d5e076` |
-| OPS-07 | Partially fixed (P3-03a: package managers removed)              | `952d583` |
-| OPS-09 | Fixed (P3-04: causes redacted, key patterns, URL credentials)   | `856792c` |
-| DB-01  | Fixed (P3-05a: publish advances the revision)                   | `43ca2fc` |
-| ADM-04 | Resolved (P3-07 + follow-up: server-computed dish capabilities) | `621456e` |
-| ADM-05 | Fixed (P3-07: access error with retry)                          | `985d094` |
-| ADM-06 | Fixed (P3-07: upload hint matches the server)                   | `985d094` |
-| ARC-07 | Partially fixed (P3-14: committed OpenAPI snapshot)             | `f550fd5` |
-| OPS-02 | Partially resolved (P3-03b: Docker CI job; not yet required)    | P3-03b    |
-| DOC-03 | Partially resolved (P3-03b: evidence generated in CI)           | P3-03b    |
-| CNT-10 | Partially resolved (D12 stage 1: deprecation signal, SDK)       | D12-1     |
-| SEC-05 | Mitigated (P3-09: known-device exemption, failures-only IP)     | `2f3800c` |
-| SEC-10 | Mitigated (P3-09: equal failure writes, dummy hash at start-up) | `2f3800c` |
-| GAS-03 | Resolved (P3-06, D7: referenced dish delete refused, 409)       | `0f890e3` |
-| CNT-08 | Partially resolved (P3-06, D7: referenced entry delete refused) | `0f890e3` |
-| CNT-04 | Partially resolved (P3-16a: only new references checked)        | P3-16a    |
+| ID     | Status                                                           | Commit    |
+| ------ | ---------------------------------------------------------------- | --------- |
+| SEC-01 | Fixed                                                            | `4559c34` |
+| SEC-02 | Partially fixed (by SEC-01)                                      | `4559c34` |
+| SEC-03 | Partially fixed (by SEC-01; residual 409 on new local account)   | `4559c34` |
+| SEC-04 | Partially fixed (organization creation needs a platform grant)   | `4559c34` |
+| DB-02  | Fixed                                                            | `fef4119` |
+| OPS-04 | Fixed (with DB-02)                                               | `fef4119` |
+| OPS-01 | Fixed (CI Docker job still open, see record)                     | `941c376` |
+| SEC-07 | Mitigated (P3-08: unverified IdP email cleared)                  | `ad2e1bb` |
+| SEC-11 | Partially resolved (P3-08: reserved issuer, 7-day local tokens)  | `ad2e1bb` |
+| SEC-06 | Fixed (PR #3)                                                    | `658b195` |
+| GAS-02 | Fixed (PR #4, ADR 0015 implemented)                              | `f0da583` |
+| DB-03  | Fixed for dishes (with GAS-02)                                   | `f0da583` |
+| ADM-01 | Fixed (PR #5)                                                    | `7dfe315` |
+| GAS-01 | Fixed (PR #6, ADR 0017; archive instead of delete)               | `4798f17` |
+| SEC-09 | Fixed (by the SEC-01 work; status recorded in Phase 3)           | `941c376` |
+| OPS-03 | Partially fixed (P3-02: actions SHA-pinned, Dependabot)          | `2d5e076` |
+| OPS-07 | Partially fixed (P3-03a: package managers removed)               | `952d583` |
+| OPS-09 | Fixed (P3-04: causes redacted, key patterns, URL credentials)    | `856792c` |
+| DB-01  | Fixed (P3-05a: publish advances the revision)                    | `43ca2fc` |
+| ADM-04 | Resolved (P3-07 + follow-up: server-computed dish capabilities)  | `621456e` |
+| ADM-05 | Fixed (P3-07: access error with retry)                           | `985d094` |
+| ADM-06 | Fixed (P3-07: upload hint matches the server)                    | `985d094` |
+| ARC-07 | Partially fixed (P3-14: committed OpenAPI snapshot)              | `f550fd5` |
+| OPS-02 | Partially resolved (P3-03b: Docker CI job; not yet required)     | P3-03b    |
+| DOC-03 | Partially resolved (P3-03b: evidence generated in CI)            | P3-03b    |
+| CNT-10 | Partially resolved (D12 stage 1: deprecation signal, SDK)        | `29f6094` |
+| SEC-05 | Mitigated (P3-09: known-device exemption, reserve-and-refund IP) | `2f3800c` |
+| SEC-10 | Mitigated (P3-09: equal failure writes, dummy hash at start-up)  | `2f3800c` |
+| GAS-03 | Resolved (P3-06, D7: referenced dish delete refused, 409)        | `0f890e3` |
+| CNT-08 | Partially resolved (P3-06, D7: referenced entry delete refused)  | `0f890e3` |
+| CNT-04 | Partially resolved (P3-16a: only new references checked)         | `07231e7` |
 
 Owner decisions D1, D2 and D6 are recorded as ADR 0014, 0015 and 0016.
 
@@ -249,8 +249,9 @@ organizations (bearer and session)`, gastronomy service test). Provisioning, quo
 - **Blocker**: No (fix before wider deployment). · **Prior**: R4 (extended).
 - **Status (P3-09)**: Mitigated. Known devices (OWASP "device cookies"): a browser that signed in
   keeps a device token (hash stored, migration `0008`); its attempts for that account skip the
-  account lock and the per-IP limit, and 5 failures revoke it. The per-IP limiter counts failures
-  only; the per-email limiter is removed. Every budget (per IP, account, device) is reserved
+  account lock and the per-IP limit, and 5 failures revoke it. The per-IP limiter reserves every
+  attempt and gives it back on success, so only failures use up the budget (attempts in flight
+  count); the per-email limiter is removed. Every budget (per IP, account, device) is reserved
   atomically **before** the password check and refunded on success, so a concurrent burst gets no
   more evaluations than a serial one (review finding H1 on PR #26; burst tests in the service, API,
   PostgreSQL repository and real-server suites); a known-device sign-in leaves an active lock in place for other clients
