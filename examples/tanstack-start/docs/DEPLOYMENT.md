@@ -67,8 +67,13 @@ and nobody can reach it directly with a forged header.
 
 Defaults: `ORVEN_SHOWCASE_TRUST_PROXY=false`, `ORVEN_TRUST_PROXY=false`. OrvenCMS counts every
 showcase sign-in under the showcase's socket address, so all local users share one bucket of
-10 failures per 15 minutes. That is fine for one developer. Browsers treat `http://localhost`
-as secure, so the default `Secure` cookie works without HTTPS.
+10 failures per 15 minutes. That is fine for one developer.
+
+Cookies in development: `http://localhost` is a secure context in current Chromium and Firefox,
+so the default `Secure`, `__Host-` cookies of connected mode work there without HTTPS. Reaching
+the dev server over plain HTTP by another name (a LAN address, a container hostname) drops
+them: set `ORVEN_SHOWCASE_COOKIE_SECURE=false` for that development session only. Production
+refuses that setting (see "Production notes").
 
 ## Unsupported topologies
 
@@ -136,8 +141,13 @@ setting. Details in `PHASE-3A-REMEDIATION.md`, U1.
 - `pnpm start` runs `vite preview`, which is not a hardened production server. Put a real
   reverse proxy in front of it (timeouts, body limits, header hygiene), or deploy the build to a
   proper Node.js host.
-- TLS is required. `ORVEN_SHOWCASE_COOKIE_SECURE=false` is refused when `NODE_ENV=production`,
-  and `pnpm start` runs with `NODE_ENV=production`.
+- HTTPS is required. In connected mode, production cookies are always `Secure` with the
+  `__Host-` prefix: `ORVEN_SHOWCASE_COOKIE_SECURE=false` stops a production runtime at
+  start-up. A production runtime is any `vite build` output (what `pnpm start` serves), even one
+  built with `NODE_ENV=development`, or any process with `NODE_ENV=production`. Terminate TLS at
+  the proxy and keep the proxy-to-showcase hop on a private network. Demo mode has no accounts
+  and its cookies are never `Secure` (`SECURITY.md`); a production server runs it only when
+  `ORVEN_SHOWCASE_MODE=demo` is set explicitly.
 - Frame protection: the showcase sends `frame-ancestors 'none'` and `X-Frame-Options: DENY`
   once `src/start.ts` sets them (Phase 3A.1). A build without that file needs the proxy to set
   them. Check the response headers of the deployed site either way.
