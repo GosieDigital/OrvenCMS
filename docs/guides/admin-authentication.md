@@ -19,10 +19,30 @@ How people sign in to the OrvenCMS admin, and how API clients authenticate.
 | Stored on the server | SHA-256 hash of the token only                                                |
 | Idle timeout         | 2 h (`ORVEN_SESSION_IDLE_MINUTES`)                                            |
 | Absolute lifetime    | 7 d (`ORVEN_SESSION_ABSOLUTE_HOURS`)                                          |
-| Login rate limit     | 10 attempts per 15 min per IP and per email, `429` with `Retry-After`         |
+| Login rate limit     | 10 failed attempts per 15 min per client IP, `429` with `Retry-After`         |
 | Lockout              | 15 min after 10 consecutive failures                                          |
+| Known device         | `__Host-orven_device` / `orven_device`, 30 d, hash stored only                |
 
 Error messages never reveal whether an email exists.
+
+### Known devices: guessing cannot lock the owner out
+
+Anyone who knows an address can fail ten times and lock the account. So that this does not lock the
+owner out, a successful sign-in also sets a **known-device cookie** (HttpOnly, `SameSite=Strict`,
+30 days). Attempts that present a valid device cookie **for that account**:
+
+- ignore the account lock and the per-IP limit, so the owner can still sign in;
+- count against the device instead: after 5 wrong passwords from it, the device is revoked.
+
+Every other client keeps the full protection: the per-IP limit and the 10-failure lock. The device
+cookie of one user gives nothing for another account. All devices of a user are revoked when the
+password is changed or reset by the operator CLI. Each user keeps at most 10 devices; the oldest is
+dropped. Successful sign-ins never count toward the per-IP limit.
+
+Behind a reverse proxy, set `ORVEN_TRUST_PROXY=true` (exactly one proxy that appends the client
+address). Otherwise all clients share one per-IP budget; the device cookie still keeps known
+browsers in, but new browsers of every user share that budget. The limiter is held in memory per
+server process (see ARC-08 for multi-replica deployments).
 
 ## Permissions come from the server
 

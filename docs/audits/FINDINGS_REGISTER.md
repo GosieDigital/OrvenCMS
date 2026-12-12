@@ -85,12 +85,14 @@ test shows that the original behaviour is no longer possible; each record has th
 | OPS-07 | Partially fixed (P3-03a: package managers removed)              | `952d583` |
 | OPS-09 | Fixed (P3-04: causes redacted, key patterns, URL credentials)   | `856792c` |
 | DB-01  | Fixed (P3-05a: publish advances the revision)                   | `43ca2fc` |
-| ADM-04 | Resolved (P3-07 + follow-up: server-computed dish capabilities) | P3-07b    |
+| ADM-04 | Resolved (P3-07 + follow-up: server-computed dish capabilities) | `621456e` |
 | ADM-05 | Fixed (P3-07: access error with retry)                          | `985d094` |
 | ADM-06 | Fixed (P3-07: upload hint matches the server)                   | `985d094` |
 | ARC-07 | Partially fixed (P3-14: committed OpenAPI snapshot)             | `f550fd5` |
 | OPS-02 | Partially resolved (P3-03b: Docker CI job; not yet required)    | P3-03b    |
 | DOC-03 | Partially resolved (P3-03b: evidence generated in CI)           | P3-03b    |
+| SEC-05 | Mitigated (P3-09: known-device exemption, failures-only IP)     | P3-09     |
+| SEC-10 | Mitigated (P3-09: equal failure writes, dummy hash at start-up) | P3-09     |
 
 Owner decisions D1, D2 and D6 are recorded as ADR 0014, 0015 and 0016.
 
@@ -240,6 +242,17 @@ organizations (bearer and session)`, gastronomy service test). Provisioning, quo
 - **Remediation**: do not count successes; progressive delay or per-(IP, account) lockout instead
   of a hard account lock; document that the trust-proxy setting is required behind proxies.
 - **Blocker**: No (fix before wider deployment). · **Prior**: R4 (extended).
+- **Status (P3-09)**: Mitigated. Known devices (OWASP "device cookies"): a browser that signed in
+  keeps a device token (hash stored, migration `0008`); its attempts for that account skip the
+  account lock and the per-IP limit, and 5 failures revoke it. The per-IP limiter counts failures
+  only; the per-email limiter is removed. Untrusted clients keep the 10-failure / 15-minute lock and
+  the per-IP limit, so guessing is bounded as before. Verified by service tests, API tests,
+  PostgreSQL repository tests and `tests/integration/src/login-abuse.test.ts` (real server). Residual:
+  a user without a device (new browser, cleared cookies) can still be locked out for 15 minutes;
+  `ORVEN_TRUST_PROXY` must be set behind a proxy (documented in the admin authentication guide); the
+  limiter is per process (ARC-08). Deviation from the suggested remediation: the hard lock is kept
+  for untrusted clients instead of a per-(IP, account) backoff, because the backoff alone lets a
+  distributed guesser bypass it.
 
 #### SEC-06 · Low · permissions
 
@@ -329,6 +342,10 @@ controlled scope headers never widen a scoped role`, plus the existing forged-he
 - **Remediation**: precompute the dummy hash at startup; make failure bookkeeping not affect
   response timing.
 - **Blocker**: No. · **Prior**: L13.
+- **Status (P3-09)**: Mitigated. The dummy hash is computed when the accounts service starts, and an
+  unknown address performs the same failure `UPDATE` as a known one (against an id that matches no
+  row). Covered by a service test that counts the writes. No statistical timing measurement was made;
+  a successful login may still rehash, which reveals nothing an attacker does not already know.
 
 #### SEC-11 · Low · auth
 
