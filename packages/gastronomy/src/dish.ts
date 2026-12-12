@@ -167,8 +167,9 @@ export const dishCapabilitiesSchema = z
     /** Delete: `dish:delete`, plus the publish rule once the dish has been published. */
     delete: z.boolean(),
     /**
-     * Restore a published snapshot: `dish:update` and the publish rule. Restoring
-     * a snapshot of another brand also needs both permissions at that brand.
+     * Restore a published snapshot: the dish has one, plus `dish:update` and the
+     * publish rule. Restoring a snapshot of another brand also needs both
+     * permissions at that brand.
      */
     restoreVersion: z.boolean(),
   })

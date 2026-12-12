@@ -417,14 +417,15 @@ describe('P3-07: server-computed dish capabilities match enforcement', () => {
           const tenant = ctx[name];
           const [capabilities] = await ctx.service.dishes.capabilities(tenant, [dish]);
           if (!capabilities) throw new Error('no capabilities');
-          if (action === 'restoreVersion' && dish.publishedVersion === null) {
-            // A never-published dish has no snapshot to restore (404 for everyone).
-            continue;
-          }
           const outcome = await attempt(ctx, tenant, dish.id, action).then(
             () => 'allowed',
             (error: unknown) => {
-              if (error instanceof ForbiddenError || error instanceof InvalidStateError) {
+              // 403, invalid state, or (restore of a never-published dish) no snapshot.
+              if (
+                error instanceof ForbiddenError ||
+                error instanceof InvalidStateError ||
+                (action === 'restoreVersion' && error instanceof NotFoundError)
+              ) {
                 return 'refused';
               }
               throw error;

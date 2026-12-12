@@ -2,9 +2,10 @@
 // tracked file:
 //   1. references the `orvencms/server` image (a Docker Hub namespace this
 //      project does not own; no official image is published anywhere), or
-//   2. uses a container image (compose `image:`, CI service `image:`, Dockerfile
-//      `FROM`/`ARG *_IMAGE=`) that is not pinned by a sha256 digest, or that uses
-//      the `latest` tag.
+//   2. uses a container image (compose `image:`, CI service `image:`, workflow
+//      environment variables named `*_IMAGE`, Dockerfile `FROM`/`ARG *_IMAGE=`
+//      and the `# syntax=` frontend directive) that is not pinned by a sha256
+//      digest, or that uses the `latest` tag.
 //
 // Locally built tags (e.g. `orven-server:local` with `pull_policy: build`) and
 // build-stage names are allowed. Historical records in docs/audits and the
@@ -42,11 +43,14 @@ export function checkFile(path, text) {
         `${at}: references "orvencms/server", a registry namespace this project does not own; build the image locally (see docs/guides/docker-deployment.md)`,
       );
     }
-    const code = line.replace(/\s+#.*$/, '').trim();
-    if (code.startsWith('#')) return;
     let image;
+    // The BuildKit frontend is an image too, pulled before the build starts.
+    const syntax = isDockerfile && index === 0 ? /^#\s*syntax\s*=\s*(\S+)\s*$/i.exec(line) : null;
+    if (syntax) image = syntax[1];
+    const code = line.replace(/\s+#.*$/, '').trim();
+    if (code.startsWith('#') && image === undefined) return;
     if (isYaml) {
-      const match = /^-?\s*image:\s*['"]?([^'"\s]+)['"]?$/.exec(code);
+      const match = /^-?\s*(?:image|[A-Z][A-Z0-9_]*_IMAGE):\s*['"]?([^'"\s]+)['"]?$/.exec(code);
       if (match) image = match[1];
     }
     if (isDockerfile) {

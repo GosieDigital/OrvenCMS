@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
 #
 # Production image for OrvenCMS: the server (apps/server) plus the built admin SPA
 # (apps/admin), served by the server under /admin.

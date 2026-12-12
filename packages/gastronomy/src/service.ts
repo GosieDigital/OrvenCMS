@@ -880,7 +880,8 @@ export function createGastronomyService(options: GastronomyServiceOptions) {
           publish,
           unpublish: publish && dish.status === 'published',
           delete: tenant.can('dish:delete', scope) && (dish.publishedVersion === null || publish),
-          restoreVersion: update && publish,
+          // A snapshot exists once the dish has been published (kept after unpublish).
+          restoreVersion: update && publish && dish.publishedVersion !== null,
         };
       });
     },

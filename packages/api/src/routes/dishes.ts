@@ -34,7 +34,9 @@ const tags = ['Dishes'];
 
 /**
  * Dish responses carry the caller's capabilities (P3-07), so they depend on
- * who asks: shared caches must not store them, and clients revalidate.
+ * who asks: shared caches must not store them, and clients revalidate. The
+ * ETag is the revision only: if conditional GETs (304) are ever supported,
+ * the validator must also cover the caller's permissions.
  */
 function privateResponse(c: Context): void {
   c.header('cache-control', 'private, no-cache');
