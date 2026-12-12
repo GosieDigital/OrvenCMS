@@ -89,7 +89,8 @@ test('organizations: only memberships count, and switching clears the cache', as
     {
       name: ORGANIZATION_COOKIE,
       value: '01a00000-0000-7000-8000-0000000000ff',
-      url: new URL(page.url()).origin,
+      domain: 'localhost',
+      path: '/',
       secure: true,
     },
   ]);
