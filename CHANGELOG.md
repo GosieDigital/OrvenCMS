@@ -8,6 +8,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Security and reliability (production hardening Phase 3)
 
+- **GAS-03, CNT-08, referenced deletes (P3-06, decision D7)**: deleting a dish or content entry
+  that the draft or published data of any content entry references now fails with **409** and
+  deletes nothing; remove the reference first. The check is atomic in PostgreSQL: a delete locks
+  the row before looking for references, and content saves lock the dishes and entries they
+  reference and fail with 409 if one was deleted meanwhile. **Behaviour change** for API clients
+  that deleted referenced dishes or entries.
 - **SEC-07, SEC-11, identity hardening (P3-08)**:
   - OIDC: when a token carries an `email` that is not verified, the address stored for that user
     is now cleared (it was kept before), so a stale address no longer identifies the member when
