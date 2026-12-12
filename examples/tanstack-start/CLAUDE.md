@@ -12,22 +12,32 @@ Runtime imports of it stay in `src/server/**`; files under `src/lib` may only us
 ```bash
 pnpm install             # also run once at the repository root (the linked SDK needs it)
 pnpm dev                 # http://localhost:3000, demo mode, seeds data/orven.db on first request
-ORVEN_SHOWCASE_MODE=connected ORVEN_API_URL=http://localhost:4000 ORVEN_TOKEN=... pnpm dev
+ORVEN_SHOWCASE_MODE=connected ORVEN_API_URL=http://localhost:4000 pnpm dev   # sign in at /sign-in
 pnpm lint && pnpm typecheck && pnpm test
 pnpm test:e2e            # builds, then Playwright against vite preview on :3100 with data/e2e
 pnpm build:redact && pnpm test:e2e:redact   # same app on TanStack Redact
 pnpm format              # Prettier; the root .prettierignore excludes this folder
-pnpm test:live           # opt-in, needs ORVEN_LIVE_API_URL + ORVEN_LIVE_TOKEN (localhost only)
-pnpm test:e2e:connected  # opt-in, needs ORVEN_E2E_API_URL + ORVEN_E2E_TOKEN (localhost only)
+pnpm test:live           # opt-in: ORVEN_LIVE_API_URL, ORVEN_LIVE_EMAIL, ORVEN_LIVE_PASSWORD (localhost only)
+pnpm test:e2e:connected  # opt-in: ORVEN_E2E_API_URL, ORVEN_E2E_EMAIL, ORVEN_E2E_PASSWORD (+ optional
+                         # ORVEN_E2E_VIEWER_EMAIL/_PASSWORD); localhost only
 ```
 
 ## Rules
 
 - Two modes, chosen only by `ORVEN_SHOWCASE_MODE` on the server. Demo code paths call
   `assertDemoMode()`. Connected code lives in `src/server/orven` and `/orven/*` routes, and goes
-  through the single SDK client in `client.server.ts`. Never add a second HTTP client, never
-  send the token to the browser, never fake an operation the API lacks (see
-  `docs/SDK-DISCOVERY.md`).
+  through the per-request SDK client in `client.server.ts` (`getRequestOrvenClient()`, carrying
+  the visitor's own OrvenCMS session). Never add a second HTTP client, a shared or cached
+  client, or a service token. Never send the session token or CSRF token to the browser, and
+  never fake an operation the API lacks (see `docs/SDK-DISCOVERY.md`).
+- Authentication is OrvenCMS's own (`docs/AUTHENTICATION.md`, `docs/PHASE-3A-ADR.md`). The
+  showcase keeps the session in `session.server.ts` and adds no token format, session store or
+  expiry of its own. Server functions that call OrvenCMS go through `endSessionIfSignedOut` /
+  `endSessionIfUnauthorized` (`guard.server.ts`), so a 401 ends in a sign-in redirect.
+- Conflicts map by the API's `reason` (`errors.ts`), never by message text.
+- In components, call connected server functions inside `useMutation`/queries, not through
+  `useServerFn`: the router's cache handler then adds the return path and skips the editor's
+  unsaved-changes prompt.
 - Server-only code ends in `.server.ts`. Data access goes through
   `server/functions` (Zod `.validator`), then `server/services` (rules, workspace scoping),
   then the `CmsRepository` port. Never query the database from a function or route.

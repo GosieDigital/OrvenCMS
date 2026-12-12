@@ -17,19 +17,19 @@ Phase 3A code change. Every claim carries one of these labels:
 
 ## 2. Authentication mechanisms that exist
 
-| Mechanism | Where | Status |
-| --- | --- | --- |
-| Bearer JWT via the OIDC adapter (`jose`, JWKS discovered or configured, `iss`/`aud`/`exp`, asymmetric algorithms only) | `packages/auth`, ADR 0007, `apps/server/src/config.ts` (`ORVEN_AUTH_MODE=oidc`, `ORVEN_OIDC_ISSUER`, `ORVEN_OIDC_JWKS_URI`) | [source] |
-| Bearer JWT via the local HS256 adapter (development) | `packages/auth`, `ORVEN_AUTH_MODE=local`, `ORVEN_LOCAL_AUTH_SECRET`, CLI `pnpm --filter @orven/server token` | [source] [live] (Phase 2 used it) |
-| Self-hosted password login with server-side sessions | ADR 0010, `packages/accounts/src/service.ts` (`sessions.login/authenticate/logout/end`), `packages/api/src/routes/auth.ts` | [source] [test] `tests/integration/src/setup-auth.test.ts` |
-| Cloud mode: OIDC bearer only, no password login | `config.ts` (cloud forces `ORVEN_AUTH_MODE=oidc`), `accounts.requireSelfHosted('Password login')` | [source] |
-| OIDC authorization-code flow (login redirect, callback, `state`, `nonce`, PKCE) | ADR 0007 calls it "a planned step" | **[not implemented]**: no route, no config variable, no code |
-| Refresh tokens | none | **[not implemented]** |
+| Mechanism                                                                                                              | Where                                                                                                                       | Status                                                       |
+| ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Bearer JWT via the OIDC adapter (`jose`, JWKS discovered or configured, `iss`/`aud`/`exp`, asymmetric algorithms only) | `packages/auth`, ADR 0007, `apps/server/src/config.ts` (`ORVEN_AUTH_MODE=oidc`, `ORVEN_OIDC_ISSUER`, `ORVEN_OIDC_JWKS_URI`) | [source]                                                     |
+| Bearer JWT via the local HS256 adapter (development)                                                                   | `packages/auth`, `ORVEN_AUTH_MODE=local`, `ORVEN_LOCAL_AUTH_SECRET`, CLI `pnpm --filter @orven/server token`                | [source] [live] (Phase 2 used it)                            |
+| Self-hosted password login with server-side sessions                                                                   | ADR 0010, `packages/accounts/src/service.ts` (`sessions.login/authenticate/logout/end`), `packages/api/src/routes/auth.ts`  | [source] [test] `tests/integration/src/setup-auth.test.ts`   |
+| Cloud mode: OIDC bearer only, no password login                                                                        | `config.ts` (cloud forces `ORVEN_AUTH_MODE=oidc`), `accounts.requireSelfHosted('Password login')`                           | [source]                                                     |
+| OIDC authorization-code flow (login redirect, callback, `state`, `nonce`, PKCE)                                        | ADR 0007 calls it "a planned step"                                                                                          | **[not implemented]**: no route, no config variable, no code |
+| Refresh tokens                                                                                                         | none                                                                                                                        | **[not implemented]**                                        |
 
 **Answers to the discovery questions.**
 
 1. **Mechanisms:** bearer JWT (OIDC or local HS256) and self-hosted cookie sessions. [source]
-2. **How OIDC works:** the API only *validates* access tokens it receives. It never runs a login
+2. **How OIDC works:** the API only _validates_ access tokens it receives. It never runs a login
    flow. Users are upserted by `(issuer, subject)`; permissions come from OrvenCMS's own
    `role_assignments`, never from token claims. [source]
 3. **Providers and configuration:** any OIDC issuer, configured by `ORVEN_OIDC_ISSUER` (+ optional
@@ -81,7 +81,7 @@ Phase 3A code change. Every claim carries one of these labels:
       `GET …/:organizationId/access` returns the caller's roles and effective permissions.
     - [source] [test] `tests/integration` tenancy and RBAC suites
 12. **Expired sessions and invalid tokens:** both return 401 `unauthenticated` (`Session expired or
-    invalid`, or `WWW-Authenticate: Bearer` for bearer). [source]
+invalid`, or `WWW-Authenticate: Bearer` for bearer). [source]
 13. **Logout and revocation:** `POST /v1/auth/logout` (session-authenticated; it needs CSRF because
     it is POST) ends the server session and deletes the cookie, then returns 204. [source] [test]
 14. **What the SDK exposes:**
@@ -121,7 +121,7 @@ Things that matter for a server-side client (BFF):
   the body.
 - **[source]** The API does not check `Origin` or `Sec-Fetch-*` on cookie requests. CSRF is enforced
   by the header token alone. CORS uses `credentials: false` ("Cookie sessions are same-origin only;
-  cross-origin callers use bearer tokens"). This restricts *browsers*. A server that sends a
+  cross-origin callers use bearer tokens"). This restricts _browsers_. A server that sends a
   `Cookie` header is not a browser and is not affected.
 - **[source]** The SDK sends `options.headers` with every request, so a per-user client can carry
   `Cookie: <name>=<token>`. Passing `csrfToken` makes it send `x-orven-csrf` on unsafe methods. Its
@@ -138,15 +138,15 @@ Things that matter for a server-side client (BFF):
 
 ## 4. Current security model of the showcase (Phase 2.1)
 
-| Aspect | Phase 2.1 behavior | Assessment |
-| --- | --- | --- |
-| Identity | One `ORVEN_TOKEN` for every visitor | **Unacceptable for multi-user use.** Every visitor acts as the token owner, and audit trails name the wrong user. |
-| Token exposure | Server-only (`client.server.ts`), never in bundles | Good [test] bundle scan in Phase 2 |
-| Organization context | Cookie `orven_organization`, accepted only if `organizations.list()` contains it | Good, but it is the token user's list, not the visitor's |
-| Cookie flags | `httpOnly`, `sameSite: 'lax'`, `path: '/'`, 1 year, **no `secure`** | Needs `Secure` in production |
-| CSRF on server functions | TanStack Start default middleware (`Sec-Fetch-Site`, then `Origin`, then `Referer`) | Good [source] |
-| Media | Same-origin proxy `/orven-media/*` because the API's CORP header is overwritten | Workaround; see §6 |
-| Error mapping | 409 + `/\bslug\b/i` on `detail` → slug field error | Depends on message text; see §7 |
+| Aspect                   | Phase 2.1 behavior                                                                  | Assessment                                                                                                        |
+| ------------------------ | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Identity                 | One `ORVEN_TOKEN` for every visitor                                                 | **Unacceptable for multi-user use.** Every visitor acts as the token owner, and audit trails name the wrong user. |
+| Token exposure           | Server-only (`client.server.ts`), never in bundles                                  | Good [test] bundle scan in Phase 2                                                                                |
+| Organization context     | Cookie `orven_organization`, accepted only if `organizations.list()` contains it    | Good, but it is the token user's list, not the visitor's                                                          |
+| Cookie flags             | `httpOnly`, `sameSite: 'lax'`, `path: '/'`, 1 year, **no `secure`**                 | Needs `Secure` in production                                                                                      |
+| CSRF on server functions | TanStack Start default middleware (`Sec-Fetch-Site`, then `Origin`, then `Referer`) | Good [source]                                                                                                     |
+| Media                    | Same-origin proxy `/orven-media/*` because the API's CORP header is overwritten     | Workaround; see §6                                                                                                |
+| Error mapping            | 409 + `/\bslug\b/i` on `detail` → slug field error                                  | Depends on message text; see §7                                                                                   |
 
 ## 5. Reusable functionality
 
@@ -179,7 +179,7 @@ Things that matter for a server-side client (BFF):
     weaken headers elsewhere.
   - Media files are already public by URL (documented boundary, `docs/development/media-security.md`,
     characterization test), so `cross-origin` does not widen access. It only lets other origins
-    *embed* what anyone can already fetch.
+    _embed_ what anyone can already fetch.
 
 ## 7. API contract finding B: ambiguous 409 conflicts
 
@@ -188,18 +188,18 @@ document (`packages/api/src/problem.ts`) exposes `type`, `title`, `status`, `det
 `requestId` and `issues`, but **not** `details`. Clients can tell the cases apart only by `detail`
 text.
 
-| Situation | Thrown at | Message | Internal details |
-| --- | --- | --- | --- |
-| Stale revision (update) | `content/src/service/service.ts` (`update`) | "The entry was changed by someone else; reload and retry" | `{currentRevision}` |
-| Stale revision (publish) | same (`publish`) | same | `{currentRevision}` |
-| Stale revision (race in SQL) | `database/src/repositories/content.ts` `save` | same | `{id, expectedRevision}` |
-| Draft slug taken | `database` `CONTENT_CONFLICTS.content_entries_slug_key` | "Slug already in use" | `{constraint}` |
-| Published slug taken | `content_entries_published_slug_key` | "Slug already in use by a published entry" | `{constraint}` |
-| Same document/locale, single entry, published revision, storage key | `CONTENT_CONFLICTS` | various | `{constraint}` |
-| Media in use | `service.ts` `media.delete` | "This file is used by content; …" | none |
-| Generic unique / FK | `database/src/errors.ts` | generic | `{constraint}` |
-| Accounts: email taken, already set up, last owner, member role | `accounts`, `database/accounts.ts`, `identity.ts` | various | some `{field}` |
-| In-memory fakes | `@orven/content/testing` | same wording as SQL | must match |
+| Situation                                                           | Thrown at                                               | Message                                                   | Internal details         |
+| ------------------------------------------------------------------- | ------------------------------------------------------- | --------------------------------------------------------- | ------------------------ |
+| Stale revision (update)                                             | `content/src/service/service.ts` (`update`)             | "The entry was changed by someone else; reload and retry" | `{currentRevision}`      |
+| Stale revision (publish)                                            | same (`publish`)                                        | same                                                      | `{currentRevision}`      |
+| Stale revision (race in SQL)                                        | `database/src/repositories/content.ts` `save`           | same                                                      | `{id, expectedRevision}` |
+| Draft slug taken                                                    | `database` `CONTENT_CONFLICTS.content_entries_slug_key` | "Slug already in use"                                     | `{constraint}`           |
+| Published slug taken                                                | `content_entries_published_slug_key`                    | "Slug already in use by a published entry"                | `{constraint}`           |
+| Same document/locale, single entry, published revision, storage key | `CONTENT_CONFLICTS`                                     | various                                                   | `{constraint}`           |
+| Media in use                                                        | `service.ts` `media.delete`                             | "This file is used by content; …"                         | none                     |
+| Generic unique / FK                                                 | `database/src/errors.ts`                                | generic                                                   | `{constraint}`           |
+| Accounts: email taken, already set up, last owner, member role      | `accounts`, `database/accounts.ts`, `identity.ts`       | various                                                   | some `{field}`           |
+| In-memory fakes                                                     | `@orven/content/testing`                                | same wording as SQL                                       | must match               |
 
 Constraint names are internal schema details, so they should not become the public contract.
 **Fix direction:**
@@ -218,13 +218,13 @@ The real signature is `entries.create(organizationId, input)`, where `input` con
 
 ## 9. Missing capabilities
 
-| Capability | Status | Consequence |
-| --- | --- | --- |
+| Capability                                                         | Status                        | Consequence                                                                                                                                                                                            |
+| ------------------------------------------------------------------ | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | OIDC login (authorization code + PKCE, callback, `state`, `nonce`) | [not implemented] in OrvenCMS | The showcase cannot offer OIDC sign-in without building a second auth implementation, which the brief forbids. Cloud deployments (OIDC only) are therefore not supported for user sign-in. Documented. |
-| Refresh tokens | [not implemented] | Sessions end at idle or absolute expiry; the user signs in again. |
-| Session list or "sign out everywhere" endpoint | [not implemented] | Not offered. |
-| Session token in the login response body | not offered, by design | The BFF reads `Set-Cookie` through the SDK `fetch` hook. |
-| Machine-readable conflict reasons | [not implemented] | Fixed in Phase 3A (API change). |
+| Refresh tokens                                                     | [not implemented]             | Sessions end at idle or absolute expiry; the user signs in again.                                                                                                                                      |
+| Session list or "sign out everywhere" endpoint                     | [not implemented]             | Not offered.                                                                                                                                                                                           |
+| Session token in the login response body                           | not offered, by design        | The BFF reads `Set-Cookie` through the SDK `fetch` hook.                                                                                                                                               |
+| Machine-readable conflict reasons                                  | [not implemented]             | Fixed in Phase 3A (API change).                                                                                                                                                                        |
 
 ## 10. Risks
 

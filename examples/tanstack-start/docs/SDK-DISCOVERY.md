@@ -30,8 +30,8 @@ type-only. The example consumes it with `"@orven/sdk": "link:../../packages/sdk"
 
 | Capability          | Status                       | SDK / API evidence                                                                                                                                                                     | In this example                                                                         |
 | ------------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| Client init         | Supported and verified       | `createOrvenClient({ baseUrl, token, fetch, onError, … })`, `packages/sdk/src/client.ts`                                                                                               | `buildOrvenClient`, one client per server process                                       |
-| Authentication      | Partially supported          | Bearer `token` (string or function). Cookie sessions: `auth.login/logout/session` + CSRF header, self-hosted admin only. No API keys or delivery tokens                                | Server-side bearer token. See `AUTHENTICATION.md`                                       |
+| Client init         | Supported and verified       | `createOrvenClient({ baseUrl, token, fetch, onError, … })`, `packages/sdk/src/client.ts`                                                                                               | `buildOrvenClient`, one client per request (the visitor's session)                      |
+| Authentication      | Partially supported          | Bearer `token` (string or function). Cookie sessions: `auth.login/logout/session` + CSRF header, self-hosted admin only. No API keys or delivery tokens                                | Cookie sessions per visitor (Phase 3A). See `AUTHENTICATION.md`                         |
 | Workspaces          | Supported and verified       | Organizations: `organizations.list()` (all memberships, `nextCursor: null`), `get`, `create`                                                                                           | Organizations are the workspaces (list, get). `create` not used                         |
 | Workspace selection | Supported and verified       | Every org-scoped method takes the organization id; the API answers 404 to non-members. `withScope({ brandId, locationId })` adds brand/location scope headers                          | HTTP-only cookie, accepted only if listed by `organizations.list()`. Brand scope unused |
 | Content list        | Supported and verified       | `content.entries.list(org, { contentType, locale, status, brandId, locationId, documentId, limit, cursor })`; `contentType` is required                                                | Per content type, status filter, cursor pages                                           |
@@ -53,11 +53,15 @@ type-only. The example consumes it with `"@orven/sdk": "link:../../packages/sdk"
 | Permissions         | Supported and verified       | `access(org)` → roles and permissions; every route checks them on the server (403)                                                                                                     | Disables buttons; the API stays the authority                                           |
 | Pagination          | Partially supported          | Cursor pages (`{ data, nextCursor }`), `limit` 1–200. No totals, no offsets                                                                                                            | Infinite queries; overview counts "200+"                                                |
 | Filtering / sort    | Partially supported          | Exact-match filters only. No text search. No sort parameter: entries come in id (UUIDv7, creation) order                                                                               | Status filter remote; title filter over loaded rows, labelled as such                   |
-| Error handling      | Supported and verified       | `OrvenApiError { status, code, problem }`, `problem.issues[{ path, message }]`, `requestId`, `onError` hook                                                                            | Mapped to field errors and safe messages (`src/server/orven/errors.ts`)                 |
+| Error handling      | Supported and verified       | `OrvenApiError { status, code, reason, problem }`, `problem.issues[{ path, message }]`, `requestId`, `onError` hook                                                                    | Mapped to field errors and safe messages (`src/server/orven/errors.ts`)                 |
 
 ## Discrepancies and gaps found
 
-1. **SDK README example is wrong.** `packages/sdk/README.md` line 24 shows
+Status after Phase 3A: items 1–3 are fixed upstream in this repository (see the notes after
+each). Items 4 and 5 remain.
+
+1. **SDK README example is wrong.** _Fixed: the README now shows `create(organizationId, input)`,
+   and `packages/sdk/src/readme-examples.test.ts` runs its examples._ `packages/sdk/README.md` line 24 shows
    `content.entries.create(organizationId, 'page', input)`. The real signature is
    `create(organizationId, input)` with `contentType` inside `input`.
 2. **Media cannot be embedded cross-origin.** The `/media/*` handler in
@@ -68,11 +72,19 @@ type-only. The example consumes it with `"@orven/sdk": "link:../../packages/sdk"
    (`ERR_BLOCKED_BY_RESPONSE.NotSameOrigin`). This example works around it with a same-origin
    image route (`src/routes/orven-media/$.ts`). Suggested upstream fix: skip
    `crossOriginResourcePolicy` for `/media/*`, or pass `overwrite: false` there.
+   _Fixed: the API applies `secureHeaders({ crossOriginResourcePolicy: 'cross-origin' })` to
+   `GET`/`HEAD /media/*` only (`packages/api/src/app.ts`), with a regression test that fails
+   without the fix. The proxy route is removed, and the E2E suite checks that thumbnails and
+   covers load straight from the API._
 3. **Two different conflicts share one code.** A stale revision and a duplicate slug both answer
    `409` with `code: conflict`, and problem documents do not carry `details`. The example tells
    them apart by the `detail` text (`Slug already in use…`, from
    `packages/database/src/repositories/content.ts`), which is brittle. A distinct code such as
    `slug_taken` would fix it.
+   _Fixed: conflict problems carry a stable `reason` (`slug_taken`, `published_slug_taken`,
+   `stale_revision`, `media_in_use`, …) and allowlisted `details` (`field`,
+   `currentRevision`). `code` stays `conflict`, so existing clients keep working. The SDK
+   exposes `OrvenApiError.reason`, and the example maps by reason only._
 4. **No totals and no search.** Lists cannot say "37 entries" or search by text, so the example
    counts the first page and filters loaded rows only.
 5. **`organizations.list()` takes no cursor** in the SDK; the API returns every membership in
@@ -80,12 +92,12 @@ type-only. The example consumes it with `"@orven/sdk": "link:../../packages/sdk"
 
 ## Verification
 
-| What                                      | How                                                                                               | Result                                |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| Source reading                            | Files above                                                                                       | The matrix                            |
-| Mocked integration (`pnpm test`)          | Real SDK client over an in-memory fake API (`src/test/fake-orven.ts`)                             | Request shapes and error mapping only |
-| Live suite (`pnpm test:live`)             | Services against a local OrvenCMS (PostgreSQL 16, `ORVEN_AUTH_MODE=local`, dev token, seeded org) | 6/6 passed                            |
-| Connected e2e (`pnpm test:e2e:connected`) | Production build in a browser against the same local server, React and Redact                     | 3/3 passed on each runtime            |
+| What                                      | How                                                                                          | Result                                |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------- |
+| Source reading                            | Files above                                                                                  | The matrix                            |
+| Mocked integration (`pnpm test`)          | Real SDK client over an in-memory fake API (`src/test/fake-orven.ts`)                        | Request shapes and error mapping only |
+| Live suite (`pnpm test:live`)             | Sign-in and services against a local OrvenCMS (PostgreSQL 16, self-hosted, password session) | 8/8 passed (Phase 3A)                 |
+| Connected e2e (`pnpm test:e2e:connected`) | Production build in a browser against the same local server, React and Redact                | 9/9 passed on each runtime (Phase 3A) |
 
-Nothing here was verified against a hosted or production OrvenCMS deployment, and OIDC tokens
-were not tested (the local server used `ORVEN_AUTH_MODE=local`).
+Nothing here was verified against a hosted or production OrvenCMS deployment. OIDC was not
+tested: OrvenCMS has no OIDC sign-in flow for the showcase to use.

@@ -1,6 +1,6 @@
 # ADR (showcase) 3A: user-specific authentication in connected mode
 
-- **Status:** accepted (Phase 3A)
+- **Status:** accepted and implemented (Phase 3A). Verified against a local OrvenCMS only.
 - **Context:** `PHASE-3A-DISCOVERY.md`. Phase 2.1 connected mode signed every visitor in as the
   owner of one shared `ORVEN_TOKEN`.
 
@@ -137,15 +137,15 @@ The showcase cookie holds the raw OrvenCMS session token, as the admin's own coo
 
 ## Consequences and limitations
 
-| Topic | Consequence |
-| --- | --- |
-| Deployment modes | **Self-hosted only.** Cloud mode has no password login (OIDC only), and OrvenCMS has no OIDC login flow yet. The showcase reports "Password sign-in is not available on this OrvenCMS deployment" from the API's own error. |
-| Setup | The showcase never runs `/v1/setup`. If setup is still open, it asks the user to complete it in the OrvenCMS admin. |
-| `ORVEN_TOKEN` | Removed from connected mode. Live tests and E2E use a local account (email and password) instead. |
-| Shared data across users | None. The only process-wide cache is content-type *schemas* (the registry, which is identical for every user and organization, ADR on schema registry). Entry, media and organization data are never cached on the server. |
-| Multi-org | Per user, validated against that user's memberships on every request. |
-| Operational | Operators must set `ORVEN_TRUST_PROXY=true` on the API, and make the API reachable only through trusted proxies (including the showcase), for per-user login rate limits. |
-| SDK and API changes | None needed for authentication. The SDK's existing `headers`, `csrfToken` and `fetch` options are enough. |
+| Topic                    | Consequence                                                                                                                                                                                                                 |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Deployment modes         | **Self-hosted only.** Cloud mode has no password login (OIDC only), and OrvenCMS has no OIDC login flow yet. The showcase reports "Password sign-in is not available on this OrvenCMS deployment" from the API's own error. |
+| Setup                    | The showcase never runs `/v1/setup`. If setup is still open, it asks the user to complete it in the OrvenCMS admin.                                                                                                         |
+| `ORVEN_TOKEN`            | Removed from connected mode. Live tests and E2E use a local account (email and password) instead.                                                                                                                           |
+| Shared data across users | None. The only process-wide cache is content-type _schemas_ (the registry, which is identical for every user and organization, ADR on schema registry). Entry, media and organization data are never cached on the server.  |
+| Multi-org                | Per user, validated against that user's memberships on every request.                                                                                                                                                       |
+| Operational              | Operators must set `ORVEN_TRUST_PROXY=true` on the API, and make the API reachable only through trusted proxies (including the showcase), for per-user login rate limits.                                                   |
+| SDK and API changes      | None needed for authentication. The SDK's existing `headers`, `csrfToken` and `fetch` options are enough.                                                                                                                   |
 
 ## API contract fixes decided in the same phase
 

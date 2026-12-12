@@ -37,7 +37,17 @@ what changes when the data is remote.
 - **Import protection:** server-only modules end in `.server.ts` and cannot be imported into
   client code.
 - **Cookies:** the workspace and sidebar state are cookies, read with `getCookie` on the
-  server. The workspace cookie is HTTP-only.
+  server. The workspace cookie is HTTP-only. In connected mode, the visitor's OrvenCMS session
+  is one more server-only cookie (`session.server.ts`, see `AUTHENTICATION.md`).
+- **CSRF:** Start's default middleware covers every server function, GET included (verified
+  in `createStartHandler`). It checks `Sec-Fetch-Site`, then `Origin`, then `Referer`, and
+  rejects requests with none of them. The app has no `src/start.ts`, so the default applies.
+- **Redirects from server functions:** a server function can `throw redirect(...)`; the
+  client fetcher rethrows it. Connected mode uses this for ended sessions
+  (`guard.server.ts`). **Gotcha:** `useServerFn` catches redirects and navigates by itself,
+  without `ignoreBlocker`, so an editor's blocker stops it, and the call resolves to
+  `undefined`. Connected components therefore call server functions directly inside
+  `useMutation`, and the router's cache handler navigates (see Query below).
 - **Hosting note:** the build output is `dist/`, served by `vite preview`, which runs SSR. A
   Node server bundle (`.output/`) would need the Nitro Vite plugin; we did not add it, to keep
   the example dependency-light (see ROADMAP).
@@ -52,7 +62,12 @@ what changes when the data is remote.
 - Loaders call `ensureQueryData`/`ensureInfiniteQueryData` and return a `crumb` for dynamic
   breadcrumbs. Missing records throw `notFound()`.
 - `useBlocker({ shouldBlockFn, enableBeforeUnload, withResolver: true })` guards unsaved edits
-  in the editor and in Settings, with an in-app dialog rather than the browser's.
+  in the editor and in Settings, with an in-app dialog rather than the browser's. The
+  sign-in redirect after an ended session passes `ignoreBlocker: true`, because nothing can
+  be saved without a session.
+- `beforeLoad` on `_app` adds the current page as `redirect` to a sign-in redirect from the
+  shell query. `/sign-in` validates its search (`reason`, `redirect`) with Zod, and
+  `safeRedirect` keeps the target same-origin.
 - `defaultPreload: 'intent'` with `defaultPreloadStaleTime: 0`: hovering a link warms the
   Query cache, and Query decides freshness.
 - `router.invalidate()` re-runs loaders after renames, so breadcrumbs update.
@@ -75,11 +90,22 @@ what changes when the data is remote.
   next page as you approach the end.
 - **Connected:** keys live under `['orven', organizationId]` (`qk.orven.*`). Entry lists and
   media are `infiniteQueryOptions` over OrvenCMS cursors (`nextCursor`). Saves `setQueryData`
-  the entry and invalidate lists and the overview. Reads use `retry: 1`, because 401, 403 and
-  404 do not fix themselves. There are no optimistic updates, because the server owns
+  the entry and invalidate lists and the overview. Reads retry once, and never retry a redirect,
+  because 403 and 404 do not fix themselves and a 401 arrives as a redirect to sign-in. There are no optimistic updates, because the server owns
   revisions, slugs and publication state. Query drops results of abandoned fetches, but the
   query functions do not pass an `AbortSignal` to the server functions yet, so the request to
   OrvenCMS still completes.
+- **Redirects in caches:** the `QueryCache` and `MutationCache` `onError` in `router.tsx`
+  navigate for redirects that server functions throw. For a sign-in redirect, they add the
+  return path, skip blockers and clear the cache afterwards.
+  **Gotcha:** `setupRouterSsrQueryIntegration` wraps both caches' `onError` and handles
+  redirects first (`handleRedirects`, on by default), so a custom handler never sees them.
+  The router passes `handleRedirects: false`.
+- **Gotcha: `queryClient.clear()` detaches mounted observers.** A component using
+  `useSuspenseQuery` keeps observing the removed query, so data fetched afterwards under the
+  same key does not re-render it. The workspace switcher therefore removes the other queries
+  and resets the shell query in place (`resetQueries`). It used to show the old workspace name
+  until a reload; an E2E test now covers it.
 - **Developer Tools → Query:** subscribes to the `QueryCache` (throttled with Pacer) and lists
   every query's key, status, observers and data age, with invalidate and refetch buttons.
 

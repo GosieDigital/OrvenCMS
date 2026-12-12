@@ -104,8 +104,9 @@ against an in-memory database with a fixed clock, and `services.test.ts` covers 
   data from the other one.
 - Authors are shared across workspaces as bylines; their entry counts are per workspace.
 
-This is scoping for a demo. There is no authentication, and every request is the seeded owner
-`usr_local`. The OrvenCMS server in this repository has the real tenancy model; see
+This is scoping for a demo. Demo mode has no authentication, and every request is the seeded
+owner `usr_local`. Connected mode signs each visitor in with their own OrvenCMS session
+(`AUTHENTICATION.md`). The OrvenCMS server in this repository has the real tenancy model; see
 `docs/development/tenant-isolation.md` at the repository root.
 
 ## Data
@@ -153,23 +154,24 @@ This is scoping for a demo. There is no authentication, and every request is the
 
 ## Testing
 
-| Layer          | Tool                                   | Where                                                            |
-| -------------- | -------------------------------------- | ---------------------------------------------------------------- |
-| Domain/helpers | Vitest                                 | `src/lib/*.test.ts`, `src/integrations/hotkeys.test.ts`          |
-| Services + SQL | Vitest, in-memory SQLite               | `src/server/services/services.test.ts`                           |
-| Connected mode | Vitest, real SDK over a fake API       | `src/server/orven/*.test.ts`, `src/server/config.server.test.ts` |
-| Live (opt-in)  | Vitest against a local OrvenCMS        | `src/server/orven/orven.live.test.ts`                            |
-| Components     | Vitest + React Testing Library (jsdom) | `src/components/app/*.test.tsx`                                  |
-| End to end     | Playwright (production build)          | `e2e/*.spec.ts`; any browser console error fails a test          |
-| E2E connected  | Playwright against a local OrvenCMS    | `e2e/connected/*.spec.ts` (opt-in)                               |
+| Layer          | Tool                                   | Where                                                                                |
+| -------------- | -------------------------------------- | ------------------------------------------------------------------------------------ |
+| Domain/helpers | Vitest                                 | `src/lib/*.test.ts`, `src/integrations/hotkeys.test.ts`                              |
+| Services + SQL | Vitest, in-memory SQLite               | `src/server/services/services.test.ts`                                               |
+| Connected mode | Vitest, real SDK over a fake API       | `src/server/orven/*.test.ts`, `src/server/config.server.test.ts`                     |
+| Live (opt-in)  | Vitest against a local OrvenCMS        | `src/server/orven/orven.live.test.ts`                                                |
+| Components     | Vitest + React Testing Library (jsdom) | `src/components/app/*.test.tsx`                                                      |
+| End to end     | Playwright (production build)          | `e2e/*.spec.ts`; any browser console error fails a test                              |
+| E2E connected  | Playwright against a local OrvenCMS    | `e2e/connected/*.spec.ts`: sign-in, sessions, organizations, content (opt-in; in CI) |
 
 ## Security notes
 
-- See `SECURITY.md` for the full review. Demo mode needs no secrets; connected mode reads
-  `ORVEN_TOKEN` on the server only. `.env*` and `data/` are git-ignored.
+- See `SECURITY.md` for the full review. Neither mode needs secrets in its configuration.
+  Connected mode keeps each visitor's OrvenCMS session in an HttpOnly cookie that only the
+  server reads. `.env*` and `data/` are git-ignored.
 - All writes are server functions with Zod-validated input. The server decides the workspace
   and the acting user.
 - Upload size and type are enforced on the server, and storage keys are validated.
 - Markdown is rendered by `@tanstack/markdown` without raw HTML passthrough.
-- There is no visitor authentication. Server functions rely on Start's default CSRF
-  middleware (same-origin checks). Do not expose the app on a network.
+- Server functions rely on Start's default CSRF middleware (same-origin checks). Demo mode has
+  no visitor authentication: do not expose it on a network.
