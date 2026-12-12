@@ -302,6 +302,41 @@ describe('known devices (P3-09, SEC-05, SEC-10)', () => {
     await expect(accounts.sessions.login(maria())).rejects.toThrow(AuthenticationError);
   });
 
+  it('keeps a lock that a concurrent burst sets while a known device signs in', async () => {
+    const { accounts, identity, device } = await installed();
+    const reserve = identity.sessions.reserveDeviceAttempt.bind(identity.sessions);
+    const lockedUntil = new Date(Date.now() + 60_000);
+    identity.sessions.reserveDeviceAttempt = async (...args: Parameters<typeof reserve>) => {
+      const result = await reserve(...args);
+      // Other clients lock the account after this request has read it.
+      for (const account of identity.state.accounts.values()) {
+        account.failedLoginCount = LOCKOUT_POLICY.maxFailures;
+        account.lockedUntil = lockedUntil;
+      }
+      return result;
+    };
+    await expect(
+      accounts.sessions.login(maria(), { deviceToken: device.token }),
+    ).resolves.toBeDefined();
+    expect([...identity.state.accounts.values()][0]).toMatchObject({
+      lockedUntil,
+      failedLoginCount: LOCKOUT_POLICY.maxFailures,
+    });
+  });
+
+  it('still unlocks when the attempt that reached the limit had the right password', async () => {
+    const { accounts, identity } = await installed();
+    for (let attempt = 1; attempt < LOCKOUT_POLICY.maxFailures; attempt += 1) {
+      await expect(accounts.sessions.login(maria(WRONG))).rejects.toThrow(AuthenticationError);
+    }
+    // This attempt's reservation sets the lock; its correct password lifts it again.
+    await expect(accounts.sessions.login(maria())).resolves.toBeDefined();
+    expect([...identity.state.accounts.values()][0]).toMatchObject({
+      failedLoginCount: 0,
+      lockedUntil: null,
+    });
+  });
+
   it('never exempts another account: a device belongs to one user', async () => {
     const context = setup();
     const result = await context.accounts.setup.complete(setupInput);

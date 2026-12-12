@@ -211,12 +211,17 @@ export function createAccountRepository(db: OrvenKysely): AccountRepository {
       return row !== undefined;
     },
 
-    recordLoginSuccess: async (userId) => {
-      await db
+    recordLoginSuccess: async (userId, keepLockActiveAt) => {
+      let query = db
         .updateTable('localAccounts')
         .set({ failedLoginCount: 0, lockedUntil: null, updatedAt: new Date() })
-        .where('userId', '=', userId)
-        .execute();
+        .where('userId', '=', userId);
+      if (keepLockActiveAt !== undefined) {
+        query = query.where((eb) =>
+          eb.or([eb('lockedUntil', 'is', null), eb('lockedUntil', '<=', keepLockActiveAt)]),
+        );
+      }
+      await query.execute();
     },
 
     setPassword: async (userId, passwordHash) => {

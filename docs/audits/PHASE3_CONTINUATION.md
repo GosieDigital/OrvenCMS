@@ -375,6 +375,11 @@ flip with timeouts (P3-11, D10). OrvenCMS is **not** production-ready until thos
 - **Compatibility**: additive migration; one extra cookie; the login response is unchanged. No
   open owner decision is involved.
 - **Rollback**: revert the PR; migration `0008` has a `down` that drops `known_devices`.
+- **Follow-up (review info on PR #26)**: the lock check for a known-device sign-in moved into the
+  reset statement (`recordLoginSuccess(userId, keepLockActiveAt)`), so a lock set by a concurrent
+  burst after the request read the account is kept. Untrusted sign-ins still reset
+  unconditionally: the attempt whose own reservation reached the limit and had the right password
+  unlocks the account, as before.
 - **Residual**: a user without a device can still be locked for 15 minutes; the limiter is per
   process (ARC-08); `ORVEN_TRUST_PROXY` must be set behind a proxy.
 
