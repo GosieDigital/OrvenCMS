@@ -50,7 +50,8 @@ function RootDocument({ children }: { children: ReactNode }) {
   const [customHotkeys, setCustomHotkeys] = useState<CustomHotkeys | null>(readCustomHotkeys);
   const platform = Route.useRouteContext({ select: (context) => context.platform });
   // Marks the document interactive once React has hydrated. End-to-end tests wait for it
-  // before pressing keys, since shortcuts only work after hydration.
+  // before clicking. The app shell can hydrate later; tests that press shell shortcuts also
+  // wait for `data-shell-hotkeys` (set by GlobalHotkeys).
   useEffect(() => {
     document.documentElement.dataset.hydrated = 'true';
   }, []);

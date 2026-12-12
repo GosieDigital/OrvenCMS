@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useHotkey } from '@tanstack/react-hotkeys';
 import { useSidebar } from '@/components/ui/sidebar';
@@ -29,6 +30,18 @@ export function GlobalHotkeys() {
   useHotkey(appHotkeys['nav.content'], () => void navigate({ to: '/content' }));
   useHotkey(appHotkeys['nav.media'], () => void navigate({ to: '/media' }));
   useHotkey(appHotkeys['nav.settings'], () => void navigate({ to: '/settings' }));
+
+  // The app layout can hydrate after the document (it waits for the shell query), so
+  // `data-hydrated` alone does not mean these shortcuts exist yet. End-to-end tests wait for
+  // this marker before pressing shell shortcuts. Effects run in order, so it is set after the
+  // `useHotkey` registrations above.
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.shellHotkeys = 'ready';
+    return () => {
+      delete root.dataset.shellHotkeys;
+    };
+  }, []);
 
   return null;
 }

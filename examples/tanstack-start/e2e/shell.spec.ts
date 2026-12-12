@@ -24,6 +24,7 @@ test('sidebar navigation reaches every section', async ({ page }) => {
 test('sequence hotkeys navigate and Mod+K opens the command palette', async ({ page }) => {
   await open(page, '/');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await page.locator('html[data-shell-hotkeys]').waitFor({ state: 'attached' });
 
   await page.keyboard.press('g');
   await page.keyboard.press('c');
