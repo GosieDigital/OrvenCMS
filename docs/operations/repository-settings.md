@@ -75,8 +75,9 @@ to report:
   forever ("Expected") instead of merging;
 - a job without an explicit `name:`, because a rename of the job id would change its check name;
 - a workflow form the line-based reader does not understand: quoted or spaced keys are read as
-  YAML reads them, while flow mappings, merge keys (`<<`) and complex keys (`?`) are reported
-  rather than guessed.
+  YAML reads them, a job key that GitHub does not define (for example an escaped or tagged
+  spelling of `if`) is reported, and so are flow mappings, merge keys (`<<`) and complex keys
+  (`?`).
 
 On the ruleset side, it fails if:
 

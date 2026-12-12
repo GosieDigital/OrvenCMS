@@ -204,6 +204,10 @@ test('workflow changes that could switch a required check off fail', () => {
       /could not be read/,
     ],
     [workflow(['on: { pull_request: { paths: [x] } }'], job), /could not be read/],
+    // Escaped and tagged spellings of if: (second review of #35).
+    [workflow(['on:', '  pull_request:'], [...job, '    "i\\x66": false']), /could not be read/],
+    [workflow(['on:', '  pull_request:'], [...job, '    "\\u0069f": false']), /could not be read/],
+    [workflow(['on:', '  pull_request:'], [...job, '    !!str if: false']), /could not be read/],
   ];
   for (const [text, expected] of probes) {
     assert.match(checkWorkflows([{ file: 'w.yml', text }]).join('\n'), expected, text);

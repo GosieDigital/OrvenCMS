@@ -27,6 +27,34 @@ const GITHUB_ACTIONS_APP_ID = 15368;
 export const OPTIONAL_JOBS = [];
 
 /**
+ * The keys GitHub accepts on a job. Any other key at job level (an escaped,
+ * tagged or otherwise unusual spelling of one of these, a merge key) is
+ * reported instead of guessed: GitHub would reject a truly unknown key, so
+ * this adds no false positives on valid workflows.
+ */
+const JOB_KEYS = new Set([
+  'name',
+  'needs',
+  'runs-on',
+  'if',
+  'permissions',
+  'environment',
+  'concurrency',
+  'outputs',
+  'env',
+  'defaults',
+  'steps',
+  'timeout-minutes',
+  'strategy',
+  'continue-on-error',
+  'container',
+  'services',
+  'uses',
+  'with',
+  'secrets',
+]);
+
+/**
  * One `key: value` line of a block mapping: indentation, the key (quotes
  * removed, so `"if"`, `'if'` and `if :` all read as `if`) and the value with a
  * trailing comment removed. Returns null for anything else (sequence items,
@@ -53,7 +81,8 @@ function mappingLine(line) {
  * request, and each job's id, display name and whether it has a job-level `if:`.
  * Line-based on purpose (no YAML dependency). It fails closed: a form it does
  * not understand (flow mappings, merge keys `<<`, complex keys `?`, anchors on
- * a job, any key under `pull_request:`) is reported, never guessed.
+ * a job, job keys GitHub does not define, any key under `pull_request:`) is
+ * reported, never guessed.
  */
 export function parseWorkflow(text) {
   const jobs = [];
@@ -116,7 +145,7 @@ export function parseWorkflow(text) {
     if (!job || indent < jobIndent) continue;
     keyIndent ??= indent;
     if (indent !== keyIndent) continue;
-    if (!entry || entry.key === '<<') {
+    if (!entry || !JOB_KEYS.has(entry.key)) {
       job.unparsed = true;
       continue;
     }
