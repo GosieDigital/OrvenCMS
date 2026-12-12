@@ -47,3 +47,21 @@ test('theme toggle switches to dark mode', async ({ page }) => {
   await page.getByRole('menuitemradio', { name: 'Dark' }).click();
   await expect(page.locator('html')).toHaveClass(/dark/);
 });
+
+test('demo mode needs no sign-in: the sign-in page sends visitors to the app', async ({ page }) => {
+  await open(page, '/sign-in?reason=expired&redirect=%2Fmedia');
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole('button', { name: /^Account:/ })).toBeVisible();
+  expect((await page.context().cookies()).map((cookie) => cookie.name)).not.toContain(
+    '__Host-orven_showcase_session',
+  );
+});
+
+test('switching workspace updates the header without a reload', async ({ page }) => {
+  await open(page, '/');
+  const switcher = page.locator('header').getByRole('button', { name: 'Harbour & Hearth' });
+  await switcher.click();
+  await page.getByRole('menuitemradio').filter({ hasText: 'Orven Docs' }).click();
+  await expect(page.getByText('Switched to Orven Docs')).toBeVisible();
+  await expect(page.locator('header').getByRole('button', { name: 'Orven Docs' })).toBeVisible();
+});

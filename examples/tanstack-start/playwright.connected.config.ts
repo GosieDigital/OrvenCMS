@@ -2,11 +2,13 @@ import { defineConfig, devices } from '@playwright/test';
 
 const PORT = 3101;
 const apiUrl = process.env.ORVEN_E2E_API_URL;
-const token = process.env.ORVEN_E2E_TOKEN;
+const email = process.env.ORVEN_E2E_EMAIL;
+const password = process.env.ORVEN_E2E_PASSWORD;
 
-if (!apiUrl || !token) {
+if (!apiUrl || !email || !password) {
   throw new Error(
-    'The connected e2e suite needs a running OrvenCMS server: set ORVEN_E2E_API_URL and ORVEN_E2E_TOKEN (see docs/SDK-INTEGRATION.md).',
+    'The connected e2e suite needs a running self-hosted OrvenCMS server and a local account: ' +
+      'set ORVEN_E2E_API_URL, ORVEN_E2E_EMAIL and ORVEN_E2E_PASSWORD (see docs/AUTHENTICATION.md).',
   );
 }
 const host = new URL(apiUrl).hostname;
@@ -18,7 +20,12 @@ if (!['localhost', '127.0.0.1', '::1'].includes(host)) {
 
 /**
  * Connected mode end to end: the production build (React, or Redact with ORVEN_RUNTIME=redact)
- * against a real local OrvenCMS server. The suite creates and deletes its own entry and image.
+ * against a real local OrvenCMS server, signing in as real local accounts. The suite creates and
+ * deletes its own entries and images.
+ *
+ * Every test sends its own `X-Forwarded-For` address, and the showcase runs with
+ * ORVEN_SHOWCASE_TRUST_PROXY=true, so OrvenCMS (which must run with ORVEN_TRUST_PROXY=true)
+ * rate-limits sign-ins per test, as it would per visitor behind a proxy.
  */
 export default defineConfig({
   testDir: './e2e/connected',
@@ -39,7 +46,7 @@ export default defineConfig({
     env: {
       ORVEN_SHOWCASE_MODE: 'connected',
       ORVEN_API_URL: apiUrl,
-      ORVEN_TOKEN: token,
+      ORVEN_SHOWCASE_TRUST_PROXY: 'true',
       ...(process.env.ORVEN_RUNTIME && { ORVEN_RUNTIME: process.env.ORVEN_RUNTIME }),
     },
   },

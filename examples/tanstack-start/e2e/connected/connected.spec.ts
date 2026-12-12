@@ -1,8 +1,10 @@
 import { expect, open, test } from '../fixtures';
+import { API, apiSession, signIn, testAddress } from './session';
 
 /**
- * Connected mode against a real local OrvenCMS server (see playwright.connected.config.ts).
- * Every step goes browser → showcase server function → @orven/sdk → OrvenCMS.
+ * Connected mode against a real local OrvenCMS server (see playwright.connected.config.ts),
+ * signed in as the local owner account. Every step goes browser → showcase server function →
+ * @orven/sdk (as that user) → OrvenCMS.
  */
 /** A 1×1 PNG, generated here so the suite needs no binary fixtures. */
 const PIXEL = Buffer.from(
@@ -15,28 +17,32 @@ const fileName = `e2e-${run}.png`;
 
 /** Removes anything this run created, through the OrvenCMS API, even after a failure. */
 test.afterAll(async () => {
-  const api = process.env.ORVEN_E2E_API_URL ?? '';
-  const headers = { authorization: `Bearer ${process.env.ORVEN_E2E_TOKEN ?? ''}` };
-  const get = async <T>(p: string) => (await (await fetch(`${api}${p}`, { headers })).json()) as T;
-  const { data: orgs } = await get<{ data: { id: string }[] }>('/v1/organizations');
+  const api = await apiSession();
+  const { data: orgs } = await api.get<{ data: { id: string }[] }>('/v1/organizations');
   for (const org of orgs) {
     const base = `/v1/organizations/${org.id}`;
-    const entries = await get<{ data: { id: string; title: string }[] }>(
+    const entries = await api.get<{ data: { id: string; title: string }[] }>(
       `${base}/content/entries?contentType=blogPost&limit=200`,
     );
     for (const entry of entries.data.filter((e) => e.title.startsWith(`E2E post ${run}`))) {
-      await fetch(`${api}${base}/content/entries/${entry.id}`, { method: 'DELETE', headers });
+      await api.call('DELETE', `${base}/content/entries/${entry.id}`);
     }
-    const media = await get<{ data: { id: string; fileName: string }[] }>(
+    const media = await api.get<{ data: { id: string; fileName: string }[] }>(
       `${base}/media?limit=200`,
     );
     for (const asset of media.data.filter((m) => m.fileName === fileName)) {
-      await fetch(`${api}${base}/media/${asset.id}`, { method: 'DELETE', headers });
+      await api.call('DELETE', `${base}/media/${asset.id}`);
     }
   }
+  await api.logout();
 });
 
 test.describe.configure({ mode: 'serial' });
+
+test.beforeEach(async ({ page }) => {
+  await page.setExtraHTTPHeaders({ 'x-forwarded-for': testAddress() });
+  await signIn(page);
+});
 
 test('the shell shows only what OrvenCMS offers', async ({ page }) => {
   await open(page, '/');
@@ -58,6 +64,11 @@ test('upload an image, write a post with Ctrl+S, publish, clean up', async ({ pa
     .locator('input[type=file]')
     .setInputFiles({ name: fileName, mimeType: 'image/png', buffer: PIXEL });
   await expect(page.getByText(fileName)).toBeVisible();
+  const thumbnail = page.locator('li').filter({ hasText: fileName }).locator('img');
+  expect(await thumbnail.getAttribute('src')).toMatch(new RegExp(`^${API}/media/`));
+  await expect
+    .poll(() => thumbnail.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth))
+    .toBe(1);
 
   await open(page, '/orven/content/new?type=blogPost');
   await page.locator('#field-title').fill(title);
@@ -69,7 +80,14 @@ test('upload an image, write a post with Ctrl+S, publish, clean up', async ({ pa
   await page.keyboard.press('ControlOrMeta+s');
   await expect(page).toHaveURL(/\/orven\/content\/[0-9a-f-]{36}$/);
   await expect(page.getByText(/revision 1/)).toBeVisible();
-  await expect(page.locator('aside img')).toBeVisible();
+  // The cover preview loads straight from the OrvenCMS origin (no same-origin proxy): this
+  // needs the API's `Cross-Origin-Resource-Policy: cross-origin` on public media.
+  const cover = page.locator('aside img');
+  await expect(cover).toBeVisible();
+  expect(await cover.getAttribute('src')).toMatch(new RegExp(`^${API}/media/`));
+  await expect
+    .poll(() => cover.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth))
+    .toBe(1);
 
   // Unsupported Markdown is refused on the field, nothing is saved.
   await page.locator('#field-body').fill('# Level one');
@@ -114,6 +132,6 @@ test('a duplicate slug is reported on the slug field', async ({ page }) => {
   await page.locator('#field-title').fill(`${title} dup`);
   await page.locator('#field-body').fill('Text');
   await page.keyboard.press('ControlOrMeta+s');
-  await expect(page.getByText('Slug already in use').first()).toBeVisible();
+  await expect(page.getByText('Another entry already uses this slug.').first()).toBeVisible();
   await expect(page).toHaveURL(/\/orven\/content\/new/);
 });
