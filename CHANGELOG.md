@@ -11,6 +11,13 @@ All notable changes to this project are documented here. The format follows
 - **P3-09 follow-up**: a sign-in from a known device no longer clears an account lock that other
   clients set while that sign-in was in progress; the lock is checked in the same database
   statement that resets the failure count.
+- **CNT-04, unchanged references (P3-16a)**: saving or restoring an entry checks only the
+  references it adds, and publishing only those that are not live yet. A brand or location editor
+  can now edit an entry that an owner linked to media or entries outside their scope; references
+  they add are still checked against what they can read.
+- **P3-06 follow-up (tests only)**: a content service test now fails if any entry write path
+  stops passing the references of its data to the repository, which would silently disable the
+  D7 locks. The in-memory content repository records its writes (`writes`) for such checks.
 - **CNT-10, publishing names the reviewed revision (D12, stage 1)**: publishing a dish without
   `If-Match`, or a content entry without `revision` in the body, still works but is **deprecated**:
   the response carries a `Deprecation` header (RFC 9745) and the server logs one warning per

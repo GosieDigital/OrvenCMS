@@ -97,6 +97,7 @@ test shows that the original behaviour is no longer possible; each record has th
 | SEC-10 | Mitigated (P3-09: equal failure writes, dummy hash at start-up) | `2f3800c` |
 | GAS-03 | Resolved (P3-06, D7: referenced dish delete refused, 409)       | `0f890e3` |
 | CNT-08 | Partially resolved (P3-06, D7: referenced entry delete refused) | `0f890e3` |
+| CNT-04 | Partially resolved (P3-16a: only new references checked)        | P3-16a    |
 
 Owner decisions D1, D2 and D6 are recorded as ADR 0014, 0015 and 0016.
 
@@ -718,6 +719,17 @@ FROM`. FK-side indexes remain open.
 - **Remediation**: validate only new or changed references compared with the stored data; unchanged
   ones pass or warn.
 - **Blocker**: No (significant UX blocker; fix before onboarding brand roles). · **Prior**: M9.
+- **Status (P3-16a)**: Partially resolved. A save or restore checks only references that the
+  stored draft does not already contain, and a publish only those that are not live yet; a
+  reference counts as known only with the same target, id and allowed content types, and known entry
+  references are still held to their field's current content-type rule. A brand
+  editor can therefore edit an entry an owner linked to organization-wide media, while every
+  reference they add is still checked against their read scope (`service.test.ts`, "unchanged
+  references (CNT-04)"; each test fails without the change). Still open: the first publication by a
+  scoped publisher checks all its references against the publisher's read scope, and publish does
+  not check references in published mode (CNT-05, owner decision on fail versus warn). A media
+  reference left dangling by the non-transactional media delete (DB-04, D13) is no longer reported
+  by the next save.
 
 #### CNT-05 · Medium · content / gastronomy
 
@@ -913,8 +925,11 @@ over HTTP`); `tests/integration/src/tenancy.test.ts` (`GAS-02: …`, real server
   repository locks the dish (`FOR UPDATE`) before looking for references, and every content write
   locks the dishes it references (`FOR KEY SHARE`) and fails with 409 if one is gone, so a reference
   added concurrently is never lost. Verified by `referenced-delete.integration.test.ts` (held-lock
-  interleavings both ways, 25-round save/delete races, lock removal makes 4 tests fail), the API
-  test and the real-server `tenancy.test.ts` (409 until the page is deleted). Not covered: stored
+  interleavings both ways, 25-round save/delete races; removing any one of the three locks fails at
+  least one test, as the independent review re-checked), the content service test that every write
+  path (create, save, publish, restore, shared-field sync) passes its references to the repository
+  (dropping them at any of the five call sites fails it), the API test and the real-server
+  `tenancy.test.ts` (409 until the page is deleted). Not covered: stored
   versions of entries are not searched (restoring such a version fails validation instead), and
   unpublishing a referenced dish still drops it from delivery (CNT-05, P3-16).
 
