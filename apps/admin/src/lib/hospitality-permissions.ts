@@ -11,25 +11,26 @@ export type CanAt = (permission: string, resource?: ResourceLocation) => boolean
  * admin from offering actions it would reject.
  */
 
-/** Dishes live at a brand, or organization-wide when `brandId` is null. */
-const dishScope = (dish: Pick<DishDto, 'brandId'>): ResourceLocation => ({
-  brandId: dish.brandId,
-});
-
 export interface DishActions {
   publish: boolean;
   unpublish: boolean;
   delete: boolean;
 }
 
-export function dishActions(canAt: CanAt, dish: DishDto): DishActions {
-  const scope = dishScope(dish);
-  const publish = canAt('dish:publish', scope);
+/**
+ * Dish actions come from the capabilities the server computes for the caller
+ * (P3-07): they include rules the admin cannot see, such as a published
+ * snapshot that still belongs to the dish's previous brand. The admin only
+ * hides "Publish" when there is nothing new to publish.
+ */
+export function dishActions(
+  dish: Pick<DishDto, 'capabilities' | 'status' | 'hasUnpublishedChanges'>,
+): DishActions {
   return {
-    publish: publish && (dish.status !== 'published' || dish.hasUnpublishedChanges),
-    unpublish: publish && dish.status === 'published',
-    // Deleting a dish that has been published takes it offline: also `dish:publish` (GAS-02).
-    delete: canAt('dish:delete', scope) && (dish.publishedVersion === null || publish),
+    publish:
+      dish.capabilities.publish && (dish.status !== 'published' || dish.hasUnpublishedChanges),
+    unpublish: dish.capabilities.unpublish,
+    delete: dish.capabilities.delete,
   };
 }
 

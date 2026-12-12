@@ -5,6 +5,7 @@ import {
   type Dish as DishRecord,
   type GastronomyService,
 } from '@orven/gastronomy';
+import type { TenantContext } from '@orven/permissions';
 import type { Context } from 'hono';
 import type { ApiEnv } from '../env.js';
 import { conflictResponse, errorResponses, preconditionFailedResponse } from '../problem.js';
@@ -31,9 +32,29 @@ import {
 
 const tags = ['Dishes'];
 
-/** Sets the dish revision as a strong ETag (for `If-Match`) and returns the DTO. */
-function withEtag(c: Context, dish: DishRecord) {
-  return withRevisionEtag(c, dish.revision, toDishDto(dish));
+/**
+ * Dish responses carry the caller's capabilities (P3-07), so they depend on
+ * who asks: shared caches must not store them, and clients revalidate. The
+ * ETag is the revision only: if conditional GETs (304) are ever supported,
+ * the validator must also cover the caller's permissions.
+ */
+function privateResponse(c: Context): void {
+  c.header('cache-control', 'private, no-cache');
+  c.header('vary', 'authorization, cookie', { append: true });
+}
+
+/** DTOs with the caller's capabilities, computed by the gastronomy service. */
+async function present(
+  service: GastronomyService,
+  tenant: TenantContext,
+  dishes: readonly DishRecord[],
+) {
+  const capabilities = await service.dishes.capabilities(tenant, dishes);
+  return dishes.map((dish, index) => {
+    const allowed = capabilities[index];
+    if (!allowed) throw new Error('capabilities missing for a dish');
+    return toDishDto(dish, allowed);
+  });
 }
 
 const etag = { ETag: { description: 'The dish revision', schema: { type: 'string' as const } } };
@@ -180,26 +201,36 @@ const restoreDishVersion = createRoute({
 });
 
 export function dishRoutes(service: GastronomyService) {
+  /** Sets the dish revision as a strong ETag (for `If-Match`) and returns the DTO. */
+  const withEtag = async (c: Context<ApiEnv>, dish: DishRecord) => {
+    const [dto] = await present(service, tenantOf(c), [dish]);
+    if (!dto) throw new Error('dish DTO missing');
+    privateResponse(c);
+    return withRevisionEtag(c, dish.revision, dto);
+  };
+
   return new OpenAPIHono<ApiEnv>()
     .openapi(createDish, async (c) => {
       const dish = await service.dishes.create(tenantOf(c), c.req.valid('json'));
-      return c.json(withEtag(c, dish), 201);
+      return c.json(await withEtag(c, dish), 201);
     })
     .openapi(listDishes, async (c) => {
       const { brandId, status, ...pageQuery } = c.req.valid('query');
       const page = await service.dishes.list(tenantOf(c), { brandId, status }, pageQuery);
-      return c.json({ data: page.items.map(toDishDto), nextCursor: page.nextCursor }, 200);
+      const data = await present(service, tenantOf(c), page.items);
+      privateResponse(c);
+      return c.json({ data, nextCursor: page.nextCursor }, 200);
     })
     .openapi(getDish, async (c) => {
       const { dishId } = c.req.valid('param');
-      return c.json(withEtag(c, await service.dishes.get(tenantOf(c), dishId)), 200);
+      return c.json(await withEtag(c, await service.dishes.get(tenantOf(c), dishId)), 200);
     })
     .openapi(updateDish, async (c) => {
       const { dishId } = c.req.valid('param');
       const dish = await service.dishes.update(tenantOf(c), dishId, c.req.valid('json'), {
         expectedRevision: expectedRevision(c.req.valid('header')),
       });
-      return c.json(withEtag(c, dish), 200);
+      return c.json(await withEtag(c, dish), 200);
     })
     .openapi(deleteDish, async (c) => {
       const { dishId } = c.req.valid('param');
@@ -213,14 +244,14 @@ export function dishRoutes(service: GastronomyService) {
       const dish = await service.dishes.publish(tenantOf(c), dishId, {
         expectedRevision: expectedRevision(c.req.valid('header')),
       });
-      return c.json(withEtag(c, dish), 200);
+      return c.json(await withEtag(c, dish), 200);
     })
     .openapi(unpublishDish, async (c) => {
       const { dishId } = c.req.valid('param');
       const dish = await service.dishes.unpublish(tenantOf(c), dishId, {
         expectedRevision: expectedRevision(c.req.valid('header')),
       });
-      return c.json(withEtag(c, dish), 200);
+      return c.json(await withEtag(c, dish), 200);
     })
     .openapi(listDishVersions, async (c) => {
       const { dishId } = c.req.valid('param');
@@ -232,6 +263,6 @@ export function dishRoutes(service: GastronomyService) {
       const dish = await service.dishes.restoreVersion(tenantOf(c), dishId, version, {
         expectedRevision: expectedRevision(c.req.valid('header')),
       });
-      return c.json(withEtag(c, dish), 200);
+      return c.json(await withEtag(c, dish), 200);
     });
 }

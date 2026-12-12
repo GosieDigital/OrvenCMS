@@ -44,3 +44,16 @@ test('ignores comments and non-image YAML keys', () => {
   assert.deepEqual(checkFile('a.yml', '  # image: postgres:16-alpine'), []);
   assert.deepEqual(checkFile('a.yml', '  hero_image: foo'), []);
 });
+
+test('checks the Dockerfile syntax directive and workflow *_IMAGE variables', () => {
+  assert.equal(checkFile('Dockerfile', '# syntax=docker/dockerfile:1.7').length, 1);
+  assert.deepEqual(checkFile('Dockerfile', `# syntax=docker/dockerfile:1.7${DIGEST}`), []);
+  // Only the first line is a parser directive; later comments are ignored.
+  assert.deepEqual(checkFile('Dockerfile', '# hello\n# syntax=docker/dockerfile:1.7'), []);
+  assert.equal(checkFile('ci.yml', '  TRIVY_IMAGE: aquasec/trivy:0.77.0').length, 1);
+  assert.deepEqual(
+    checkFile('ci.yml', `  TRIVY_IMAGE: mirror.gcr.io/aquasec/trivy:0.77.0${DIGEST}`),
+    [],
+  );
+  assert.deepEqual(checkFile('ci.yml', '  hero_image: foo'), []);
+});

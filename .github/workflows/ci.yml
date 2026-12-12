@@ -32,6 +32,7 @@ jobs:
       - run: pnpm check:images
       - run: pnpm check:actions
       - run: pnpm check:ruleset
+      - run: pnpm check:image-exceptions
       - run: pnpm format:check
       - run: pnpm lint
       - run: pnpm typecheck

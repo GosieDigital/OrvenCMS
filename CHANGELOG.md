@@ -18,6 +18,21 @@ All notable changes to this project are documented here. The format follows
     `pnpm --filter @orven/server token --expires` refuses longer lifetimes, and the server refuses
     local tokens without `iat` or issued more than 7 days ago. Re-mint long-lived local tokens.
     Emails in local tokens are still stored as given.
+- **ADM-04 follow-up, dish capabilities (P3-07)**: dish responses and list items gain an additive
+  `capabilities` object (`update`, `publish`, `unpublish`, `delete`, `restoreVersion`) that the
+  server computes for the caller with the same rules it enforces, including ADR 0015's rule that
+  publishing a dish moved to another brand also needs `dish:publish` at the brand of its delivered
+  snapshot. The admin uses it, so it no longer offers actions the server would refuse. Dish
+  responses are now `Cache-Control: private, no-cache`. Existing clients can ignore the field.
+- **OPS-02, OPS-07, DOC-03, Docker CI (P3-03b; decisions D3, D4, D15)**: a new `Docker` workflow
+  builds the server image from digest-pinned `mirror.gcr.io` images (no Docker Hub credentials),
+  runs a compose smoke test (migrations, hardening, setup, login, media, database outage, restart,
+  persistence, no secrets in logs), produces an SPDX SBOM and SLSA provenance, and fails on fixable
+  High or Critical findings from a Trivy image scan. Exceptions live in
+  `infrastructure/docker/image-exceptions.json`; each needs an id, package, reason, owner and an
+  expiry at most 180 days ahead, and an expired one fails CI. The Dockerfile `# syntax=` frontend is
+  now pinned by digest. Nothing is published. The job becomes a required check only once the owner
+  applies the ruleset.
 - **D1/D2, repository protection (P3-00)**: `.github/rulesets/main.json` is the reviewed ruleset for
   `main` (no direct or force pushes, no deletion, linear history, pull requests with resolved
   conversations, squash only, required CI checks bound to GitHub Actions, empty bypass list).
