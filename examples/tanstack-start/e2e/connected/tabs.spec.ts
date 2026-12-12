@@ -171,3 +171,33 @@ test('F8: without the broadcast, the server still refuses the stale tab', async 
     await api.logout();
   }
 });
+
+test("F8: a stale tab's sign-out does not end another account's session", async ({
+  page,
+  context,
+}) => {
+  test.skip(!VIEWER, 'Set ORVEN_E2E_VIEWER_EMAIL and ORVEN_E2E_VIEWER_PASSWORD for this test.');
+  if (!VIEWER) return;
+  // No BroadcastChannel: tab 1 never hears that tab 2 signed in as someone else.
+  await context.addInitScript(() => {
+    Reflect.deleteProperty(window, 'BroadcastChannel');
+  });
+  const tab2 = await secondTab(context, '/sign-in');
+  await signIn(page, OWNER);
+  await submitSignIn(tab2, VIEWER);
+  // Tab 1 has not noticed.
+  await expect(page).not.toHaveURL(/\/(session-changed|sign-in)/);
+
+  // Tab 1 still shows the owner and asks to sign out. The server sees the owner as the tab's
+  // user and the viewer in the cookie, and refuses without revoking anything.
+  await page.getByRole('button', { name: /^Account:/ }).click();
+  await page.getByRole('menuitem', { name: /sign out/i }).click();
+  await expect(page).toHaveURL(/\/session-changed\?reason=account$/);
+
+  // The viewer is still signed in, in tab 2 and after a reload.
+  await tab2.reload();
+  await tab2.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+  await expect(tab2).not.toHaveURL(/\/sign-in/);
+  await tab2.getByRole('button', { name: /^Account:/ }).click();
+  await expect(tab2.getByRole('menu').getByText(VIEWER.email)).toBeVisible();
+});

@@ -60,7 +60,9 @@ browser ──(showcase cookie, same origin)──▶ showcase server ──(Orv
    and mutations alike. After signing in again, the visitor returns to the page. Exception: while
    the connected editor has unsaved changes, it takes the redirect itself and shows a sign-in
    dialog over the page (email fixed to the tab's account). The draft stays in memory only, and
-   the failed save is retried if OrvenCMS returns the same user id (F5, `SECURITY.md`).
+   the failed save is retried if OrvenCMS returns the same user id (F5, `SECURITY.md`). A failed
+   publish is never retried by itself: after signing in, the editor asks "Publish now?" and only
+   an explicit confirmation sends a new publish request, which the server checks again.
 5. **Sign-out** (`signOutFn`): calls `auth.logout`, which revokes the session in OrvenCMS. The
    showcase cookies are deleted even if the API was unreachable, and the UI clears the query
    cache.
@@ -98,14 +100,14 @@ itself all fall back to `/`.
 
 ### Configuration
 
-| Variable                               | Default   | Meaning                                                                                                                                   |
-| -------------------------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `ORVEN_SHOWCASE_COOKIE_SECURE`         | `true`    | `false` drops `Secure` and the `__Host-` prefix, for plain HTTP on a host other than localhost. Refused in production.                    |
-| `ORVEN_SHOWCASE_TRUSTED_PROXIES`       | empty     | Reverse proxies (IP addresses, CIDR ranges) whose `X-Forwarded-For` is read, walked from the right. `/0` and invalid entries are refused. |
-| `ORVEN_SHOWCASE_TRUST_PROXY`           | (removed) | `true` is refused: list the proxies in `ORVEN_SHOWCASE_TRUSTED_PROXIES`. `false` is accepted and does nothing.                            |
-| `ORVEN_SHOWCASE_SIGNIN_LIMIT`          | `5`       | Failed sign-ins per visitor address and window before the showcase stops calling OrvenCMS (1 to 1000).                                    |
-| `ORVEN_SHOWCASE_SIGNIN_WINDOW_SECONDS` | `900`     | The pre-limit window (60 to 86400 seconds).                                                                                               |
-| `ORVEN_TOKEN`                          | (removed) | Setting it is a configuration error. Connected mode has no shared identity.                                                               |
+| Variable                               | Default   | Meaning                                                                                                                                                                                                                    |
+| -------------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ORVEN_SHOWCASE_COOKIE_SECURE`         | `true`    | `false` drops `Secure` and the `__Host-` prefix, for plain HTTP on a host other than localhost. Refused in production.                                                                                                     |
+| `ORVEN_SHOWCASE_TRUSTED_PROXIES`       | empty     | Reverse proxies (IP addresses, CIDR ranges) whose `X-Forwarded-For` is read, walked from the right. `/0`, ranges wider than /8 (IPv4) or /16 (IPv6), IPv6 ranges covering `::ffff:0:0/96` and invalid entries are refused. |
+| `ORVEN_SHOWCASE_TRUST_PROXY`           | (removed) | `true` is refused: list the proxies in `ORVEN_SHOWCASE_TRUSTED_PROXIES`. `false` is accepted and does nothing.                                                                                                             |
+| `ORVEN_SHOWCASE_SIGNIN_LIMIT`          | `5`       | Failed sign-ins per visitor address and window before the showcase stops calling OrvenCMS (1 to 1000).                                                                                                                     |
+| `ORVEN_SHOWCASE_SIGNIN_WINDOW_SECONDS` | `900`     | The pre-limit window (60 to 86400 seconds).                                                                                                                                                                                |
+| `ORVEN_TOKEN`                          | (removed) | Setting it is a configuration error. Connected mode has no shared identity.                                                                                                                                                |
 
 Browsers treat `http://localhost` as a secure context, so the default `Secure` cookie works in
 local development without HTTPS.

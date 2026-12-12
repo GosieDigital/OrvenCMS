@@ -31,37 +31,86 @@ register); those are different decisions.
 
 ## 2. Phase 3 task status
 
-| Task   | Findings                                                | State                                                                                                                                                                | Depends on | Owner decision        |
-| ------ | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | --------------------- |
-| P3-00  | OPS-15                                                  | **Blocked** (owner action, not a PR)                                                                                                                                 | —          | D1, D2                |
-| P3-01  | register, DOC-01, ARC-11                                | Completed (`ef0333a`)                                                                                                                                                | —          | —                     |
-| P3-02  | OPS-03, ARC-01                                          | Completed in part (`2d5e076`); CodeQL, CODEOWNERS, `pnpm audit` step and Turbo `transit` not done                                                                    | —          | — (CodeQL: none)      |
-| P3-03a | OPS-07                                                  | Completed (`952d583`)                                                                                                                                                | —          | —                     |
-| P3-03b | OPS-02, DOC-03                                          | Completed (`78350dc`); a required check once the owner imports the ruleset                                                                                           | P3-02      | D3, D4, D15 (decided) |
-| P3-04  | OPS-09                                                  | Completed (`856792c`)                                                                                                                                                | —          | —                     |
-| P3-05a | DB-01                                                   | Completed (`43ca2fc`)                                                                                                                                                | —          | —                     |
-| P3-05b | CNT-10                                                  | Stage 1 in review (deprecation signal, SDK, docs, tests; section 12); stage 2 after the migration window                                                             | P3-05a     | D12                   |
-| P3-06  | GAS-03, CNT-08 (CNT-04, CNT-05 later)                   | Completed (`0f890e3`): referenced dish/entry delete → 409, no cascade, row-lock protocol (see section 11)                                                            | —          | D7 (decided)          |
-| P3-07  | ADM-04, ADM-05, ADM-06                                  | Completed (`985d094`); residual gap (section 6) closed by server-computed dish capabilities (P3-07b, `621456e`)                                                      | —          | —                     |
-| P3-08  | SEC-07, SEC-11, SEC-16 (part)                           | Completed (`ad2e1bb`): unverified IdP email cleared, reserved issuer refused, local tokens capped at 7 days                                                          | —          | —                     |
-| P3-09  | SEC-05, SEC-10                                          | Completed (`2f3800c`): known-device exemption from lockout and per-IP limit, failures-only IP limiter, equal failure writes, dummy hash at start-up (see section 10) | —          | —                     |
-| P3-10a | DB-04 (media two-phase delete)                          | **Blocked**                                                                                                                                                          | —          | D13                   |
-| P3-10b | orphan reconciliation                                   | **Blocked**                                                                                                                                                          | P3-10a     | D14                   |
-| P3-11  | ARC-08, PERF-01, OPS-08, OPS-12, OPS-14, SEC-14, DOC-02 | **Blocked**                                                                                                                                                          | P3-03b     | D10                   |
-| P3-12  | OPS-06, OPS-13, OPS-05, DB-08                           | **Blocked**                                                                                                                                                          | P3-03b     | D9                    |
-| P3-13  | CNT-06 (interim)                                        | **Blocked**                                                                                                                                                          | —          | D6                    |
-| P3-14  | ARC-07 (snapshot part)                                  | Completed (`f550fd5`)                                                                                                                                                | —          | —                     |
-| P3-15  | OPS-10                                                  | **Blocked**                                                                                                                                                          | P3-11      | D8                    |
-| P3-16  | CNT-04, CNT-05                                          | Not started                                                                                                                                                          | P3-06      | (via D7)              |
-| P3-17  | DB-06 (RESTRICT FKs, guard test)                        | Not started                                                                                                                                                          | P3-10a     | (via D13)             |
+| Task   | Findings                                                | State                                                                                                                                                                                          | Depends on | Owner decision        |
+| ------ | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | --------------------- |
+| P3-00  | OPS-15                                                  | **In part**: D1 ruleset active on `main` (read back, section 15); D1 merge settings and all of D2 not applied                                                                                  | —          | D1, D2                |
+| P3-01  | register, DOC-01, ARC-11                                | Completed (`ef0333a`)                                                                                                                                                                          | —          | —                     |
+| P3-02  | OPS-03, ARC-01                                          | Completed in part (`2d5e076`); CodeQL, CODEOWNERS, `pnpm audit` step and Turbo `transit` not done                                                                                              | —          | — (CodeQL: none)      |
+| P3-03a | OPS-07                                                  | Completed (`952d583`)                                                                                                                                                                          | —          | —                     |
+| P3-03b | OPS-02, DOC-03                                          | Completed (`78350dc`); a required check once the owner imports the ruleset                                                                                                                     | P3-02      | D3, D4, D15 (decided) |
+| P3-04  | OPS-09                                                  | Completed (`856792c`)                                                                                                                                                                          | —          | —                     |
+| P3-05a | DB-01                                                   | Completed (`43ca2fc`)                                                                                                                                                                          | —          | —                     |
+| P3-05b | CNT-10                                                  | Stage 1 completed (`29f6094`: deprecation signal, SDK, docs, tests; section 12); stage 2 after the migration window                                                                            | P3-05a     | D12                   |
+| P3-06  | GAS-03, CNT-08 (CNT-04, CNT-05 later)                   | Completed (`0f890e3`; test follow-up `4e1a612`): referenced dish/entry delete → 409, no cascade, row-lock protocol (see section 11)                                                            | —          | D7 (decided)          |
+| P3-07  | ADM-04, ADM-05, ADM-06                                  | Completed (`985d094`); residual gap (section 6) closed by server-computed dish capabilities (P3-07b, `621456e`)                                                                                | —          | —                     |
+| P3-08  | SEC-07, SEC-11, SEC-16 (part)                           | Completed (`ad2e1bb`): unverified IdP email cleared, reserved issuer refused, local tokens capped at 7 days                                                                                    | —          | —                     |
+| P3-09  | SEC-05, SEC-10                                          | Completed (`2f3800c`; follow-up `1fb12a4`): known-device exemption from lockout and per-IP limit, reserve-and-refund IP limiter, equal failure writes, dummy hash at start-up (see section 10) | —          | —                     |
+| P3-10a | DB-04 (media two-phase delete)                          | **Blocked**                                                                                                                                                                                    | —          | D13                   |
+| P3-10b | orphan reconciliation                                   | **Blocked**                                                                                                                                                                                    | P3-10a     | D14                   |
+| P3-11  | ARC-08, PERF-01, OPS-08, OPS-12, OPS-14, SEC-14, DOC-02 | **Blocked**                                                                                                                                                                                    | P3-03b     | D10                   |
+| P3-12  | OPS-06, OPS-13, OPS-05, DB-08                           | **Blocked**                                                                                                                                                                                    | P3-03b     | D9                    |
+| P3-13  | CNT-06 (interim)                                        | **Blocked**                                                                                                                                                                                    | —          | D6                    |
+| P3-14  | ARC-07 (snapshot part)                                  | Completed (`f550fd5`)                                                                                                                                                                          | —          | —                     |
+| P3-15  | OPS-10                                                  | **Blocked**                                                                                                                                                                                    | P3-11      | D8                    |
+| P3-16  | CNT-04, CNT-05                                          | P3-16a (CNT-04) completed (`07231e7`, section 13); CNT-05 waits for an owner decision (fail or warn at publish)                                                                                | P3-06      | (via D7)              |
+| P3-17  | DB-06 (RESTRICT FKs, guard test)                        | Not started                                                                                                                                                                                    | P3-10a     | (via D13)             |
 
 Dependency maintenance in this continuation (not Phase 3 tasks), each independently reviewed and
 merged: PR #18 `43627fe` (keep `@types/node` on the runtime major, replaces #13), PR #19 `1f12bc4`
 (actions group, replaces #10), PR #20 `2d3f519` (hono 5.0.1, replaces #11). See section 7.
 
+### PR ledger, 2026-12-12 (verified from GitHub)
+
+Source: `GET pulls?state=closed` (`head.sha`, `merge_commit_sha`, `merged_at`) and
+`GET commits/{sha}/check-runs` on each squash commit, read on 2026-12-12. Rows are in merge order,
+which is not number order (#27 merged before #26, #31–#33 before #30).
+
+Every merge call passed the approved head as `sha`, so GitHub merged only that exact commit. The
+head is the approved commit, and the squash commit is a new commit on `main` that GitHub created.
+
+**No PR has a GitHub review or comment.** Every APPROVE and every REQUEST CHANGES came from the independent Orven-PR-Reviewer,
+an AI reviewer in a separate session with no GitHub identity. Its verdicts are recorded only in
+that session and in this document. They are not GitHub approvals, and no ruleset enforced them
+(section 1 of `docs/operations/repository-settings.md`).
+
+| PR  | Merged (UTC) | Approved head | Earlier reviewed heads (verdict APPROVE unless noted)                     | Squash commit | CI on the squash commit                        |
+| --- | ------------ | ------------- | ------------------------------------------------------------------------- | ------------- | ---------------------------------------------- |
+| #22 | 08:55        | `9243972`     | `7da36d3` (changes requested)                                             | `c757803`     | 3/3 success (the Docker job did not exist yet) |
+| #23 | 09:15        | `0f6f72b`     | `bf7e0e0`                                                                 | `78350dc`     | 4/4 success                                    |
+| #24 | 09:22        | `0563074`     | `0ddf803`                                                                 | `621456e`     | 4/4 success                                    |
+| #25 | 09:28        | `ce19731`     | `0ce5538`                                                                 | `ad2e1bb`     | 4/4 success                                    |
+| #27 | 09:52        | `d917d8a`     | —                                                                         | `0f890e3`     | 4/4 success                                    |
+| #26 | 09:57        | `64ebb9d`     | `4e08a43` (changes requested), `eb740e3` (changes requested), `a982565`   | `2f3800c`     | 4/4 success                                    |
+| #28 | 10:02        | `e58c6c5`     | `aac2fa0`                                                                 | `29f6094`     | 3 success, quality job cancelled (see below)   |
+| #31 | 10:06        | `3302f2b`     | `f1a3bff`                                                                 | `4e1a612`     | 4/4 success                                    |
+| #32 | 10:12        | `c7d9faa`     | `9996997`                                                                 | `07231e7`     | 4/4 success                                    |
+| #33 | 10:17:02     | `b39f95f`     | `ff7e030`                                                                 | `1fb12a4`     | 4/4 cancelled (see below)                      |
+| #30 | 10:17:35     | `a38dad9`     | `2e1ece9` (changes requested), `4ef0fde`, `6bf8826`, `6fb229c`            | `5b24ea7`     | 4/4 success                                    |
+| #34 | 10:25        | `dec16c1`     | `8c31146` (`2625f7b` was an intermediate commit, not reviewed on its own) | `4a3f3d8`     | 4/4 success                                    |
+
+**Cancelled runs.** CI cancels a running `main` build when a newer commit lands on `main`
+(`concurrency: cancel-in-progress`).
+
+- The quality job on `29f6094` (#28) was cancelled. `4e1a612` (#31), which contains `29f6094`, ran
+  it successfully.
+- All four jobs on `1fb12a4` (#33) were cancelled 33 seconds later by `5b24ea7` (#30), which
+  contains `1fb12a4` and passed all four jobs.
+
+No failed run was re-run to obtain green. Before every merge, all four checks also passed on the
+approved head itself.
+
+**Correction.** The final report of the previous session said that ten PRs were merged, but its
+table listed eight. #24 and #25 were missing, although both had been merged after approval (see the
+table). #22 and #23 were merged earlier in the same session.
+
 ## 3. Owner decision register
 
 Only the owner can take these decisions. Nothing in this continuation applies or prejudges them.
+
+`DECISION_PACKAGE.md` (2026-12-12) puts the open decisions D6, D8, D9, D10, D13 and D14 in priority
+order by release impact. For each it gives code paths, migration risks, the cost of delay and
+acceptance criteria. It also has a short brief on CNT-05 and the evidence needed before D12 stage 2
+may start. It decides nothing.
 
 ### D1 – Branch ruleset and who approves (blocks P3-00)
 
@@ -183,6 +232,192 @@ deleting a dish or content entry that other content references (recommended, con
 delete), or warn and allow? Without it GAS-03 stays open: deleting a dish that live pages reference
 silently drops it from delivery and makes drafts unsaveable.
 
+### Open decisions: briefs for D6, D8, D9, D10, D13 and D14
+
+These six decisions are **open**. The briefs below prepare them; they do not take them. Until the
+owner records a decision (here and in `PHASE3_EXECUTION_PLAN.md` section 9), no code that commits
+to one of them is merged. Each brief says what can still be done without the decision.
+
+### D6 – Reject nested `access` in content schemas (CNT-06 interim; blocks P3-13)
+
+- **Question**: as an interim fix for CNT-06, should schema registration refuse `access` in the
+  positions where it is accepted but not enforced (listed below), until recursive enforcement
+  exists?
+- **Current behaviour**: `definitions.ts` accepts `access: { update: '<permission>' }` on any field;
+  `registry.ts` only checks that the permission exists. `checkFineGrainedAccess`
+  (`content/src/service/service.ts`) compares old and new values and **enforces** `access` on:
+  - the top-level fields of a content type (a top-level group, component or array with `access`
+    is enforced as a whole, because any change inside it changes its value);
+  - the top-level fields of each dynamic-zone block, including when the block is added, removed or
+    retyped; the block-level `permission` is enforced as well.
+
+  It does **not** enforce `access` declared on a field nested inside a group, component, array or
+  repeatable component, at any depth, whether that container sits in the content type or in a
+  block. That declaration is accepted and silently ignored: an editor without the named permission
+  can change the value (register CNT-06, reproduced). No built-in schema uses `access` in those
+  positions today. No test pins the enforced boundary yet (block-field enforcement is read from the
+  code).
+
+- **Alternatives**:
+  - (a) Reject at registration (seal time), with an error naming the field path, `access` in exactly
+    the unenforced positions above. Content-type and block top-level fields keep their `access`.
+    Smallest change; turns a silent bypass into a startup error.
+  - (b) Enforce `access` recursively (objects, components, blocks; arrays need stable item ids
+    first). The complete fix, but larger, and array semantics need design.
+  - (c) Accept with a startup warning and document the limitation. The bypass stays.
+  - (d) Leave as is.
+- **Recommendation (from the assessment)**: (a) now, (b) later as product work.
+- **Security**: (a) and (b) close the bypass; (c) and (d) keep an authorization bypass for any
+  third-party schema that relies on nested `access`.
+- **Compatibility**: (a) is breaking for a plugin or local schema that declares `access` in one of
+  the unenforced positions: the server refuses to start until the schema is changed (move the flag
+  to the enclosing top-level field, or remove it). Only for those positions does removing the flag
+  change no effective permission, because it is ignored today. `access` on content-type and block
+  top-level fields is enforced and must stay; the error message and the CHANGELOG entry must say
+  so, so that nobody removes an enforced check.
+- **Effort**: (a) small (registry check, tests, docs); (b) medium to large.
+- **If not decided**: CNT-06 stays Medium and open; the content guide must keep warning that nested
+  `access` is not enforced.
+- **Without the decision**: documentation of the limitation, and tests that pin today's boundary
+  (enforced on content-type and block top-level fields, ignored deeper), can be added; neither
+  rejects anything.
+- **Blocks**: P3-13.
+
+### D8 – Observability stack (OPS-10; blocks P3-15)
+
+- **Question**: which metrics/tracing interface does the server ship, and is error reporting
+  built in?
+- **Current behaviour**: structured JSON logs with redaction, validated request IDs, liveness and
+  readiness probes. No metrics, no traces, no error-reporting hook. Request IDs do not reach
+  database queries or plugins.
+- **Alternatives**:
+  - (a) OpenTelemetry SDK (HTTP, `pg` instrumentation), OTLP exporter, off unless configured;
+    optional Prometheus exporter for metrics.
+  - (b) Prometheus `/metrics` only (no traces); must not be served on the public listener without
+    protection.
+  - (c) A vendor-neutral error-reporting hook (callback/port) with no provider bundled, alone or
+    combined with (a) or (b).
+  - (d) Logs only; document log-based monitoring.
+- **Recommendation (from the assessment)**: (a) with the optional Prometheus exporter; error
+  reporting through a hook, no bundled provider.
+- **Security**: any metrics endpoint must not be public (separate port or authentication); traces
+  and error reports must reuse the log redaction (no tokens, passwords, cookies, preview secrets);
+  sending telemetry to a third party is an operator choice and must be off by default.
+- **Operations / compatibility**: new optional environment variables (Zod config, `.env.example`);
+  dependency footprint (OpenTelemetry packages) and image size; no behaviour change when disabled.
+- **Effort**: medium.
+- **If not decided**: OPS-10 stays open; a single self-hosted node is still operable with logs and
+  probes (not a release blocker for that case; blocker for hosted/cloud, per the register).
+- **Without the decision**: passing the request ID to plugins and into database error logs is
+  independent of D8 and can be done.
+- **Blocks**: P3-15 (which also depends on P3-11).
+
+### D9 – Backup targets: RPO/RTO, retention, PITR (OPS-13; blocks P3-12)
+
+- **Question**: which recovery targets does the project document and test for self-hosted
+  deployments, and is point-in-time recovery (PITR) part of the baseline?
+- **Current behaviour**: `docs/guides/docker-deployment.md` documents manual `pg_dump`/`pg_restore`
+  and a media `tar` stream, exercised manually once. No schedule, no retention, no WAL/PITR
+  guidance, no consistent database + media snapshot, no restore drill in CI.
+- **Alternatives**:
+  - (a) Baseline RPO ≤ 24 h / RTO ≤ 4 h: a scheduled daily `pg_dump` and media archive, a documented
+    retention (for example 7 daily, 4 weekly), a scripted restore and a recorded restore drill.
+  - (b) (a) plus PITR guidance (WAL archiving, for example with a PostgreSQL backup tool) for
+    operators that need an RPO below 24 h.
+  - (c) Leave targets to the operator; document only the mechanisms.
+- **Recommendation (from the assessment)**: (a) as the documented baseline; (b) as optional
+  guidance.
+- **Integrity**: the database and media must be backed up so they restore consistently (database
+  first, then media, or a quiesced window); a restore must not resurrect deleted media or lose
+  uploads silently. The mandate requires an actual restore test for any backup change.
+- **Operations**: schedule and retention need disk space; dumps contain personal data and password
+  hashes (encrypt at rest, restrict access); the drill takes about an hour to script and record.
+- **Effort**: small to medium for (a); medium for (b).
+- **If not decided**: release criterion 7 (restore drill with the RPO/RTO from D9) stays unmet.
+- **Without the decision**: none of P3-12's acceptance can be met, because the drill is measured
+  against the targets.
+- **Blocks**: P3-12, release criterion 7.
+
+### D10 – Rate-limit store and reverse-proxy responsibility (ARC-08; blocks P3-11)
+
+- **Question**: for multi-replica deployments, where do rate-limit counters live, and is
+  denial-of-service protection for unauthenticated routes delegated to the reverse proxy?
+- **Current behaviour**: the limiter is in-process (per replica, reset on restart) and covers login,
+  setup and password change; all three limits multiply with the number of replicas (before P3-09
+  the per-email login limit was in-process too). Account lockout and known-device counters (P3-09)
+  live in PostgreSQL and are shared across replicas. Public delivery, `/preview`, `/media/*`, uploads and the
+  authenticated API have no application limit.
+- **Alternatives**:
+  - (a) Document required proxy/edge limits now (with examples for common proxies); keep the
+    in-process limiter; add a limiter port with a PostgreSQL store later.
+  - (b) Limiter port with a PostgreSQL store now (no new infrastructure; write load per counted
+    request).
+  - (c) Limiter port with a Redis store (new mandatory or optional dependency for multi-replica
+    deployments).
+  - (d) Single replica only, documented.
+- **Recommendation (from the assessment)**: (a) now, PostgreSQL-backed store later.
+- **Security**: with more than one replica, per-IP login limits multiply by the replica count
+  (account lockout does not, because it is in PostgreSQL); unauthenticated delivery can be used to
+  load the database (PERF-01) unless a proxy limits it.
+- **Operations**: (a) shifts responsibility to the operator and must be stated in the deployment
+  guide; (c) adds a service to run and secure; (b) adds database writes.
+- **Effort**: (a) small (documentation); (b) medium; (c) medium plus operations.
+- **If not decided**: ARC-08 stays open; multi-replica deployments have weaker per-IP limits than
+  documented for a single node.
+- **Without the decision**: PERF-01's column projection is independent of D10 and can be done.
+- **Blocks**: P3-11 (and P3-15, which depends on it).
+
+### D13 – Media delete as a two-phase tombstone (DB-04c, DB-06; blocks P3-10a)
+
+- **Question**: change the **existing** media delete into the two-phase workflow of
+  `PHASE3_EXECUTION_PLAN.md` section 6 (mark `deleting`, delete the file, delete the row)?
+- **Current behaviour**: the row is deleted first, then the file. If the file delete fails the
+  client gets 500 after the row is gone, and the orphaned file stays publicly served (`/media/*`
+  never consults the database, MED-01).
+- **Alternatives**:
+  - (a) Two-phase tombstone: a failed file removal leaves the asset in `deleting`, hidden from lists
+    and unreferenceable, and returns 503 "deletion pending; retry"; a retry or reconciliation
+    finishes it.
+  - (b) File first, then row: a failed row delete leaves a row pointing at a missing file (broken
+    image in content) instead of an orphan.
+  - (c) Keep today's order; rely on reconciliation (P3-10b) to find orphaned files.
+- **Recommendation (from the plan)**: (a).
+- **Integrity / security**: (a) makes every step retryable and never leaves an unknown orphan; (c)
+  keeps public orphans until reconciliation runs.
+- **Compatibility**: (a) adds an additive migration (`deletion_requested_at`; note the next free
+  migration number, since `0008` is used by known devices in P3-09), a new 503 response on the
+  delete route (OpenAPI, SDK, admin message), and list filtering. The down migration must refuse
+  while rows are in `deleting`.
+- **Effort**: medium.
+- **If not decided**: DB-04(c) and DB-06 (media part) stay open; orphans need manual cleanup.
+- **Without the decision**: nothing of P3-10a; P3-10b report-only mode depends on its state model
+  only for class (a) (rows stuck in `deleting`).
+- **Blocks**: P3-10a, P3-10b, P3-17 (sequenced after P3-10a).
+
+### D14 – Orphan reconciliation may delete files (blocks P3-10b apply mode)
+
+- **Question**: may `orven media reconcile` delete stored files, and under which safeguards?
+- **Current behaviour**: there is no reconciliation tool. Orphaned files (no row) stay on disk or in
+  the bucket and are publicly served.
+- **Alternatives**:
+  - (a) Report-only by default; deletion only with an explicit `--apply`, only for files without a
+    row that are older than a grace period (default 24 h, so in-flight uploads are never touched),
+    with a dry-run listing first.
+  - (b) Report-only, never delete; operators remove files by hand.
+  - (c) Delete automatically on a schedule.
+- **Recommendation (from the plan)**: (a).
+- **Integrity**: this is a new deletion capability. Risks: deleting a file whose row was created
+  after the listing (mitigated by the grace period and a re-check per file), or a file of another
+  deployment sharing the same bucket prefix (must be documented: the prefix belongs to one
+  deployment). Restoring from a backup with a newer media volume than database would make files look
+  orphaned; the runbook must say to reconcile only after a consistent restore.
+- **Operations**: needs an optional `list(prefix)` on the storage adapter (local and S3); third-party
+  adapters keep compiling and get report-unavailable.
+- **Effort**: medium (CLI, adapter listing, integration tests per class).
+- **If not decided**: report-only reconciliation can still ship (it deletes nothing); `--apply`
+  cannot.
+- **Blocks**: P3-10b apply mode only.
+
 ## 4. P3-03b design – Docker job in CI
 
 Goal: every PR proves that the image builds, starts with the hardened compose settings, migrates,
@@ -262,8 +497,9 @@ Migration strategy (D12 alternative (a)):
 
 - **Release N** (non-breaking): the OpenAPI schema keeps `revision` optional but documents it as
   "required from release N+1"; a missing revision still publishes, the response carries
-  a `Deprecation` header (RFC 9745: the deprecation date as `@<unix seconds>`) and a `Link` to the CHANGELOG, and the server logs one warning per
-  organization and process (no token or user data in the message). The SDK signature makes
+  a `Deprecation` header (RFC 9745: the deprecation date as `@<unix seconds>`) and a `Link` to
+  the migration notes (`docs/guides/publish-revision-migration.md`), and after a successful publish
+  the server logs one warning per organization and process (no token or user data in the message). The SDK signature makes
   `revision` required (a TypeScript-level break for SDK users, called out in the CHANGELOG). Tests:
   API test for the header, SDK type test (`@ts-expect-error` on a call without revision).
 - **Release N+1** (breaking): schema `required: true`, `z.object({ revision: z.int().min(1) })`;
@@ -362,8 +598,9 @@ flip with timeouts (P3-11, D10). OrvenCMS is **not** production-ready until thos
 - **After**: a successful sign-in sets a known-device cookie (token hashed in `known_devices`,
   migration `0008`, 30 days, at most 10 per user). Attempts with a valid device of that account skip
   the account lock and the per-IP limiter; 5 wrong passwords revoke the device; password change and
-  operator reset revoke all devices. All other clients keep the per-IP limit (failures only) and
-  the 10-failure / 15-minute lock. The per-email limiter is removed.
+  operator reset revoke all devices. All other clients keep the per-IP limit (reserve and refund:
+  only failures use up the budget) and the 10-failure / 15-minute lock. The per-email limiter is
+  removed.
 - **Concurrency** (review finding H1): each budget is reserved before the password check in one
   atomic step (per IP: an in-process counter with a refund on success; account and device: an
   `UPDATE … RETURNING` that refuses once the limit is reached), so concurrent bursts are bounded
@@ -375,6 +612,11 @@ flip with timeouts (P3-11, D10). OrvenCMS is **not** production-ready until thos
 - **Compatibility**: additive migration; one extra cookie; the login response is unchanged. No
   open owner decision is involved.
 - **Rollback**: revert the PR; migration `0008` has a `down` that drops `known_devices`.
+- **Follow-up (review info on PR #26)**: the lock check for a known-device sign-in moved into the
+  reset statement (`recordLoginSuccess(userId, keepLockActiveAt)`), so a lock set by a concurrent
+  burst after the request read the account is kept. Untrusted sign-ins still reset
+  unconditionally: the attempt whose own reservation reached the limit and had the right password
+  unlocks the account, as before.
 - **Residual**: a user without a device can still be locked for 15 minutes; the limiter is per
   process (ARC-08); `ORVEN_TRUST_PROXY` must be set behind a proxy.
 
@@ -410,8 +652,9 @@ flip with timeouts (P3-11, D10). OrvenCMS is **not** production-ready until thos
   stage 2, stale → 412); content publish names it in the body (missing → 400 in stage 2, stale →
   409). Two stages: stage 1 signals, stage 2 enforces after the migration period.
 - **Stage 1 (this change)**: a publish without a revision still publishes. The response carries
-  `Deprecation: @1797033600` (2026-12-12, RFC 9745) and the server logs one warning per organization
-  and kind (`kind`, `organizationId`; no user or token data). With a revision nothing changes. The
+  `Deprecation: @1797033600` (2026-12-12, RFC 9745) and a `Link` with `rel="deprecation"` to
+  `docs/guides/publish-revision-migration.md`. After the publish succeeds, the server logs one
+  warning per organization and kind (`kind`, `organizationId`; no user or token data). With a revision nothing changes. The
   OpenAPI descriptions say the revision will be required. The SDK's `publish` for dishes and
   entries requires `{ revision }` (a TypeScript-level break for SDK users, in the CHANGELOG). The
   admin already sends the revision. Other dish writes (update, delete, unpublish, restore) keep the
@@ -427,3 +670,126 @@ flip with timeouts (P3-11, D10). OrvenCMS is **not** production-ready until thos
 - **Stage 2 (later PR)**: content `revision` required (`400` problem+json when missing), dish
   publish without `If-Match` → `428 Precondition Required`; OpenAPI snapshot shows the change.
 - **Rollback**: stage 1 is additive (header, log, SDK types); revert the PR.
+
+## 13. P3-16a design: only new references are checked (CNT-04)
+
+- **Objective**: a scoped editor must be able to edit an entry whose existing references they
+  cannot read, without being able to add such references themselves.
+- **Before**: every save, publish and restore resolved every reference against the editor's read
+  scope; a brand editor who only renamed an entry an owner had linked to organization-wide media got
+  "Referenced media not found".
+- **After**: save and restore check the references that the stored draft does not contain; publish
+  checks the references that the published data does not contain. A reference is known when target,
+  id and allowed content types match, so moving an id into a field with a stricter content-type rule
+  is checked again.
+- **Content-type rules** (review L1 on PR #32): known entry references are still checked against
+  their field's current `contentTypes`, reading the referenced entries organization-wide, so a schema
+  release that narrows a field is enforced on the next save or publish.
+- **Why skipping known references is safe**: each was checked when it was added, in the scope of
+  whoever added it. Existence is still guaranteed: deleting a referenced dish or entry is refused,
+  and a write whose referenced dish or entry is gone fails with 409 (D7 locks); media delete refuses
+  referenced assets. Media is the exception: its delete checks references outside a transaction
+  (DB-04, decision D13), so a reference added during a media delete can leave a dangling media
+  reference. Before this change the next save reported it; now it stays until the data changes, and
+  delivery omits the missing asset.
+- **Not changed**: create checks every reference. The first publication checks every reference
+  against the publisher's read scope, so a brand manager cannot be the first to publish an entry
+  that an owner linked to organization-wide media. Shared-field sync copies values without a
+  reference check, as before.
+- **Open (owner decision)**: CNT-05, whether publish fails or warns when a reference would not
+  resolve in published mode (for example a draft dish). The register marks it as a product decision;
+  nothing here decides it.
+- **Tests**: `service.test.ts` "unchanged references (CNT-04)": editor saves around an unreadable
+  reference; an added, swapped or re-added reference is still refused; republish after the first
+  publication; restore with and without the reference in the draft; an id moved into a stricter
+  field is refused; a stored reference that a narrowed schema no longer allows is refused. Each
+  fails without the change.
+- **Compatibility**: no API, schema or migration change; some requests that failed with 400
+  (validation failed) now succeed.
+- **Rollback**: revert the PR.
+
+## 14. Follow-ups recorded from independent reviews (not started)
+
+None of these blocks a release criterion. Each would be its own reviewed PR.
+
+| Source             | Item                                                                                                                                                                  | Kind                   |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| #28 review (a)     | `Link: <…publish-revision-migration.md>; rel="deprecation"` added (WS2); `Sunset` once stage 2 has a date                                                             | Link done; Sunset open |
+| #28 review (b)     | The D12 warning is logged only after a successful publish (WS3); refused, invalid and failed publishes log nothing                                                    | Done                   |
+| #39 review (L1)    | CORS does not expose `Deprecation` and `Link` (`exposeHeaders` in `app.ts`), so cross-origin browsers cannot read them; the guide says so                             | API polish             |
+| D12 stage 2        | Enforce the revision on publish (dish `428`, content `400`) after the migration window (section 12)                                                                   | Owner timing           |
+| #30 review (D6)    | Pinned by `packages/content/src/service/field-access.test.ts` (create, update, restore, publish; top-level and block fields enforced, nested `access` ignored)        | Done (tests)           |
+| D6 tests (info)    | A new translation copies a guarded non-localized value from its document; the field check sees it as set, so the translator needs the field permission (conservative) | Needs D6               |
+| #32 review (media) | Media delete stays non-transactional (DB-04, D13); a dangling media reference is no longer reported by the next save                                                  | Needs D13              |
+| CNT-05             | Publish behaviour for references that would not resolve in published mode (fail or warn)                                                                              | Owner decision         |
+| #25 review (info)  | OIDC token with `email_verified: false` and no `email` claim keeps the stored address (kept deliberately)                                                             | Recorded               |
+| #26 review (info)  | `RateLimiter.refund` after a window rollover can refund one hit in the new window (negligible)                                                                        | Limiter                |
+| #23 review (info)  | Document that npm scopes appear as `%40` in package URLs (purls) of the image scan reports                                                                            | Docs                   |
+
+## 15. D1/D2 read-back after the ruleset import (2026-12-12)
+
+The owner imported `.github/rulesets/main.json` by hand. This is a read of the live GitHub
+configuration at 2026-12-12T13:24Z, not of the JSON file. Ruleset `main protection` (id `29363877`) was
+created 2026-12-12T13:23:24Z. `main` was at `f0223f5`.
+
+### D1 ruleset: active and matching the approved file
+
+| Check                        | Live result                                                                                                                                          | Source                                 |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Ruleset exists and is active | One ruleset, `main protection`, `enforcement: active`, `source_type: Repository`; no organization ruleset applies                                    | `rulesets?includes_parents=true`       |
+| Target                       | `conditions.ref_name.include` = `["refs/heads/main"]`, `exclude` = `[]`, `target: branch`                                                            | `rulesets/29363877`                    |
+| Protects `main`              | `rules/branches/main` returns the 5 rules of this ruleset; `branches/main` → `protected: true`                                                       | `rules/branches/main`, `branches/main` |
+| Force pushes                 | `non_fast_forward`                                                                                                                                   | ruleset                                |
+| Deletion                     | `deletion`                                                                                                                                           | ruleset                                |
+| Linear history               | `required_linear_history`                                                                                                                            | ruleset                                |
+| Pull request required        | `pull_request`: 0 approvals, `dismiss_stale_reviews_on_push: true`, code-owner and last-push approval `false`                                        | ruleset                                |
+| Conversations resolved       | `required_review_thread_resolution: true`                                                                                                            | ruleset                                |
+| Squash only (into `main`)    | `allowed_merge_methods: ["squash"]`                                                                                                                  | ruleset                                |
+| Required checks              | The 4 contexts below, each `integration_id: 15368` (GitHub Actions); `strict_required_status_checks_policy: true`; `do_not_enforce_on_create: false` | ruleset                                |
+| Bypass actors                | `bypass_actors: []`; `current_user_can_bypass: never` for the admin token that read it                                                               | `rulesets/29363877`                    |
+| Classic branch protection    | none (404 "Branch not protected"); the ruleset is the only protection                                                                                | `branches/main/protection`             |
+
+Required contexts: `Lint, typecheck, unit tests, build`, `Integration tests (PostgreSQL)`,
+`End-to-end tests (Playwright)`, `Docker image (build, smoke, scan)`. These are the exact check-run
+names of `ci.yml` (quality, integration, e2e) and `docker.yml` (image). This also settles D3: the
+Docker job is now a required check on `main`.
+
+Direct pushes to `main` are blocked by `pull_request` (every change needs a pull request) and by
+`required_status_checks`. Nobody can bypass, because the bypass list is empty. No push to `main` was
+attempted to prove this; the evidence is the rules GitHub reports as effective on `main`.
+
+### Differences from the approved configuration
+
+1. **Extra parameter from the import.** The live `pull_request` rule also has
+   `require_extra_approval_for_unattributed_changes: true`, and the empty defaults
+   `required_reviewers: []` and `dismissal_restriction: {enabled: false}`. The file has none of
+   them. The empty defaults change nothing. Per GitHub's API description, the extra-approval setting
+   requires one more approving review when Copilot opens a pull request without a human
+   collaborator, and only if a non-zero approval count is required. With 0 required approvals it has
+   no effect today. It is left as is. The owner decides whether to keep it (and add it to the file)
+   or set it to `false` to match the file.
+2. **D1 repository merge settings not applied.** Merge commits and rebase merging are allowed
+   (`allow_merge_commit` and `allow_rebase_merge` are `true`), and `delete_branch_on_merge` is
+   `false`. The runbook (section 3) wants `false`, `false` and `true`.
+   For `main` the ruleset still allows only squash. Other branches are not covered, and merged head
+   branches are not deleted.
+3. **Actions workflow permissions not verifiable.** `actions/permissions/workflow` answers HTTP 403
+   through this session's proxy. Default workflow permissions and "Allow GitHub Actions to create
+   and approve pull requests" are unknown.
+
+### D2 security settings: not applied
+
+| Setting                                     | Live result                                        |
+| ------------------------------------------- | -------------------------------------------------- |
+| Secret scanning                             | `disabled`                                         |
+| Secret scanning push protection             | `disabled`                                         |
+| Dependabot security updates                 | `disabled`                                         |
+| Secret scanning non-provider patterns       | `disabled`                                         |
+| Secret scanning validity checks             | `disabled`                                         |
+| Dependabot alerts (`vulnerability-alerts`)  | not readable through the proxy (HTTP 403): unknown |
+| Private vulnerability reporting (not in D2) | `enabled: false`                                   |
+| Code scanning default setup (not in D2)     | `not-configured`                                   |
+
+D2 approved enabling secret scanning, push protection, Dependabot alerts and Dependabot security
+updates. None is active. P3-00 and release criterion 1 stay open until the owner applies section 3
+of `docs/operations/repository-settings.md` and a new read-back confirms it.

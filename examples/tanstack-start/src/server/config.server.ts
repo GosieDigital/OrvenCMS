@@ -6,7 +6,10 @@ import type { TrustedProxies } from './client-ip.server';
  * Trusted server configuration. The data source is chosen here, from the process environment,
  * and nowhere else: no request, cookie or search parameter can switch it.
  *
- * - `demo` (default): the local SQLite workspace. Needs no credentials.
+ * - `demo`: the local SQLite workspace. Needs no credentials and has no sign-in, so anyone who
+ *   can reach the server can change its data. It is the default only outside production: a
+ *   production build or `NODE_ENV=production` refuses to start without an explicit mode
+ *   (fail closed), so a forgotten variable can never publish an unauthenticated admin.
  * - `connected`: a real OrvenCMS server through `@orven/sdk`. Every visitor signs in with their
  *   own OrvenCMS account (self-hosted password login); the server keeps their OrvenCMS session
  *   in an HttpOnly cookie and calls the API as them. There is no shared server credential.
@@ -118,9 +121,37 @@ const connectedSchema = z.object({
   ),
 });
 
+export interface LoadOptions {
+  /**
+   * Whether this is a production runtime. Defaults to {@link isProductionRuntime}. Production
+   * requires an explicit `ORVEN_SHOWCASE_MODE`.
+   */
+  production?: boolean;
+}
+
+/**
+ * A production build (`vite build`, also served by `vite preview`) or `NODE_ENV=production`.
+ * Either one is enough: the build flag is fixed at build time, so a production bundle started
+ * without `NODE_ENV` still counts as production.
+ */
+export function isProductionRuntime(env: Record<string, string | undefined>): boolean {
+  return import.meta.env.PROD || env.NODE_ENV === 'production';
+}
+
 /** Parses the environment. Messages name the variable but never echo its value. */
-export function loadShowcaseConfig(env: Record<string, string | undefined>): ShowcaseConfig {
-  const mode = blankToUndefined(env.ORVEN_SHOWCASE_MODE) ?? 'demo';
+export function loadShowcaseConfig(
+  env: Record<string, string | undefined>,
+  options: LoadOptions = {},
+): ShowcaseConfig {
+  const production = options.production ?? isProductionRuntime(env);
+  const explicitMode = blankToUndefined(env.ORVEN_SHOWCASE_MODE);
+  if (explicitMode === undefined && production) {
+    // Fail closed: never fall back to the unauthenticated demo in production.
+    throw new ConfigurationError([
+      `ORVEN_SHOWCASE_MODE must be set in production (one of ${SHOWCASE_MODES.join(', ')}).`,
+    ]);
+  }
+  const mode = explicitMode ?? 'demo';
   if (mode === 'demo') return { mode: 'demo' };
   if (mode !== 'connected') {
     throw new ConfigurationError([
@@ -132,7 +163,7 @@ export function loadShowcaseConfig(env: Record<string, string | undefined>): Sho
     throw new ConfigurationError(parsed.error.issues.map((issue) => issue.message));
   }
   const cookieSecure = parsed.data.ORVEN_SHOWCASE_COOKIE_SECURE === 'true';
-  if (!cookieSecure && env.NODE_ENV === 'production') {
+  if (!cookieSecure && production) {
     throw new ConfigurationError([
       'ORVEN_SHOWCASE_COOKIE_SECURE must not be false in production (HTTPS is required).',
     ]);
@@ -178,7 +209,14 @@ let cached: ShowcaseConfig | undefined;
 
 /** The process-wide configuration, parsed once. Throws `ConfigurationError` when invalid. */
 export function getShowcaseConfig(): ShowcaseConfig {
-  cached ??= loadShowcaseConfig(process.env);
+  if (cached) return cached;
+  cached = loadShowcaseConfig(process.env);
+  if (cached.mode === 'demo' && isProductionRuntime(process.env)) {
+    console.warn(
+      '[showcase] ORVEN_SHOWCASE_MODE=demo in production: the demo has no sign-in, so anyone ' +
+        'who can reach this server can change its data. Expose it only on a trusted network.',
+    );
+  }
   return cached;
 }
 

@@ -9,17 +9,17 @@ approval before implementation.
 
 ## Summary
 
-| Risk                         | Severity | Showcase fix                                   | Upstream fix                                     |
-| ---------------------------- | -------- | ---------------------------------------------- | ------------------------------------------------ |
-| Shared login budget (F1)     | High     | S2 pre-limit, showcase allowlist (**done**)    | U1 (#48), D10 store (#49): open PRs              |
-| Targeted lockout (F2, F9)    | Medium   | S1 keep the known-device cookie (**done**)     | none needed beyond #26                           |
-| Token replay                 | Medium   | none that changes who can replay               | U2 session list and revoke (ADR 0020, proposed)  |
-| Lost edits on expiry (F5)    | Medium   | S4 in-place re-sign-in (**done**); S3 declined | U3 session deadlines (ADR 0021, proposed)        |
-| Cookie integrity / tabs (F7) | Medium   | S5 per-tab organization, S6 (**done**)         | none                                             |
-| Stale cache across tabs (F8) | Low      | S7 tab user check and broadcast (**done**)     | none                                             |
-| CSRF default fragility       | Low      | S8 explicit middleware and E2E (**done**)      | none                                             |
-| Framing                      | Low      | S9 `frame-ancestors 'none'` (**done**)         | none                                             |
-| Cloud mode / OIDC            | Gap      | S10 after U4 only                              | U4 authorization-code flow for BFF clients (ADR) |
+| Risk                         | Severity | Showcase fix                                                             | Upstream fix                                     |
+| ---------------------------- | -------- | ------------------------------------------------------------------------ | ------------------------------------------------ |
+| Shared login budget (F1)     | High     | S2 pre-limit, showcase allowlist (**done**; mitigation, not a fix)       | U1 (#48), D10 store (#49): open PRs              |
+| Targeted lockout (F2, F9)    | Medium   | S1 keep the known-device cookie (**done**; mitigates known devices only) | B7 failures that decay with time (core)          |
+| Token replay                 | Medium   | none that changes who can replay                                         | U2 session list and revoke (ADR 0020, proposed) |
+| Lost edits on expiry (F5)    | Medium   | S4 in-place re-sign-in (**done**); S3 declined                           | U3 session deadlines (ADR 0021, proposed)        |
+| Cookie integrity / tabs (F7) | Medium   | S5 per-tab organization, S6 (**done**)                                   | none                                             |
+| Stale cache across tabs (F8) | Low      | S7 tab user check and broadcast (**done**)                               | none                                             |
+| CSRF default fragility       | Low      | S8 explicit middleware and E2E (**done**)                                | none                                             |
+| Framing                      | Low      | S9 `frame-ancestors 'none'` (**done**)                                   | none                                             |
+| Cloud mode / OIDC            | Gap      | S10 after U4 only                                                        | U4 authorization-code flow for BFF clients (ADR) |
 
 Suggested order: S8, S9 (small, protective); S5, S3 (data loss and wrong-target writes);
 U1 with S2; S1 after its ADR; S4, S7; U2, U3; U4 as its own phase.
@@ -60,10 +60,11 @@ address comes from the showcase's own trusted-proxy allowlist
 (`ORVEN_SHOWCASE_TRUSTED_PROXIES`, `src/server/client-ip.server.ts`, the U1 rule), which
 replaced `ORVEN_SHOWCASE_TRUST_PROXY` (`true` is now refused). It is keyed by address, never by
 a cookie, so deleting cookies or restarting the browser does not reset it. Unknown addresses
-share one bucket; a full table sends new visitors to one overflow bucket. Refusals are logged
+share one bucket; IPv6 is grouped by /64; a full table evicts the oldest entry. Refusals are logged
 without the address. It is per process, an extra layer in front of OrvenCMS's limits, not a
-replacement. Tests: unit (resolver, limiter, config), connected E2E on React and Redact, and
-mutation checks.
+replacement. It does not stop someone else from locking an account (see F2 in `SECURITY.md`).
+Tests: unit (resolver, limiter, config), connected E2E on React and Redact, and mutation
+checks.
 
 Layers and topologies: [`DEPLOYMENT.md`](DEPLOYMENT.md#sign-in-limits-the-layers).
 
@@ -90,7 +91,9 @@ user's own draft and is cleared on sign-out, but it outlives a session that simp
 `src/lib/session-recovery.ts` lets the connected editor, while it has unsaved changes, take a
 session-ended redirect from the router. `ReauthDialog` signs the same account in (email fixed)
 and the failed save is retried only if the returned user id matches the tab's
-(`docs/ADR-0003-PER-TAB-CONTEXT.md`). Tests: `e2e/connected/reauth.spec.ts`,
+(`docs/ADR-0003-PER-TAB-CONTEXT.md`). Phase 3A.3: a failed publish is not retried; the editor
+asks for confirmation after sign-in, and a sign-out in another tab opens the same dialog in an
+editor with unsaved changes instead of discarding them. Tests: `e2e/connected/reauth.spec.ts`,
 `src/lib/session-recovery.test.ts`. The original proposal:
 
 Instead of redirecting from an editor, show a sign-in dialog when a save answers "session

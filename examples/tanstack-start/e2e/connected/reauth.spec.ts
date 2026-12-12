@@ -46,6 +46,23 @@ async function expectNotInStorage(page: Page, text: string) {
   expect(stored).not.toContain(text);
 }
 
+async function entriesTitled(title: string) {
+  const api = await apiSession();
+  try {
+    const { data: orgs } = await api.get<{ data: { id: string }[] }>('/v1/organizations');
+    const found: { id: string; status: string }[] = [];
+    for (const { id } of orgs) {
+      const { data } = await api.get<{
+        data: { id: string; title: string | null; status: string }[];
+      }>(`/v1/organizations/${id}/content/entries?contentType=blogPost&limit=100`);
+      found.push(...data.filter((e) => e.title === title));
+    }
+    return found;
+  } finally {
+    await api.logout();
+  }
+}
+
 async function deleteByTitle(title: string) {
   const api = await apiSession();
   try {
@@ -138,4 +155,102 @@ test('without unsaved changes, an ended session still goes to the sign-in page',
   await page.getByRole('button', { name: 'Choose image' }).click();
   await expect(page).toHaveURL(/\/sign-in\?reason=expired/);
   await expect(page.getByTestId('reauth-dialog')).toHaveCount(0);
+});
+
+test('an interrupted publish is not replayed: after signing in, the user confirms it', async ({
+  page,
+  context,
+}) => {
+  const title = `Reauth publish ${String(Date.now())}`;
+  await writeDraft(page, title);
+  await revoke(context);
+
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  const dialog = page.getByTestId('reauth-dialog');
+  await expect(dialog).toContainText('Nothing was published');
+  try {
+    await dialog.getByLabel('Password').fill(OWNER.password);
+    await dialog.getByRole('button', { name: 'Sign in' }).click();
+    await expect(dialog).toBeHidden();
+
+    // Signing in did not publish (or save) anything; the user is asked instead.
+    const confirm = page.getByRole('alertdialog', { name: 'Publish now?' });
+    await expect(confirm).toBeVisible();
+    await expect(page).toHaveURL(/\/orven\/content\/new/);
+    expect(await entriesTitled(title)).toEqual([]);
+
+    // Declining keeps the changes in the page and publishes nothing.
+    await confirm.getByRole('button', { name: 'Cancel' }).click();
+    await expect(confirm).toBeHidden();
+    await expect(page.locator('#field-title')).toHaveValue(title);
+    expect(await entriesTitled(title)).toEqual([]);
+
+    // An explicit publish is a fresh request through the normal path.
+    await page.getByRole('button', { name: 'Publish', exact: true }).click();
+    await expect(page).toHaveURL(/\/orven\/content\/[0-9a-f-]{36}$/);
+    await expect
+      .poll(async () => (await entriesTitled(title)).map((e) => e.status))
+      .toEqual(['published']);
+  } finally {
+    await deleteByTitle(title);
+  }
+});
+
+test('"Not now" during a publish drops it: a later sign-in publishes nothing', async ({
+  page,
+  context,
+}) => {
+  const title = `Reauth publish later ${String(Date.now())}`;
+  await writeDraft(page, title);
+  await revoke(context);
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  const dialog = page.getByTestId('reauth-dialog');
+  await dialog.getByRole('button', { name: 'Not now' }).click();
+  await page.locator('#field-body').fill('Changed after walking away from the publish.');
+
+  await page.getByRole('button', { name: 'Sign in again' }).click();
+  try {
+    await dialog.getByLabel('Password').fill(OWNER.password);
+    await dialog.getByRole('button', { name: 'Sign in' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole('alertdialog', { name: 'Publish now?' })).toHaveCount(0);
+    await expect(page).toHaveURL(/\/orven\/content\/new/);
+    await expect(page.locator('#field-body')).toHaveValue(
+      'Changed after walking away from the publish.',
+    );
+    expect(await entriesTitled(title)).toEqual([]);
+  } finally {
+    await deleteByTitle(title);
+  }
+});
+
+test('a sign-out in another tab keeps unsaved changes and asks to sign in again', async ({
+  page,
+  context,
+}) => {
+  const title = `Reauth other tab ${String(Date.now())}`;
+  await writeDraft(page, title);
+  const other = await context.newPage();
+  await open(other, '/orven/content');
+  await other.getByRole('button', { name: /^Account:/ }).click();
+  await other.getByRole('menuitem', { name: /sign out/i }).click();
+  await expect(other).toHaveURL(/\/sign-in/);
+
+  // The editor tab stays, with its text, and offers the re-sign-in for the same account.
+  const dialog = page.getByTestId('reauth-dialog');
+  await expect(dialog).toBeVisible();
+  await expect(page).toHaveURL(/\/orven\/content\/new/);
+  await expect(page.locator('#field-title')).toHaveValue(title);
+  await expect(dialog.getByLabel('Email')).toHaveValue(OWNER.email);
+  try {
+    await dialog.getByLabel('Password').fill(OWNER.password);
+    await dialog.getByRole('button', { name: 'Sign in' }).click();
+    await expect(dialog).toBeHidden();
+    // Nothing was pending, so nothing is sent until the user saves.
+    expect(await entriesTitled(title)).toEqual([]);
+    await page.keyboard.press('ControlOrMeta+s');
+    await expect(page).toHaveURL(/\/orven\/content\/[0-9a-f-]{36}$/);
+  } finally {
+    await deleteByTitle(title);
+  }
 });
