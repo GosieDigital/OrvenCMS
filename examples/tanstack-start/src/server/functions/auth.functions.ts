@@ -38,6 +38,9 @@ import {
 /**
  * The sign-in page's view of the visitor: `signedIn` only when OrvenCMS still accepts their
  * session (checked with `GET /v1/auth/session`, which also slides the idle timeout).
+ *
+ * Anyone can call this without signing in, so it names no OrvenCMS host or URL: the API may be
+ * on an internal address that visitors should not learn. Signed-in pages show the host.
  */
 export const getSignInStatusFn = createServerFn({ method: 'GET' }).handler(
   async (): Promise<
@@ -46,7 +49,6 @@ export const getSignInStatusFn = createServerFn({ method: 'GET' }).handler(
     if (getShowcaseMode() !== 'connected') return { mode: 'demo' };
     const config = getConnectedConfig();
     const meta = visitorMetadata(config);
-    const apiHost = new URL(config.apiUrl).host;
     const session = readSession(config);
     if (session) {
       try {
@@ -54,7 +56,6 @@ export const getSignInStatusFn = createServerFn({ method: 'GET' }).handler(
         return {
           mode: 'connected',
           signedIn: true,
-          apiHost,
           passwordLogin: true,
           setupAvailable: false,
           unreachable: false,
@@ -69,7 +70,6 @@ export const getSignInStatusFn = createServerFn({ method: 'GET' }).handler(
       return {
         mode: 'connected',
         signedIn: false,
-        apiHost,
         passwordLogin: setup.passwordLogin && !setup.setupAvailable,
         setupAvailable: setup.setupAvailable,
         unreachable: false,
@@ -78,7 +78,6 @@ export const getSignInStatusFn = createServerFn({ method: 'GET' }).handler(
       return {
         mode: 'connected',
         signedIn: false,
-        apiHost,
         passwordLogin: false,
         setupAvailable: false,
         unreachable: true,
