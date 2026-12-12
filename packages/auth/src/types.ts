@@ -4,7 +4,14 @@ export interface AuthenticatedIdentity {
   issuer: string;
   /** Subject identifier (`sub`) at the issuer. */
   subject: string;
-  email?: string | undefined;
+  /**
+   * A verified email address, or:
+   * - `null`: the token reported an address that is **not** verified. Any stored
+   *   address is forgotten (SEC-07), because it may now belong to someone else.
+   * - `undefined`: the token says nothing about an email address. A stored one
+   *   is kept (many providers omit it from access tokens).
+   */
+  email?: string | null | undefined;
   name?: string | undefined;
 }
 

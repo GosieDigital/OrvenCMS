@@ -3,6 +3,8 @@ export {
   createLocalJwtAuthenticator,
   createOidcAuthenticator,
   extractBearerToken,
+  MAX_LOCAL_TOKEN_LIFETIME_SECONDS,
+  PASSWORD_ACCOUNT_ISSUER,
   signLocalToken,
   type LocalJwtOptions,
   type OidcAuthenticatorOptions,
