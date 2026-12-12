@@ -70,7 +70,9 @@ export function createInMemoryContentEntryRepository(): ContentEntryRepository &
     for (const other of rows.values()) {
       if (other.id === entry.id || other.organizationId !== entry.organizationId) continue;
       if (other.documentId === entry.documentId && other.locale === entry.locale) {
-        throw new ConflictError('This document already exists in that locale');
+        throw new ConflictError('This document already exists in that locale', {
+          reason: 'locale_exists',
+        });
       }
       if (
         other.contentType === entry.contentType &&
@@ -78,9 +80,12 @@ export function createInMemoryContentEntryRepository(): ContentEntryRepository &
         other.slug === entry.slug &&
         sameScope(other, entry)
       ) {
-        throw new ConflictError(
-          entry.slug === null ? 'A single entry already exists' : 'Slug already in use',
-        );
+        throw entry.slug === null
+          ? new ConflictError('A single entry already exists', { reason: 'single_entry_exists' })
+          : new ConflictError('Slug already in use', {
+              reason: 'slug_taken',
+              details: { field: 'slug' },
+            });
       }
       if (
         entry.publishedSlug !== null &&
@@ -89,7 +94,10 @@ export function createInMemoryContentEntryRepository(): ContentEntryRepository &
         other.locale === entry.locale &&
         sameScope(other, entry)
       ) {
-        throw new ConflictError('Slug already in use by a published entry');
+        throw new ConflictError('Slug already in use by a published entry', {
+          reason: 'published_slug_taken',
+          details: { field: 'slug' },
+        });
       }
     }
   };
@@ -109,7 +117,12 @@ export function createInMemoryContentEntryRepository(): ContentEntryRepository &
   const save = (entry: ContentEntry, expectedRevision: number) => {
     const current = rows.get(entry.id);
     if (current?.organizationId !== entry.organizationId || current.revision !== expectedRevision) {
-      throw new ConflictError('The entry was changed by someone else; reload and retry');
+      throw new ConflictError('The entry was changed by someone else; reload and retry', {
+        reason: 'stale_revision',
+        ...(current?.organizationId === entry.organizationId && {
+          details: { currentRevision: current.revision },
+        }),
+      });
     }
     assertUnique(entry);
     rows.set(entry.id, structuredClone(entry));
@@ -166,7 +179,7 @@ export function createInMemoryContentEntryRepository(): ContentEntryRepository &
           (other) => other.entryId === version.entryId && other.revision === version.revision,
         )
       ) {
-        throw new ConflictError('This revision is already published');
+        throw new ConflictError('This revision is already published', { reason: 'stale_revision' });
       }
       const saved = save(entry, expectedRevision);
       versions.push(structuredClone(version));
@@ -189,7 +202,7 @@ export function createInMemoryContentEntryRepository(): ContentEntryRepository &
           (JSON.stringify(row.data).includes(id) ||
             JSON.stringify(row.publishedData ?? {}).includes(id)),
       );
-      if (referenced) throw new ConflictError(ENTRY_IN_USE);
+      if (referenced) throw new ConflictError(ENTRY_IN_USE, { reason: 'reference_conflict' });
       rows.delete(id);
       for (let index = versions.length - 1; index >= 0; index -= 1) {
         if (versions[index]?.entryId === id) versions.splice(index, 1);

@@ -1,0 +1,146 @@
+import { z } from 'zod';
+
+/**
+ * Trusted server configuration. The data source is chosen here, from the process environment,
+ * and nowhere else: no request, cookie or search parameter can switch it.
+ *
+ * - `demo` (default): the local SQLite workspace. Needs no credentials.
+ * - `connected`: a real OrvenCMS server through `@orven/sdk`. Every visitor signs in with their
+ *   own OrvenCMS account (self-hosted password login); the server keeps their OrvenCMS session
+ *   in an HttpOnly cookie and calls the API as them. There is no shared server credential.
+ *   The API variable names follow the other OrvenCMS examples.
+ */
+export const SHOWCASE_MODES = ['demo', 'connected'] as const;
+export type ShowcaseMode = (typeof SHOWCASE_MODES)[number];
+
+export type ShowcaseConfig =
+  | { mode: 'demo' }
+  | {
+      mode: 'connected';
+      /** Base URL of the OrvenCMS API, without `/v1`. */
+      apiUrl: string;
+      /**
+       * Mark the showcase's cookies `Secure` (and use the `__Host-` session cookie name).
+       * Default true; browsers accept secure cookies on http://localhost. Only plain-HTTP
+       * development on another host needs false, and production refuses it.
+       */
+      cookieSecure: boolean;
+      /**
+       * The showcase runs behind one trusted reverse proxy: take the client address from the
+       * right-most `X-Forwarded-For` entry (the proxy's), as OrvenCMS does.
+       */
+      trustProxy: boolean;
+      /** Organization to open when the visitor has not chosen one. */
+      defaultOrganizationId: string | undefined;
+      /** Content locale. Defaults to the organization's default locale. */
+      locale: string | undefined;
+    };
+
+export class ConfigurationError extends Error {
+  constructor(readonly problems: string[]) {
+    super(`Invalid OrvenCMS showcase configuration:\n- ${problems.join('\n- ')}`);
+    this.name = 'ConfigurationError';
+  }
+}
+
+const blankToUndefined = (value: unknown) =>
+  typeof value === 'string' && value.trim() === '' ? undefined : value;
+
+const connectedSchema = z.object({
+  ORVEN_API_URL: z.preprocess(
+    blankToUndefined,
+    z
+      .url({ protocol: /^https?$/, error: 'ORVEN_API_URL must be an http(s) URL.' })
+      .refine((value) => !/\/v1\/?$/.test(value), 'ORVEN_API_URL must not end with /v1.'),
+  ),
+  ORVEN_TOKEN: z.preprocess(
+    blankToUndefined,
+    z
+      .undefined({
+        error:
+          'ORVEN_TOKEN is no longer used: connected mode signs every user in with their own ' +
+          'OrvenCMS account. Remove it.',
+      })
+      .optional(),
+  ),
+  ORVEN_SHOWCASE_COOKIE_SECURE: z.preprocess(
+    blankToUndefined,
+    z
+      .enum(['true', 'false'], { error: 'ORVEN_SHOWCASE_COOKIE_SECURE must be true or false.' })
+      .default('true'),
+  ),
+  ORVEN_SHOWCASE_TRUST_PROXY: z.preprocess(
+    blankToUndefined,
+    z
+      .enum(['true', 'false'], { error: 'ORVEN_SHOWCASE_TRUST_PROXY must be true or false.' })
+      .default('false'),
+  ),
+  ORVEN_ORGANIZATION_ID: z.preprocess(
+    blankToUndefined,
+    z.uuid({ error: 'ORVEN_ORGANIZATION_ID must be a UUID.' }).optional(),
+  ),
+  ORVEN_LOCALE: z.preprocess(
+    blankToUndefined,
+    z
+      .string()
+      .regex(/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/, 'ORVEN_LOCALE must look like "de" or "en-GB".')
+      .optional(),
+  ),
+});
+
+/** Parses the environment. Messages name the variable but never echo its value. */
+export function loadShowcaseConfig(env: Record<string, string | undefined>): ShowcaseConfig {
+  const mode = blankToUndefined(env.ORVEN_SHOWCASE_MODE) ?? 'demo';
+  if (mode === 'demo') return { mode: 'demo' };
+  if (mode !== 'connected') {
+    throw new ConfigurationError([
+      `ORVEN_SHOWCASE_MODE must be one of ${SHOWCASE_MODES.join(', ')}.`,
+    ]);
+  }
+  const parsed = connectedSchema.safeParse(env);
+  if (!parsed.success) {
+    throw new ConfigurationError(parsed.error.issues.map((issue) => issue.message));
+  }
+  const cookieSecure = parsed.data.ORVEN_SHOWCASE_COOKIE_SECURE === 'true';
+  if (!cookieSecure && env.NODE_ENV === 'production') {
+    throw new ConfigurationError([
+      'ORVEN_SHOWCASE_COOKIE_SECURE must not be false in production (HTTPS is required).',
+    ]);
+  }
+  return {
+    mode: 'connected',
+    apiUrl: parsed.data.ORVEN_API_URL.replace(/\/+$/, ''),
+    cookieSecure,
+    trustProxy: parsed.data.ORVEN_SHOWCASE_TRUST_PROXY === 'true',
+    defaultOrganizationId: parsed.data.ORVEN_ORGANIZATION_ID,
+    locale: parsed.data.ORVEN_LOCALE,
+  };
+}
+
+export class WrongModeError extends Error {
+  constructor(expected: 'demo' | 'connected') {
+    super(
+      expected === 'connected'
+        ? 'This operation needs connected mode (ORVEN_SHOWCASE_MODE=connected).'
+        : 'This operation belongs to the local demo and is disabled in connected mode.',
+    );
+    this.name = 'WrongModeError';
+  }
+}
+
+let cached: ShowcaseConfig | undefined;
+
+/** The process-wide configuration, parsed once. Throws `ConfigurationError` when invalid. */
+export function getShowcaseConfig(): ShowcaseConfig {
+  cached ??= loadShowcaseConfig(process.env);
+  return cached;
+}
+
+export function getShowcaseMode(): ShowcaseMode {
+  return getShowcaseConfig().mode;
+}
+
+/** Guards the demo services: they read the local SQLite file and must not run when connected. */
+export function assertDemoMode(): void {
+  if (getShowcaseMode() !== 'demo') throw new WrongModeError('demo');
+}

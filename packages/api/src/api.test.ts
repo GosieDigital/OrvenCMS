@@ -479,6 +479,12 @@ describe('validation and errors', () => {
     );
     const duplicate = await request('POST', '/v1/organizations', 'bob', { name: 'Same' });
     expect(duplicate.status).toBe(409);
+    // Clients branch on the stable reason, never on the message text.
+    expect(await duplicate.json()).toMatchObject({
+      code: 'conflict',
+      reason: 'slug_taken',
+      details: { field: 'slug' },
+    });
   });
 });
 
@@ -1030,9 +1036,9 @@ describe('content over HTTP', () => {
       'if-match': `"${String(draftDish.revision)}"`,
     });
     expect(refused.status).toBe(409);
-    expect(((await refused.json()) as Problem).detail).toBe(
-      'This dish is used by content; remove it from the content first',
-    );
+    const refusal = (await refused.json()) as Problem;
+    expect(refusal.detail).toBe('This dish is used by content; remove it from the content first');
+    expect(refusal.reason).toBe('reference_conflict');
     expect((await request('GET', `${base}/dishes/${draftDish.id}`, 'alice')).status).toBe(200);
     // Deleting the page removes the reference; then the dish can go.
     expect((await request('DELETE', `${base}/content/entries/${entry.id}`, 'alice')).status).toBe(
@@ -1133,6 +1139,34 @@ describe('content over HTTP', () => {
       title: 'Stale',
     });
     expect(stale.status).toBe(409);
+    const staleProblem = (await stale.json()) as Record<string, unknown>;
+    expect(staleProblem).toMatchObject({
+      type: 'urn:orven:problem:conflict',
+      code: 'conflict',
+      reason: 'stale_revision',
+      details: { currentRevision: entry.revision + 1 },
+    });
+
+    // A second page with the same slug in the same scope → slug_taken, without
+    // internal constraint names.
+    const sameSlug = await request('POST', `${base}/content/entries`, 'alice', {
+      contentType: 'page',
+      locale: 'en',
+      title: 'Berlin again',
+      slug: 'berlin',
+      template: 'standard',
+      brandId: brand.id,
+      locationId: location.id,
+      data: { layout: [] },
+    });
+    expect(sameSlug.status).toBe(409);
+    const slugProblem = (await sameSlug.json()) as Record<string, unknown>;
+    expect(slugProblem).toMatchObject({
+      code: 'conflict',
+      reason: 'slug_taken',
+      details: { field: 'slug' },
+    });
+    expect(JSON.stringify(slugProblem)).not.toContain('constraint');
 
     // Not delivered before publishing.
     const deliveryPath = `/delivery/v1/${organization.id}/page/berlin?locale=en&brandId=${brand.id}&locationId=${location.id}`;
@@ -1222,6 +1256,24 @@ describe('content over HTTP', () => {
     expect(file.status).toBe(200);
     expect(file.headers.get('x-content-type-options')).toBe('nosniff');
     expect(file.headers.get('content-security-policy')).toContain("default-src 'none'");
+    // Regression: the global security headers used to overwrite this with
+    // `same-origin`, so sites on other origins could not embed public media.
+    expect(file.headers.get('cross-origin-resource-policy')).toBe('cross-origin');
+    // Every other security header still applies to media.
+    expect(file.headers.get('x-frame-options')).toBe('SAMEORIGIN');
+    expect(file.headers.get('referrer-policy')).toBe('no-referrer');
+    expect(file.headers.get('strict-transport-security')).toContain('max-age=');
+    // The API itself, and media management, stay same-origin.
+    expect(upload.headers.get('cross-origin-resource-policy')).toBe('same-origin');
+    const health = await app.request('/health');
+    expect(health.headers.get('cross-origin-resource-policy')).toBe('same-origin');
+    const listing = await app.request(`${base}/media`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(listing.headers.get('cross-origin-resource-policy')).toBe('same-origin');
+    // A path that only looks like media does not get the relaxed policy.
+    const lookalike = await app.request('/v1/media/x');
+    expect(lookalike.headers.get('cross-origin-resource-policy')).toBe('same-origin');
 
     const html = new FormData();
     html.set('file', new File(['<script>alert(1)</script>'], 'x.png', { type: 'image/png' }));

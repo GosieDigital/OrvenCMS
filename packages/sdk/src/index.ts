@@ -6,6 +6,7 @@ export {
   createOrvenClient,
   type ArchiveOptions,
   type DishWriteOptions,
+  type ConflictReason,
   type PublishOptions,
   type FailedRequest,
   type OrvenClient,

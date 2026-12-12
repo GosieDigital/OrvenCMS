@@ -18,8 +18,13 @@ afterAll(async () => {
 
 const now = () => new Date();
 
-/** Shape of a ConflictError with the given message (details are not compared). */
-const conflict = (message: string) => ({ name: 'ConflictError', code: 'conflict', message });
+/** Shape of a ConflictError with the given message and stable reason (details are not compared). */
+const conflict = (message: string, reason: string) => ({
+  name: 'ConflictError',
+  code: 'conflict',
+  message,
+  reason,
+});
 
 async function createTenant(name: string) {
   const owner = await repos.users.upsertFromIdentity({ issuer: 'test', subject: generateId() });
@@ -162,7 +167,7 @@ describe('content entries', () => {
 
     await expect(
       repos.contentEntries.create(entry(organization.id, { slug: 'menu' })),
-    ).rejects.toMatchObject(conflict('Slug already in use'));
+    ).rejects.toMatchObject(conflict('Slug already in use', 'slug_taken'));
     // Same slug in another scope or locale is fine.
     await repos.contentEntries.create(entry(organization.id, { slug: 'menu', brandId: brandA.id }));
     await repos.contentEntries.create(entry(organization.id, { slug: 'menu', locale: 'de' }));
@@ -172,13 +177,15 @@ describe('content entries', () => {
     );
     await expect(
       repos.contentEntries.create(entry(organization.id, { contentType: 'footer', slug: null })),
-    ).rejects.toMatchObject(conflict('A single entry already exists'));
+    ).rejects.toMatchObject(conflict('A single entry already exists', 'single_entry_exists'));
 
     await expect(
       repos.contentEntries.create(
         entry(organization.id, { documentId: first.documentId, slug: 'other' }),
       ),
-    ).rejects.toMatchObject(conflict('This document already exists in that locale'));
+    ).rejects.toMatchObject(
+      conflict('This document already exists in that locale', 'locale_exists'),
+    );
   });
 
   it('rejects entries that reference a brand of another organization', async () => {
@@ -201,14 +208,14 @@ describe('content entries', () => {
 
     await expect(
       repos.contentEntries.update({ ...created, title: 'Stale', revision: 2 }, 1),
-    ).rejects.toBeInstanceOf(ConflictError);
+    ).rejects.toMatchObject({ code: 'conflict', reason: 'stale_revision' });
     expect(await repos.contentEntries.findById(organization.id, created.id)).toEqual(updated);
 
     // Unique violations on update are conflicts too.
     const other = await repos.contentEntries.create(entry(organization.id, { slug: 'other' }));
     await expect(
       repos.contentEntries.update({ ...other, slug: 'home', revision: 2 }, 1),
-    ).rejects.toMatchObject(conflict('Slug already in use'));
+    ).rejects.toMatchObject(conflict('Slug already in use', 'slug_taken'));
   });
 
   it('publishes atomically and keeps a version history', async () => {
@@ -228,7 +235,7 @@ describe('content entries', () => {
     const duplicate = { ...published(saved), title: 'Rolled back' };
     await expect(
       repos.contentEntries.publish(duplicate, { ...versionOf(duplicate), revision: 2 }, 2),
-    ).rejects.toMatchObject(conflict('This revision is already published'));
+    ).rejects.toMatchObject(conflict('This revision is already published', 'stale_revision'));
     expect(await repos.contentEntries.findById(organization.id, created.id)).toEqual(saved);
 
     const second = { ...published(saved), title: 'Second' };
@@ -322,7 +329,9 @@ describe('content entries', () => {
     const other = await repos.contentEntries.create(entry(organization.id, { slug: 'menu' }));
     await expect(
       repos.contentEntries.publish(published(other), versionOf(published(other)), other.revision),
-    ).rejects.toThrow('Slug already in use by a published entry');
+    ).rejects.toMatchObject(
+      conflict('Slug already in use by a published entry', 'published_slug_taken'),
+    );
   });
 
   it('applies filters, access lists and keyset pagination in SQL', async () => {

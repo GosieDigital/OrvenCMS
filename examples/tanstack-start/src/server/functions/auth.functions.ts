@@ -1,0 +1,111 @@
+import { createServerFn } from '@tanstack/react-start';
+import { deleteCookie } from '@tanstack/react-start/server';
+import { z } from 'zod';
+import { safeRedirect, signInSchema } from '../../lib/orven';
+import type { SignInStatus } from '../../lib/orven';
+import { getShowcaseMode } from '../config.server';
+import type { ServiceResult } from '../services/errors';
+import { fail } from '../services/errors';
+import { buildOrvenClient, getConnectedConfig, visitorMetadata } from '../orven/client.server';
+import { isSessionEnded, signIn, signOut, type SignOutOutcome } from '../orven/auth.server';
+import {
+  ORGANIZATION_COOKIE,
+  clearSession,
+  cookieAttributes,
+  readSession,
+  writeSession,
+} from '../orven/session.server';
+
+/**
+ * Sign-in, sign-out and session status for connected mode. Every function here is a server
+ * function, so TanStack Start's CSRF middleware accepts it only from this origin
+ * (`Sec-Fetch-Site`, `Origin` or `Referer`); OrvenCMS then applies its own rate limits, lockout
+ * and CSRF checks.
+ */
+
+/**
+ * The sign-in page's view of the visitor: `signedIn` only when OrvenCMS still accepts their
+ * session (checked with `GET /v1/auth/session`, which also slides the idle timeout).
+ */
+export const getSignInStatusFn = createServerFn({ method: 'GET' }).handler(
+  async (): Promise<
+    { mode: 'demo' } | ({ mode: 'connected'; signedIn: boolean } & SignInStatus)
+  > => {
+    if (getShowcaseMode() !== 'connected') return { mode: 'demo' };
+    const config = getConnectedConfig();
+    const meta = visitorMetadata(config);
+    const apiHost = new URL(config.apiUrl).host;
+    const session = readSession(config);
+    if (session) {
+      try {
+        await buildOrvenClient(config, { session, ...meta }).auth.session();
+        return {
+          mode: 'connected',
+          signedIn: true,
+          apiHost,
+          passwordLogin: true,
+          setupAvailable: false,
+          unreachable: false,
+        };
+      } catch (error) {
+        // Expired or revoked: forget it. Anything else (server down) keeps the cookie.
+        if (isSessionEnded(error)) clearSession(config);
+      }
+    }
+    try {
+      const setup = await buildOrvenClient(config, meta).setup.status();
+      return {
+        mode: 'connected',
+        signedIn: false,
+        apiHost,
+        passwordLogin: setup.passwordLogin && !setup.setupAvailable,
+        setupAvailable: setup.setupAvailable,
+        unreachable: false,
+      };
+    } catch {
+      return {
+        mode: 'connected',
+        signedIn: false,
+        apiHost,
+        passwordLogin: false,
+        setupAvailable: false,
+        unreachable: true,
+      };
+    }
+  },
+);
+
+export const signInFn = createServerFn({ method: 'POST' })
+  .validator(signInSchema.extend({ redirect: z.string().max(512).optional() }))
+  .handler(async ({ data }): Promise<ServiceResult<{ redirect: string }>> => {
+    if (getShowcaseMode() !== 'connected') {
+      return fail('forbidden', 'The demo has no sign-in.');
+    }
+    const config = getConnectedConfig();
+    const meta = visitorMetadata(config);
+    const result = await signIn(config, { email: data.email, password: data.password }, meta);
+    if (!result.ok) return result;
+
+    // Rotation: a sign-in always replaces the previous session, which is ended on the server
+    // instead of lingering until it expires.
+    const previous = readSession(config);
+    if (previous) await signOut(config, previous, meta);
+    writeSession(config, result.session);
+    // Organization preferences belong to the previous user.
+    deleteCookie(ORGANIZATION_COOKIE, cookieAttributes(config));
+    return { ok: true, redirect: safeRedirect(data.redirect) };
+  });
+
+export const signOutFn = createServerFn({ method: 'POST' }).handler(
+  async (): Promise<{ ok: true; outcome: SignOutOutcome }> => {
+    if (getShowcaseMode() !== 'connected') return { ok: true, outcome: 'already-ended' };
+    const config = getConnectedConfig();
+    const session = readSession(config);
+    const { outcome } = session
+      ? await signOut(config, session, visitorMetadata(config))
+      : { outcome: 'already-ended' as const };
+    // Deleted in every case: the visitor asked to leave this device.
+    clearSession(config);
+    return { ok: true, outcome };
+  },
+);

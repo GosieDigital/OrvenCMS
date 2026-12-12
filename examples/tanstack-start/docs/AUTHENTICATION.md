@@ -1,0 +1,119 @@
+# Authentication
+
+What OrvenCMS offers, what this example uses, and what it does not do. Sources: ADR 0007 and
+ADR 0010 in `docs/architecture/decisions/`, `packages/api/src/routes/auth.ts`,
+`packages/accounts`, `packages/auth`, `apps/server/src/config.ts`, `packages/sdk/src/client.ts`.
+The discovery behind this page is in `PHASE-3A-DISCOVERY.md`, and the decision in
+`PHASE-3A-ADR.md`.
+
+## What OrvenCMS offers
+
+| Mechanism           | How                                                                                                                     | Who it is for             |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| Password sessions   | `POST /v1/auth/login` (self-hosted mode). The API sets an HttpOnly session cookie and returns a per-session CSRF token. | People: the admin app     |
+| OIDC bearer tokens  | `ORVEN_AUTH_MODE=oidc`: the API validates access tokens against the provider's JWKS                                     | Clients that hold a token |
+| Local bearer tokens | `ORVEN_AUTH_MODE=local`: HS256 tokens minted by `pnpm --filter @orven/server token`                                     | Development and tests     |
+
+The API only **validates** OIDC tokens. It has no OIDC login, callback, state, nonce or PKCE
+endpoints (ADR 0007 lists them as planned). In cloud mode, password login is refused
+(`409 invalid_state`). There are no API keys or service accounts. The delivery API
+(`/delivery/v1/*`) needs no credentials and returns published content only.
+
+OrvenCMS sessions (verified in source):
+
+- The token is 32 random bytes. Only its SHA-256 hash is stored in PostgreSQL.
+- Idle timeout is 2 hours (sliding), and the absolute lifetime is 7 days. Logout revokes the
+  session on the server.
+- Unsafe methods need `X-Orven-CSRF` with the session's CSRF token (403 otherwise).
+- After 10 failed logins the account is locked for 15 minutes. Logins are also rate-limited per
+  client IP and per email.
+
+**Authorization** is always on the server. A user has memberships with roles (owner, admin,
+editor, viewer), and each role grants permissions (`content:update`, `media:write`, …). The API
+answers 401 without a valid session, 404 for an organization the user is not a member of, and
+403 for a member without the permission.
+
+## What this example uses: a backend-for-frontend over OrvenCMS sessions
+
+Each visitor signs in with **their own OrvenCMS account**. The showcase server is a client of
+`/v1/auth/*` through `@orven/sdk`; it does not authenticate anyone itself.
+
+```
+browser ──(showcase cookie, same origin)──▶ showcase server ──(OrvenCMS session + CSRF)──▶ OrvenCMS
+```
+
+1. **Sign-in** (`/sign-in`, `signInFn`): the server calls `auth.login` with the email and
+   password. The SDK's injected `fetch` reads the session token from the API's `Set-Cookie`,
+   and the CSRF token comes from the response body. A previous session in the same browser is
+   ended first, so a planted session cannot survive a sign-in. The organization preference is
+   reset.
+2. **Custody**: the showcase stores `v1.<h|p>.<token>.<csrf>` in its own cookie,
+   `__Host-orven_showcase_session`. The cookie is `HttpOnly; Secure; SameSite=Lax; Path=/`,
+   with no `Domain` and no `Max-Age`. Browser JavaScript, the query cache, responses and logs
+   never see the token.
+3. **Requests**: each server function builds an SDK client for that request
+   (`getRequestOrvenClient()`). It sends `Cookie: <api cookie>=<token>` and the CSRF token, the
+   visitor's address in `X-Forwarded-For`, and the user agent. There is no shared or cached
+   client.
+4. **Expiry**: OrvenCMS decides. Any 401 clears the showcase cookie and redirects to
+   `/sign-in?reason=expired&redirect=<page>`. This applies to SSR loaders, client-side queries
+   and mutations alike. The redirect skips the editor's unsaved-changes prompt, because nothing
+   can be saved without a session; unsaved edits are lost. After signing in again, the visitor
+   returns to the page.
+5. **Sign-out** (`signOutFn`): calls `auth.logout`, which revokes the session in OrvenCMS. The
+   showcase cookies are deleted even if the API was unreachable, and the UI clears the query
+   cache.
+
+**Organizations.** The `orven_organization` cookie is only a preference. On every request it is
+accepted only if the signed-in user's `organizations.list()` contains it. Otherwise
+`ORVEN_ORGANIZATION_ID` is used if the user is a member of it, or else the first membership.
+The API checks membership again on every call.
+
+**Permissions** come from `access(organizationId)` for the signed-in user. Buttons for actions
+the user lacks are disabled. That is convenience only: the API decides. The E2E suite checks
+that a viewer's direct write to the API is refused with 403.
+
+**CSRF.** There is one layer per hop:
+
+- **Browser → showcase:** TanStack Start's default CSRF middleware covers every server
+  function, GET included. It checks `Sec-Fetch-Site`, then `Origin`, then `Referer`, and
+  rejects a request that has none of them. The cookie is also `SameSite=Lax`.
+- **Showcase → OrvenCMS:** the session's CSRF token is sent as `X-Orven-CSRF` on unsafe methods.
+
+**Redirect targets** after sign-in go through `safeRedirect` (`src/lib/orven.ts`). It accepts
+same-origin paths only. `//host`, backslashes, control characters, absolute URLs and `/sign-in`
+itself all fall back to `/`.
+
+### Configuration
+
+| Variable                       | Default   | Meaning                                                                                                                    |
+| ------------------------------ | --------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `ORVEN_SHOWCASE_COOKIE_SECURE` | `true`    | `false` drops `Secure` and the `__Host-` prefix, for plain HTTP on a host other than localhost. Refused in production.     |
+| `ORVEN_SHOWCASE_TRUST_PROXY`   | `false`   | `true` takes the visitor's address from the right-most `X-Forwarded-For` entry. Only behind a proxy that sets that header. |
+| `ORVEN_TOKEN`                  | (removed) | Setting it is a configuration error. Connected mode has no shared identity.                                                |
+
+Browsers treat `http://localhost` as a secure context, so the default `Secure` cookie works in
+local development without HTTPS.
+
+## Limits and risks
+
+- **Self-hosted password sessions only.** Against a cloud-mode OrvenCMS, the sign-in page says
+  that password sign-in is not available. OIDC sign-in needs OrvenCMS to offer an
+  authorization-code flow first. Building one in the showcase would make it a second
+  authentication system, which the ADR rejects.
+- **Rate limits by address.** OrvenCMS counts failed logins per client IP. It sees each
+  visitor's address in exactly one setup (see the deployment matrix in `SECURITY.md`). In
+  every other setup all visitors share one budget.
+- **No known-device exemption.** Since OrvenCMS #26, a browser that signed in before keeps a
+  device cookie that exempts it from the account lock. The showcase neither stores nor forwards
+  that cookie, so a locked account stays locked for showcase users. Fix planned in
+  `PHASE-3A-REMEDIATION.md` (S1).
+- **Sign-out can be unconfirmed.** If OrvenCMS cannot be reached, the showcase clears its
+  cookie and tells the user that the OrvenCMS session stays valid until it expires.
+- **The OrvenCMS token is inside the showcase cookie.** The cookie is HttpOnly and bound to the
+  origin by `__Host-`. Anyone who controls the showcase server could still replay a token until
+  OrvenCMS expires or revokes it. The token is not encrypted: that would add key management
+  without changing who can use it.
+- **No "sign out everywhere"** in the UI. Operators use the OrvenCMS admin CLI
+  (`purge-sessions`).
+- **Sign-up, password reset and setup** stay in the OrvenCMS admin app and CLI.

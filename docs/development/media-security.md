@@ -29,6 +29,12 @@ while the API answers 401. Consequences:
   which would stay reachable by URL (DB-06); that must be fixed first.
 - Media served from S3-compatible storage behind a public bucket or CDN has the same model.
 
+- Responses carry `Cross-Origin-Resource-Policy: cross-origin`, so sites and editors on other
+  origins can embed the images. This adds no access beyond the public URL. It is the only header
+  that differs from the rest of the API, which keeps `same-origin`. The global security headers
+  are configured per path in `packages/api/src/app.ts`; they used to overwrite the handler's
+  value. Pinned by "uploads media with signature checks and serves it with safe headers".
+
 This is acceptable for website imagery, which is the intended use. It is **not** suitable for
 confidential documents (contracts, supplier price lists, internal PDFs). Until private media
 exists, do not upload confidential files.

@@ -99,3 +99,144 @@ jobs:
           name: playwright-report
           path: tests/e2e/playwright-report
           retention-days: 7
+
+  example-tanstack-start:
+    name: TanStack Start example (demo mode)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: examples/tanstack-start
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            examples/tanstack-start/pnpm-lock.yaml
+      # The example links @orven/sdk from the workspace, whose sources need the root install.
+      - run: pnpm install --frozen-lockfile
+        working-directory: .
+      - run: pnpm install --frozen-lockfile
+      # format:check, lint, typecheck, unit + mocked SDK tests, build. The live suite skips
+      # itself without ORVEN_LIVE_* variables; the connected e2e suite needs a running server.
+      - run: pnpm check
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:e2e
+      - run: pnpm build:redact
+      - run: pnpm test:e2e:redact
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: example-tanstack-start-playwright-report
+          path: examples/tanstack-start/playwright-report
+          retention-days: 7
+
+  # Connected mode against a real local OrvenCMS (self-hosted, password sessions). Accounts and
+  # secrets are generated for this run only: no personal credentials, no external IdP.
+  example-tanstack-start-connected:
+    name: TanStack Start example (connected mode)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16.16-alpine3.25@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+        env:
+          POSTGRES_USER: orven
+          POSTGRES_PASSWORD: orven
+          POSTGRES_DB: orven
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U orven -d orven"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://orven:orven@localhost:5432/orven
+      NODE_ENV: development
+      ORVEN_DEPLOYMENT_MODE: self-hosted
+      ORVEN_AUTH_MODE: local
+      ORVEN_PORT: '4000'
+      # Login rate limits per visitor: the showcase forwards the address in X-Forwarded-For.
+      ORVEN_TRUST_PROXY: 'true'
+      ORVEN_E2E_API_URL: http://localhost:4000
+      ORVEN_E2E_EMAIL: owner@showcase.test
+      ORVEN_E2E_VIEWER_EMAIL: viewer@showcase.test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            examples/tanstack-start/pnpm-lock.yaml
+      - name: Generate secrets and passwords for this run
+        run: |
+          for name in ORVEN_LOCAL_AUTH_SECRET ORVEN_PREVIEW_SECRET ORVEN_E2E_PASSWORD ORVEN_E2E_VIEWER_PASSWORD; do
+            value="$(openssl rand -hex 24)"
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
+          echo "ORVEN_MEDIA_DIR=$RUNNER_TEMP/orven-media" >> "$GITHUB_ENV"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:migrate && pnpm db:seed
+      - name: Create the owner
+        run: |
+          org="$(psql "$DATABASE_URL" -tAc "select id from organizations where slug = 'demo-restaurant-group'")"
+          printf '%s\n' "$ORVEN_E2E_PASSWORD" | pnpm --silent --filter @orven/server admin grant-owner \
+            --organization "$org" --email "$ORVEN_E2E_EMAIL" --name 'Showcase Owner'
+          owner="$(psql "$DATABASE_URL" -tAc "select id from users where email = '$ORVEN_E2E_EMAIL'")"
+          # The auth suite creates a second organization for the switcher.
+          pnpm --silent --filter @orven/server admin platform-grant --user-id "$owner" \
+            --permission platform:create-organization
+          echo "ORVEN_E2E_ORGANIZATION=$org" >> "$GITHUB_ENV"
+      - name: Start OrvenCMS
+        working-directory: apps/server
+        run: |
+          nohup pnpm exec tsx --conditions=@orven/source src/main.ts > "$RUNNER_TEMP/orven.log" 2>&1 &
+          for _ in $(seq 60); do curl -sf http://localhost:4000/health > /dev/null && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/orven.log"; exit 1
+      - name: Add the viewer through the members API
+        run: |
+          node --input-type=module -e '
+            const env = process.env, api = env.ORVEN_E2E_API_URL;
+            const login = await fetch(`${api}/v1/auth/login`, { method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ email: env.ORVEN_E2E_EMAIL, password: env.ORVEN_E2E_PASSWORD }) });
+            if (!login.ok) throw new Error(`login ${login.status}`);
+            const { csrfToken } = await login.json();
+            const cookie = login.headers.getSetCookie()[0].split(";")[0];
+            const add = await fetch(`${api}/v1/organizations/${env.ORVEN_E2E_ORGANIZATION}/members`, {
+              method: "POST",
+              headers: { "content-type": "application/json", cookie, "x-orven-csrf": csrfToken },
+              body: JSON.stringify({ email: env.ORVEN_E2E_VIEWER_EMAIL, role: "viewer",
+                displayName: "Showcase Viewer", password: env.ORVEN_E2E_VIEWER_PASSWORD }) });
+            if (!add.ok) throw new Error(`add viewer ${add.status}`);
+            await fetch(`${api}/v1/auth/logout`, { method: "POST", headers: { cookie, "x-orven-csrf": csrfToken } });
+          '
+      - run: pnpm install --frozen-lockfile
+        working-directory: examples/tanstack-start
+      - run: pnpm exec playwright install --with-deps chromium
+        working-directory: examples/tanstack-start
+      - name: Live service tests
+        working-directory: examples/tanstack-start
+        run: pnpm test:live
+        env:
+          ORVEN_LIVE_API_URL: http://localhost:4000
+          ORVEN_LIVE_EMAIL: owner@showcase.test
+          ORVEN_LIVE_PASSWORD: ${{ env.ORVEN_E2E_PASSWORD }}
+      - run: pnpm test:e2e:connected
+        working-directory: examples/tanstack-start
+      - run: pnpm test:e2e:connected:redact
+        working-directory: examples/tanstack-start
+      - if: failure()
+        run: cat "$RUNNER_TEMP/orven.log"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: example-tanstack-start-connected-playwright-report
+          path: examples/tanstack-start/playwright-report
+          retention-days: 7

@@ -119,7 +119,11 @@ async function saveDish(db: OrvenKysely, dish: Dish, expectedRevision: number): 
     .where('revision', '=', expectedRevision)
     .returningAll()
     .executeTakeFirst();
-  if (!row) throw new ConflictError(STALE_DISH, { details: { id, expectedRevision } });
+  if (!row)
+    throw new ConflictError(STALE_DISH, {
+      reason: 'stale_revision',
+      details: { id, expectedRevision },
+    });
   return toDish(row);
 }
 
@@ -139,7 +143,11 @@ async function saveRecord(
     .where('revision', '=', expectedRevision)
     .returningAll()
     .executeTakeFirst();
-  if (!row) throw new ConflictError(STALE_RECORD, { details: { id, expectedRevision } });
+  if (!row)
+    throw new ConflictError(STALE_RECORD, {
+      reason: 'stale_revision',
+      details: { id, expectedRevision },
+    });
   return row;
 }
 
@@ -193,7 +201,11 @@ export function createGastronomyRepositories(db: OrvenKysely): GastronomyReposit
             .where('revision', '=', expectedRevision)
             .returningAll()
             .executeTakeFirst();
-          if (!row) throw new ConflictError(STALE_RECORD, { details: { id, expectedRevision } });
+          if (!row)
+            throw new ConflictError(STALE_RECORD, {
+              reason: 'stale_revision',
+              details: { id, expectedRevision },
+            });
           return row;
         }),
     },
@@ -249,6 +261,7 @@ export function createGastronomyRepositories(db: OrvenKysely): GastronomyReposit
               .executeTakeFirst();
             if (locked?.revision !== expectedRevision) {
               throw new ConflictError(STALE_RECORD, {
+                reason: 'stale_revision',
                 details: { id: brand.id, expectedRevision },
               });
             }
@@ -303,7 +316,10 @@ export function createGastronomyRepositories(db: OrvenKysely): GastronomyReposit
               .returningAll()
               .executeTakeFirst();
             if (!row) {
-              throw new ConflictError(STALE_RECORD, { details: { id, expectedRevision } });
+              throw new ConflictError(STALE_RECORD, {
+                reason: 'stale_revision',
+                details: { id, expectedRevision },
+              });
             }
             return toLocation(row);
           }),
@@ -440,7 +456,10 @@ export function createGastronomyRepositories(db: OrvenKysely): GastronomyReposit
           // reference committed meanwhile is seen here, and a later one finds
           // the dish gone. No cascade: a referenced dish is refused.
           if (uuidsOnly([dishId]).length === 0) {
-            throw new ConflictError(STALE_DISH, { details: { id: dishId, expectedRevision } });
+            throw new ConflictError(STALE_DISH, {
+              reason: 'stale_revision',
+              details: { id: dishId, expectedRevision },
+            });
           }
           const row = await trx
             .selectFrom('dishes')
@@ -450,7 +469,10 @@ export function createGastronomyRepositories(db: OrvenKysely): GastronomyReposit
             .forUpdate()
             .executeTakeFirst();
           if (row && (await contentReferences(trx, organizationId, dishId))) {
-            throw new ConflictError(DISH_IN_USE, { details: { id: dishId } });
+            throw new ConflictError(DISH_IN_USE, {
+              reason: 'reference_conflict',
+              details: { id: dishId },
+            });
           }
           // Snapshots are removed by the composite foreign key (ON DELETE CASCADE).
           const result = await trx
@@ -460,7 +482,10 @@ export function createGastronomyRepositories(db: OrvenKysely): GastronomyReposit
             .where('revision', '=', expectedRevision)
             .executeTakeFirst();
           if (result.numDeletedRows === 0n) {
-            throw new ConflictError(STALE_DISH, { details: { id: dishId, expectedRevision } });
+            throw new ConflictError(STALE_DISH, {
+              reason: 'stale_revision',
+              details: { id: dishId, expectedRevision },
+            });
           }
         }),
       listVersions: async (organizationId, dishId) => {

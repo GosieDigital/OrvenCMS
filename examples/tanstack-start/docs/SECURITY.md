@@ -1,0 +1,119 @@
+# Security
+
+The security review for the showcase, covering both modes (updated for Phase 3A). Passing tests
+do not make the app secure: this page lists what was checked, how, and what is still open.
+Authentication details are in `AUTHENTICATION.md`.
+
+## Boundaries
+
+| Boundary                   | Rule                                                                                                                                                                                                                          | Where                                                  |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| Browser → showcase server  | Only server functions and one file route (`/uploads/*`, demo). Every input is Zod-validated. Start's default CSRF middleware rejects server-function calls that are not same-origin (`Sec-Fetch-Site`, `Origin` or `Referer`) | `src/server/functions/*`                               |
+| Mode selection             | Environment only (`ORVEN_SHOWCASE_MODE`). Demo services and the SQLite connection throw in connected mode, and connected services throw in demo mode                                                                          | `src/server/config.server.ts`                          |
+| Identity (connected)       | Each visitor's own OrvenCMS session. No shared token: `ORVEN_TOKEN` is a configuration error                                                                                                                                  | `src/server/orven/auth.server.ts`, `session.server.ts` |
+| Showcase server → OrvenCMS | One SDK client per request, carrying that visitor's session cookie and CSRF token. Nothing is cached across requests                                                                                                          | `src/server/orven/client.server.ts`                    |
+| Organization               | The cookie is a preference, accepted only if the signed-in user's `organizations.list()` contains it. OrvenCMS enforces membership (404) and permissions (403) on every call                                                  | `selectOrvenContext`, OrvenCMS API                     |
+| Server-only code           | Files ending in `.server.ts`, which Start's import protection keeps out of the client                                                                                                                                         | build output                                           |
+
+## Review (Phase 3A)
+
+| Area                   | Finding                                                                                                                                                                                                                                                | Evidence                                                               |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| Shared identity        | Removed. Every API call carries the signed-in user's session. Two users get their own organizations and permissions                                                                                                                                    | mocked integration test (two users); live E2E (owner and viewer)       |
+| Session token custody  | Stored in an `HttpOnly; Secure; SameSite=Lax` `__Host-` cookie on the showcase origin. Not in responses, the query cache, `localStorage`, `sessionStorage` or logs                                                                                     | E2E asserts cookie flags and empty storage; unit test with a log spy   |
+| Session fixation       | Signing in ends the previous session in the browser and issues a new one. OrvenCMS creates the token, so the showcase cannot be handed a chosen one                                                                                                    | unit tests; E2E                                                        |
+| Expiry and revocation  | OrvenCMS decides. A 401 clears the cookie and redirects to sign-in, from SSR, queries and mutations alike. Sign-out revokes on the server, and a replayed old cookie gets 401                                                                          | E2E: revoke during a page load and during an editor save; replay check |
+| CSRF                   | Browser → showcase: Start's middleware (verified in source to cover every server function, GET included). Showcase → OrvenCMS: `X-Orven-CSRF` on unsafe methods only. A forged CSRF token cannot sign a user out                                       | source review; mocked test; live test                                  |
+| Open redirects         | `safeRedirect` accepts same-origin paths only                                                                                                                                                                                                          | unit tests; E2E with `//evil.example`                                  |
+| Organization switching | A forged or foreign organization cookie falls back to a real membership. Nothing is requested from the foreign organization                                                                                                                            | mocked integration test; E2E with a forged cookie                      |
+| Authorization          | Disabled buttons are convenience only. A viewer's direct API write with their own session gets 403                                                                                                                                                     | E2E                                                                    |
+| Error messages         | Conflicts map by the API's stable `reason`, never by message text. Network failures become generic messages. OrvenCMS `detail` is shown only for problems the API exposes (non-5xx)                                                                    | unit tests                                                             |
+| Secrets in logs        | SDK error logs contain method, path, status, code and request id only. Config errors name variables, not values. Sign-in failures never echo the password                                                                                              | unit tests with spies                                                  |
+| Client bundle          | A scan of `dist/client` found no SDK client code, no cookie names, no CSRF header and none of the local test credentials                                                                                                                               | manual scan after `pnpm build` (2026-12-12)                            |
+| Media                  | Previews load directly from the API. The API now sends `Cross-Origin-Resource-Policy: cross-origin` on `GET /media/*` only, and every other route keeps `same-origin` and the other security headers. The showcase's `/orven-media/*` proxy is removed | API regression test; live `curl`; E2E checks the images load           |
+| Uploads                | Type allow-list and the 10 MB limit are checked in the browser and on the showcase server. OrvenCMS repeats both and checks magic bytes. SVG is not accepted                                                                                           | unit tests                                                             |
+| Markdown and rich text | Rendered without raw HTML. Stored links must pass the server's safe-URL rule                                                                                                                                                                           | unit tests                                                             |
+| `ORVEN_API_URL`        | http(s), fixed at startup. The browser never chooses a host                                                                                                                                                                                            | unit tests                                                             |
+| Sign-out outcome       | Sign-out reports `revoked`, `already-ended` or `unconfirmed`. When OrvenCMS could not confirm it (network error, refused CSRF), the UI says the session stays valid until it expires instead of claiming success. The cookie is cleared in every case  | unit tests (offline API, forged CSRF); live test                       |
+| Switching after expiry | Switching organization after the session ended redirects to sign-in with the return path, without an error toast                                                                                                                                       | E2E                                                                    |
+| Production cookie      | `ORVEN_SHOWCASE_COOKIE_SECURE=false` is refused under `pnpm start` (`vite preview` runs with `NODE_ENV=production`), even when `NODE_ENV` is unset                                                                                                     | manual run of the built app, 2026-12-12                                |
+
+## Dependency audit
+
+`pnpm audit`, run on 2026-12-12 (no dependency changes in Phase 3A):
+
+| Project                   | Result                                                                                                                                                                                                                                                                                |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Repository root           | No known vulnerabilities                                                                                                                                                                                                                                                              |
+| `examples/tanstack-start` | 1 moderate: GHSA-67mh-4wv8-2f99 in `esbuild <=0.24.2`. It is reached only through `drizzle-kit > @esbuild-kit/esm-loader`, a dev dependency, and concerns esbuild's dev server, which drizzle-kit does not start. Not upgraded blindly; revisit when drizzle-kit drops `@esbuild-kit` |
+
+## Open risks
+
+- **The OrvenCMS session token sits in the showcase cookie.** It is HttpOnly and bound to the
+  origin, but whoever controls the showcase server could replay a token until OrvenCMS expires
+  or revokes it (idle 2 hours, at most 7 days).
+- **Shared login budget (F1).** OrvenCMS counts failed logins per client IP (successes are
+  refunded since #26). It sees each visitor's address only in one setup, see
+  [the deployment matrix](#login-rate-limits-deployment-matrix). In every other setup the
+  visitors share one bucket, so one person guessing passwords blocks sign-in for everyone until
+  the window passes. The showcase adds no limits of its own.
+- **Account lockout and known devices (F2, F9).** OrvenCMS locks an account for 15 minutes
+  after 10 failures from any address, so anyone who knows an email address can keep that user
+  locked out. Since #26 a browser that signed in before (a "known device") is exempt. The
+  showcase does not keep or forward the OrvenCMS device cookie, so **its users never get that
+  exemption**. See `PHASE-3A-REMEDIATION.md`.
+- **Forwarded addresses.** With `ORVEN_SHOWCASE_TRUST_PROXY=true`, the showcase trusts the
+  right-most `X-Forwarded-For` entry. Enable it only behind a proxy that sets that header, or
+  clients can choose their own rate-limit bucket.
+- **Organization preference cookie (F7).** It is not signed and has no `__Host-` prefix. A
+  sibling subdomain could set it (cookie tossing), but it can only choose among the user's own
+  memberships. A related, more likely problem: the cookie is shared by all tabs, so a page
+  opened for organization A can save into organization B after another tab switched. The
+  server still checks membership and permissions, so this is a wrong-target write by the same
+  user, not an authorization bypass.
+- **Lost edits when the session ends (F5).** If the session expires (idle 2 hours, at most
+  7 days) or is ended in another tab while someone edits, the next save redirects to sign-in
+  and the unsaved text is lost. The redirect keeps the return path, not the draft.
+- **Stale cache across users in other tabs (F8).** Signing in as a different user clears the
+  query cache of the tab that signed in. Other open tabs keep the previous user's data on
+  screen until they reload. Their requests already use the new session.
+- **Framing.** The showcase sends no `frame-ancestors` or `X-Frame-Options`. Set them on the
+  proxy in front of a deployment.
+- **CSRF protection depends on a default.** Start's CSRF middleware is on because the project
+  has no `src/start.ts`. Adding one without keeping that middleware removes the protection.
+- **Cloud mode and OIDC** are not supported (see `AUTHENTICATION.md`).
+- **Demo mode** has no authentication by design. Its workspace and sidebar cookies are
+  `HttpOnly; SameSite=Lax` but not `Secure`, so the demo works over plain HTTP. Run it on
+  localhost or a trusted network.
+- **`vite preview`** is not a hardened production server. Put a real server and TLS in front
+  of any deployment.
+- **Not tested against a hosted OrvenCMS.** All live checks ran against a local server.
+
+## Login rate limits: deployment matrix
+
+OrvenCMS picks the client address with `ORVEN_TRUST_PROXY`: `true` takes the right-most
+`X-Forwarded-For` entry, `false` takes the socket address. The showcase forwards what it
+believes is the visitor's address in `X-Forwarded-For` (the socket address, or the right-most
+entry it received when `ORVEN_SHOWCASE_TRUST_PROXY=true`).
+
+| Showcase trust | OrvenCMS trust | Topology                                                       | Bucket OrvenCMS uses                    | Verdict                    |
+| -------------- | -------------- | -------------------------------------------------------------- | --------------------------------------- | -------------------------- |
+| any            | `false`        | any                                                            | the showcase server: shared by everyone | shared budget              |
+| `false`        | `true`         | visitors → proxy → showcase                                    | the proxy: shared by everyone           | shared budget              |
+| `true`         | `true`         | visitors reach the showcase directly                           | whatever the visitor writes in XFF      | **spoofable**              |
+| `true`         | `true`         | visitors → CDN → proxy → showcase                              | the CDN edge                            | shared per edge            |
+| `true`         | `true`         | OrvenCMS also reachable by others                              | whatever those clients send             | **spoofable**              |
+| `true`         | `true`         | visitors → one appending proxy → showcase → OrvenCMS (private) | the visitor                             | **the only correct setup** |
+
+The working setup:
+
+1. Exactly one proxy in front of the showcase, which appends the peer address to
+   `X-Forwarded-For`. Set `ORVEN_SHOWCASE_TRUST_PROXY=true`.
+2. The showcase reaches OrvenCMS over a private network, not through OrvenCMS's public proxy.
+   Set `ORVEN_TRUST_PROXY=true` on OrvenCMS.
+3. Only the showcase can reach that OrvenCMS port. Otherwise anyone can send a forged
+   `X-Forwarded-For` to it.
+
+With two proxy hops, the right-most entry is the inner proxy. Neither side supports a list of
+trusted proxies yet (see `PHASE-3A-REMEDIATION.md`, U1). The limiter also lives in memory per
+OrvenCMS process, so several OrvenCMS replicas each keep their own budget (ARC-08).
