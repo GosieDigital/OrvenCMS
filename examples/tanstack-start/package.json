@@ -23,9 +23,12 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:live": "vitest run src/server/orven/orven.live.test.ts",
     "test:watch": "vitest",
     "test:e2e": "playwright test --trace off",
     "test:e2e:redact": "ORVEN_RUNTIME=redact playwright test --trace off",
+    "test:e2e:connected": "playwright test --config playwright.connected.config.ts --trace off",
+    "test:e2e:connected:redact": "ORVEN_RUNTIME=redact playwright test --config playwright.connected.config.ts --trace off",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build"

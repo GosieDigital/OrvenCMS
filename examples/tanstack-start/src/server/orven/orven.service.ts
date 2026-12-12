@@ -147,7 +147,12 @@ export async function saveEntry(
   input: SaveEntryInput,
 ): Promise<ServiceResult<{ entry: ConnectedEntry }>> {
   const { client, organization } = ctx;
-  const type = await findContentType(ctx, input.contentType).catch(() => undefined);
+  let type: ConnectedContentType | undefined;
+  try {
+    type = await findContentType(ctx, input.contentType);
+  } catch (error) {
+    return toServiceFailure(error);
+  }
   if (!type) return fail('not_found', `The content type "${input.contentType}" does not exist.`);
   if (input.kind === 'draft' && !type.editable) {
     return fail('validation', `This example edits only the fields of "${EDITABLE_CONTENT_TYPE}".`);

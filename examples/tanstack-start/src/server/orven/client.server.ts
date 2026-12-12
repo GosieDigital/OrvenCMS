@@ -74,10 +74,15 @@ export interface OrvenContext {
  * later call is also authorized by the server itself (404 for non-members, 403 without the
  * permission), so a forged cookie cannot reach another tenant.
  */
-export async function resolveOrvenContext(
-  orven: OrvenClient = getOrvenClient(),
-  config: Pick<ConnectedConfig, 'defaultOrganizationId' | 'locale'> = getConnectedConfig(),
-  requestedId: string | undefined = getCookie(ORGANIZATION_COOKIE),
+export function resolveOrvenContext(): Promise<OrvenContext> {
+  return selectOrvenContext(getOrvenClient(), getConnectedConfig(), getCookie(ORGANIZATION_COOKIE));
+}
+
+/** The request-independent part of `resolveOrvenContext`, for tests. */
+export async function selectOrvenContext(
+  orven: OrvenClient,
+  config: Pick<ConnectedConfig, 'defaultOrganizationId' | 'locale'>,
+  requestedId: string | undefined,
 ): Promise<OrvenContext> {
   // `organizations.list()` takes no cursor in the SDK; the server returns every membership.
   const { data: organizations } = await orven.organizations.list();

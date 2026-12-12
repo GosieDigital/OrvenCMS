@@ -9,6 +9,7 @@ const PORT = 3100;
  */
 export default defineConfig({
   testDir: './e2e',
+  testIgnore: ['connected/**'],
   fullyParallel: false,
   workers: 1,
   forbidOnly: Boolean(process.env.CI),
@@ -25,6 +26,8 @@ export default defineConfig({
     timeout: 240_000,
     reuseExistingServer: false,
     env: {
+      // Explicit, so a connected-mode shell environment cannot leak into the demo suite.
+      ORVEN_SHOWCASE_MODE: 'demo',
       ORVEN_SHOWCASE_DB: 'data/e2e/orven.db',
       ORVEN_SHOWCASE_STORAGE: 'data/e2e/uploads',
     },
