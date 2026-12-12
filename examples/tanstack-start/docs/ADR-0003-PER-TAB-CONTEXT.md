@@ -117,8 +117,9 @@ keep their organization by design.
   drafts for the same user.
 - Sign-out checks the tab's user too (`signOutForTab`, Phase 3A.3): a stale tab that still
   shows another account than the cookie's session is sent to `/session-changed` and revokes
-  nothing, so it cannot end the other account's session. A tab with no pinned user (none
-  shown yet) signs out the cookie's session.
+  nothing, so it cannot end the other account's session. A request that names no user is
+  refused the same way: the only sign-out control is in the app shell, which pins the tab's user
+  before it renders.
 - Sign-in and the status check ignore the headers: they act on the browser's session.
 
 ## Tests
