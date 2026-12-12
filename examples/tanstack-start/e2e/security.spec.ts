@@ -28,8 +28,11 @@ test('server functions refuse cross-site, foreign-origin and header-less request
       failOnStatusCode: false,
     });
 
-  // What a browser sends for a request from another site.
-  expect((await replay({ 'sec-fetch-site': 'cross-site' })).status()).toBe(403);
+  // What a browser sends for a request from another site. The refusal is not frameable either.
+  const refused = await replay({ 'sec-fetch-site': 'cross-site' });
+  expect(refused.status()).toBe(403);
+  expect(refused.headers()['content-security-policy']).toBe("frame-ancestors 'none'");
+  expect(refused.headers()['x-frame-options']).toBe('DENY');
   expect((await replay({ 'sec-fetch-site': 'same-site' })).status()).toBe(403);
   // Older browsers without Sec-Fetch-Site: the Origin decides.
   expect((await replay({ origin: 'https://evil.example' })).status()).toBe(403);
