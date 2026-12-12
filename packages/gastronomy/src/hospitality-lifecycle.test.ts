@@ -277,9 +277,11 @@ describe('GAS-01: organizations, brands and locations can be corrected', () => {
     const stale = await repositories.brands.findById(organization.id, brandA.id);
     if (!stale) throw new Error('missing');
     await service.brands.update(owner, brandA.id, { name: 'Winner' });
-    await expect(
-      repositories.brands.update({ ...stale, name: 'Loser', revision: 2 }, stale.revision),
-    ).rejects.toThrow(ConflictError);
+    const lost: unknown = await repositories.brands
+      .update({ ...stale, name: 'Loser', revision: 2 }, stale.revision)
+      .catch((error: unknown) => error);
+    expect(lost).toBeInstanceOf(ConflictError);
+    expect(lost).toMatchObject({ reason: 'stale_revision' });
     expect((await service.brands.get(owner, brandA.id)).name).toBe('Winner');
   });
 });

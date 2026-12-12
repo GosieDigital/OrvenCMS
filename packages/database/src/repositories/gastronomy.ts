@@ -117,7 +117,11 @@ async function saveDish(db: OrvenKysely, dish: Dish, expectedRevision: number): 
     .where('revision', '=', expectedRevision)
     .returningAll()
     .executeTakeFirst();
-  if (!row) throw new ConflictError(STALE_DISH, { details: { id, expectedRevision } });
+  if (!row)
+    throw new ConflictError(STALE_DISH, {
+      reason: 'stale_revision',
+      details: { id, expectedRevision },
+    });
   return toDish(row);
 }
 
@@ -137,7 +141,11 @@ async function saveRecord(
     .where('revision', '=', expectedRevision)
     .returningAll()
     .executeTakeFirst();
-  if (!row) throw new ConflictError(STALE_RECORD, { details: { id, expectedRevision } });
+  if (!row)
+    throw new ConflictError(STALE_RECORD, {
+      reason: 'stale_revision',
+      details: { id, expectedRevision },
+    });
   return row;
 }
 
@@ -191,7 +199,11 @@ export function createGastronomyRepositories(db: OrvenKysely): GastronomyReposit
             .where('revision', '=', expectedRevision)
             .returningAll()
             .executeTakeFirst();
-          if (!row) throw new ConflictError(STALE_RECORD, { details: { id, expectedRevision } });
+          if (!row)
+            throw new ConflictError(STALE_RECORD, {
+              reason: 'stale_revision',
+              details: { id, expectedRevision },
+            });
           return row;
         }),
     },
@@ -247,6 +259,7 @@ export function createGastronomyRepositories(db: OrvenKysely): GastronomyReposit
               .executeTakeFirst();
             if (locked?.revision !== expectedRevision) {
               throw new ConflictError(STALE_RECORD, {
+                reason: 'stale_revision',
                 details: { id: brand.id, expectedRevision },
               });
             }
@@ -301,7 +314,10 @@ export function createGastronomyRepositories(db: OrvenKysely): GastronomyReposit
               .returningAll()
               .executeTakeFirst();
             if (!row) {
-              throw new ConflictError(STALE_RECORD, { details: { id, expectedRevision } });
+              throw new ConflictError(STALE_RECORD, {
+                reason: 'stale_revision',
+                details: { id, expectedRevision },
+              });
             }
             return toLocation(row);
           }),
@@ -440,7 +456,10 @@ export function createGastronomyRepositories(db: OrvenKysely): GastronomyReposit
           .where('revision', '=', expectedRevision)
           .executeTakeFirst();
         if (result.numDeletedRows === 0n) {
-          throw new ConflictError(STALE_DISH, { details: { id: dishId, expectedRevision } });
+          throw new ConflictError(STALE_DISH, {
+            reason: 'stale_revision',
+            details: { id: dishId, expectedRevision },
+          });
         }
       },
       listVersions: async (organizationId, dishId) => {
