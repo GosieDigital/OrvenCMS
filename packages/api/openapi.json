@@ -5915,6 +5915,13 @@
                   "type": "string",
                   "example": "@1797033600"
                 }
+              },
+              "Link": {
+                "description": "Sent together with `Deprecation`: a link with `rel=\"deprecation\"` to the migration notes.",
+                "schema": {
+                  "type": "string",
+                  "example": "<https://github.com/GosieDigital/OrvenCMS/blob/main/docs/guides/publish-revision-migration.md>; rel=\"deprecation\"; type=\"text/html\""
+                }
               }
             },
             "content": {
@@ -7393,6 +7400,13 @@
                 "schema": {
                   "type": "string",
                   "example": "@1797033600"
+                }
+              },
+              "Link": {
+                "description": "Sent together with `Deprecation`: a link with `rel=\"deprecation\"` to the migration notes.",
+                "schema": {
+                  "type": "string",
+                  "example": "<https://github.com/GosieDigital/OrvenCMS/blob/main/docs/guides/publish-revision-migration.md>; rel=\"deprecation\"; type=\"text/html\""
                 }
               }
             },

@@ -58,7 +58,19 @@ export function etagHeader(what: string) {
  */
 export const PUBLISH_WITHOUT_REVISION_DEPRECATED_AT = new Date('2026-12-12T00:00:00Z');
 
-/** OpenAPI description of the `Deprecation` response header (RFC 9745). */
+/**
+ * Migration notes for D12, linked from deprecated publishes (RFC 9745
+ * `rel="deprecation"`). The guide lives in this repository at
+ * `docs/guides/publish-revision-migration.md`; a test checks that the file
+ * exists, so a move breaks the build instead of the link.
+ */
+export const PUBLISH_REVISION_MIGRATION_URL =
+  'https://github.com/GosieDigital/OrvenCMS/blob/main/docs/guides/publish-revision-migration.md';
+
+/** The `Link` header value sent with a deprecated publish. */
+export const PUBLISH_REVISION_DEPRECATION_LINK = `<${PUBLISH_REVISION_MIGRATION_URL}>; rel="deprecation"; type="text/html"`;
+
+/** OpenAPI description of the `Deprecation` and `Link` response headers (RFC 9745, RFC 8288). */
 export const deprecationHeader = {
   Deprecation: {
     description:
@@ -66,14 +78,20 @@ export const deprecationHeader = {
       'revision is deprecated (RFC 9745 date, `@` + Unix seconds) and will be refused.',
     schema: { type: 'string' as const, example: '@1797033600' },
   },
+  Link: {
+    description:
+      'Sent together with `Deprecation`: a link with `rel="deprecation"` to the migration notes.',
+    schema: { type: 'string' as const, example: PUBLISH_REVISION_DEPRECATION_LINK },
+  },
 };
 
 const MAX_WARNED_ORGANIZATIONS = 10_000;
 
 /**
  * Marks a publish without a revision as deprecated: sets the `Deprecation`
- * header and logs one warning per organization and process (the organization
- * id and the kind only; no user or token data).
+ * header and a `Link` to the migration notes, and logs one warning per
+ * organization and process (the organization id and the kind only; no user or
+ * token data).
  */
 export function createDeprecatedPublishSignal(kind: 'content' | 'dish') {
   const warned = new Set<string>();
@@ -82,6 +100,7 @@ export function createDeprecatedPublishSignal(kind: 'content' | 'dish') {
       'Deprecation',
       `@${String(Math.floor(PUBLISH_WITHOUT_REVISION_DEPRECATED_AT.getTime() / 1000))}`,
     );
+    c.header('Link', PUBLISH_REVISION_DEPRECATION_LINK, { append: true });
     if (warned.has(organizationId)) return;
     if (warned.size >= MAX_WARNED_ORGANIZATIONS) warned.clear();
     warned.add(organizationId);

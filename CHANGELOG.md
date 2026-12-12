@@ -127,9 +127,19 @@ All notable changes to this project are documented here. The format follows
   `access` is enforced (top-level content-type and block fields on create, update and version
   restore; publish ships the checked draft) and where it is not (inside groups, arrays and block
   groups). Tests only; no behaviour change.
+- **Deprecation link (D12 follow-up)**: a publish without a revision now also answers
+  `Link: <…/docs/guides/publish-revision-migration.md>; rel="deprecation"; type="text/html"`
+  (RFC 9745), pointing at the new migration guide. OpenAPI documents the header. Revision semantics
+  are unchanged.
 - **Owner decision briefs**: `docs/audits/PHASE3_CONTINUATION.md` section 3 adds briefs for the
   open decisions D6, D8, D9, D10, D13 and D14 (question, current behaviour, alternatives,
   security, compatibility, effort, what is blocked). Documentation only; no decision is taken.
+- **Ruleset guard (D1)**: `pnpm check:ruleset` now also fails when a workflow change could let a
+  required check be skipped (unnamed job, job-level `if:`, missing or filtered `pull_request`
+  trigger, in any workflow file), when stale approvals stop being dismissed, when approvals are
+  required without last-push approval, and on duplicate required checks.
+  `docs/operations/repository-settings.md` records the 2026-12-12 read-back: no ruleset and no D2
+  feature is active yet; the owner applies them.
 - **PR ledger and audit reconciliation**: `PHASE3_CONTINUATION.md` section 2 lists PRs #22–#34
   in merge order (approved head, squash commit and CI, all read from GitHub), including the
   cancelled `main` runs. It records that no PR has a GitHub review. The register records OPS-15 as
