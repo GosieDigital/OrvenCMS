@@ -34,6 +34,7 @@ async function createOrganization(ownerSubject: string) {
       slug: `org-${ownerSubject}-${generateId().slice(-6)}`,
       defaultLocale: 'en',
       defaultCurrency: 'EUR',
+      revision: 1,
       createdAt: now(),
       updatedAt: now(),
     },
@@ -45,6 +46,8 @@ async function createOrganization(ownerSubject: string) {
     name: 'Brand',
     slug: 'brand',
     description: null,
+    revision: 1,
+    archivedAt: null,
     createdAt: now(),
     updatedAt: now(),
   });
@@ -64,6 +67,9 @@ function dish(organizationId: string, brandId: string | null, slug: string): Dis
     basePrice: { amountMinor: 990, currency: 'EUR' },
     status: 'draft',
     publishedAt: null,
+    revision: 1,
+    publishedVersion: null,
+    publishedRevision: null,
     createdAt: now(),
     updatedAt: now(),
   };
@@ -85,9 +91,14 @@ describe('migrations', () => {
       '0003_published_slug',
       '0004_media_scope',
       '0005_platform_grants',
+      '0006_dish_publication',
+      '0007_hospitality_lifecycle',
     ]);
     expect(status.every((migration) => migration.executedAt instanceof Date)).toBe(true);
 
+    expect(await migrateDown(database.db)).toEqual(['Down 0007_hospitality_lifecycle']);
+    expect(await migrateDown(database.db)).toEqual(['Down 0006_dish_publication']);
+    expect(await tableCount('dish_versions')).toBe('0');
     expect(await migrateDown(database.db)).toEqual(['Down 0005_platform_grants']);
     expect(await migrateDown(database.db)).toEqual(['Down 0004_media_scope']);
     expect(await migrateDown(database.db)).toEqual(['Down 0003_published_slug']);
@@ -103,6 +114,8 @@ describe('migrations', () => {
       'Up 0003_published_slug',
       'Up 0004_media_scope',
       'Up 0005_platform_grants',
+      'Up 0006_dish_publication',
+      'Up 0007_hospitality_lifecycle',
     ]);
     expect(await migrateToLatest(database.db)).toEqual([]);
   });
@@ -130,6 +143,30 @@ describe('PostgreSQL repositories', () => {
     expect(second).toEqual({ ...first, displayName: 'U' });
   });
 
+  it('SEC-07: forgets an email the provider no longer verifies, keeps it when omitted', async () => {
+    const subject = `sec07-${generateId()}`;
+    const user = await repos.users.upsertFromIdentity({
+      issuer: 'idp',
+      subject,
+      email: 'old@example.com',
+    });
+    // Omitted claim: stored address kept.
+    expect(await repos.users.upsertFromIdentity({ issuer: 'idp', subject })).toMatchObject({
+      id: user.id,
+      email: 'old@example.com',
+    });
+    // New verified address replaces it.
+    expect(
+      await repos.users.upsertFromIdentity({ issuer: 'idp', subject, email: 'new@example.com' }),
+    ).toMatchObject({ email: 'new@example.com' });
+    // Reported but unverified (null): cleared, and no longer found by address.
+    expect(
+      await repos.users.upsertFromIdentity({ issuer: 'idp', subject, email: null }),
+    ).toMatchObject({ id: user.id, email: null });
+    const holders = await repos.accounts.findUsersByEmail('new@example.com');
+    expect(holders.map((holder) => holder.id)).not.toContain(user.id);
+  });
+
   it('round-trips locations with JSON columns', async () => {
     const { organization, brand } = await createOrganization('loc');
     const location: Location = {
@@ -148,6 +185,8 @@ describe('PostgreSQL repositories', () => {
         countryCode: 'AT',
       },
       openingHours: [{ day: 'friday', opens: '18:00', closes: '02:00' }],
+      revision: 1,
+      archivedAt: null,
       createdAt: now(),
       updatedAt: now(),
     };
@@ -161,13 +200,12 @@ describe('PostgreSQL repositories', () => {
     const { organization, brand } = await createOrganization('dish');
     const created = await repos.gastronomy.dishes.create(dish(organization.id, brand.id, 'pasta'));
     expect(await repos.gastronomy.dishes.findById(organization.id, created.id)).toEqual(created);
-    const updated = await repos.gastronomy.dishes.update({
-      ...created,
-      basePrice: null,
-      status: 'published',
-    });
+    const updated = await repos.gastronomy.dishes.update(
+      { ...created, basePrice: null, revision: 2 },
+      created.revision,
+    );
     expect(updated.basePrice).toBeNull();
-    await repos.gastronomy.dishes.delete(organization.id, created.id);
+    await repos.gastronomy.dishes.delete(organization.id, created.id, updated.revision);
     expect(await repos.gastronomy.dishes.findById(organization.id, created.id)).toBeNull();
   });
 
@@ -191,6 +229,8 @@ describe('PostgreSQL repositories', () => {
       name: 'Other',
       slug: 'other',
       description: null,
+      revision: 1,
+      archivedAt: null,
       createdAt: now(),
       updatedAt: now(),
     });
@@ -254,6 +294,8 @@ describe('database-level tenant integrity', () => {
       name: 'B2',
       slug: 'b2',
       description: null,
+      revision: 1,
+      archivedAt: null,
       createdAt: now(),
       updatedAt: now(),
     });
@@ -273,6 +315,8 @@ describe('database-level tenant integrity', () => {
         countryCode: 'DE',
       },
       openingHours: [],
+      revision: 1,
+      archivedAt: null,
       createdAt: now(),
       updatedAt: now(),
     });

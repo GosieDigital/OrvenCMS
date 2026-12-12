@@ -6,6 +6,8 @@ pnpm-lock.yaml
 playwright-report
 test-results
 CHANGELOG.md
+# Generated OpenAPI contract snapshot (P3-14); compared byte-for-byte by a unit test
+packages/api/openapi.json
 
 # Standalone example with its own toolchain and Prettier setup (pnpm format:check inside it)
 examples/tanstack-start

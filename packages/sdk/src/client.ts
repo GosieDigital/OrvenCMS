@@ -5,9 +5,13 @@ import type {
   CreateLocationInput,
   CreateOrganizationInput,
   DishDto,
+  DishVersionDto,
   LocationDto,
   OrganizationDto,
+  UpdateBrandInput,
   UpdateDishInput,
+  UpdateLocationInput,
+  UpdateOrganizationInput,
 } from '@orven/gastronomy';
 import type {
   AccessDto,
@@ -163,6 +167,22 @@ function makeClient(options: OrvenClientOptions, state: SharedState): OrvenClien
   };
 }
 
+/** Optimistic concurrency for dish writes: the `revision` you last read. */
+export interface DishWriteOptions {
+  revision?: number;
+}
+
+/**
+ * Optimistic concurrency for organization, brand and location writes: the
+ * `revision` you last read (sent as `If-Match`; a stale one is a 412).
+ */
+export type WriteOptions = DishWriteOptions;
+
+/** List filter for brands and locations: archived records are hidden unless asked for. */
+export interface ArchiveOptions {
+  includeArchived?: boolean;
+}
+
 function buildSurface(options: OrvenClientOptions, state: SharedState) {
   const fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
   const baseUrl = options.baseUrl.replace(/\/+$/, '');
@@ -178,12 +198,17 @@ function buildSurface(options: OrvenClientOptions, state: SharedState) {
     path: string,
     body?: unknown,
     query?: Query,
+    extraHeaders?: Record<string, string>,
   ): Promise<T> {
     const target = url(path);
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined) target.searchParams.set(key, String(value));
     }
-    const headers: Record<string, string> = { accept: 'application/json', ...options.headers };
+    const headers: Record<string, string> = {
+      accept: 'application/json',
+      ...options.headers,
+      ...extraHeaders,
+    };
     const token = await resolveToken();
     if (token) headers.authorization = `Bearer ${token}`;
     if (UNSAFE_METHODS.has(method) && state.csrfToken) headers[CSRF_HEADER] = state.csrfToken;
@@ -229,6 +254,8 @@ function buildSurface(options: OrvenClientOptions, state: SharedState) {
   };
 
   const enc = encodeURIComponent;
+  const ifMatch = (options: DishWriteOptions): Record<string, string> | undefined =>
+    options.revision === undefined ? undefined : { 'if-match': `"${String(options.revision)}"` };
   const org = (organizationId: string) => `/v1/organizations/${enc(organizationId)}`;
   const entry = (organizationId: string, entryId: string) =>
     `${org(organizationId)}/content/entries/${enc(entryId)}`;
@@ -278,20 +305,67 @@ function buildSurface(options: OrvenClientOptions, state: SharedState) {
       get: (organizationId: string) => request<OrganizationDto>('GET', org(organizationId)),
       create: (input: CreateOrganizationInput) =>
         request<OrganizationDto>('POST', '/v1/organizations', input),
+      update: (
+        organizationId: string,
+        input: UpdateOrganizationInput,
+        options: WriteOptions = {},
+      ) =>
+        request<OrganizationDto>('PATCH', org(organizationId), input, undefined, ifMatch(options)),
     },
     brands: {
-      list: (organizationId: string, page: PageOptions = {}) =>
-        request<Page<BrandDto>>('GET', `${org(organizationId)}/brands`, undefined, { ...page }),
+      list: (organizationId: string, filter: PageOptions & ArchiveOptions = {}) => {
+        const { includeArchived, ...page } = filter;
+        return request<Page<BrandDto>>('GET', `${org(organizationId)}/brands`, undefined, {
+          ...page,
+          includeArchived: includeArchived ? 'true' : undefined,
+        });
+      },
       get: (organizationId: string, brandId: string) =>
         request<BrandDto>('GET', `${org(organizationId)}/brands/${enc(brandId)}`),
       create: (organizationId: string, input: CreateBrandInput) =>
         request<BrandDto>('POST', `${org(organizationId)}/brands`, input),
+      update: (
+        organizationId: string,
+        brandId: string,
+        input: UpdateBrandInput,
+        options: WriteOptions = {},
+      ) =>
+        request<BrandDto>(
+          'PATCH',
+          `${org(organizationId)}/brands/${enc(brandId)}`,
+          input,
+          undefined,
+          ifMatch(options),
+        ),
+      /** Archives instead of deleting (reversible); 409 while it has active locations. */
+      archive: (organizationId: string, brandId: string, options: WriteOptions = {}) =>
+        request<BrandDto>(
+          'POST',
+          `${org(organizationId)}/brands/${enc(brandId)}/archive`,
+          undefined,
+          undefined,
+          ifMatch(options),
+        ),
+      restore: (organizationId: string, brandId: string, options: WriteOptions = {}) =>
+        request<BrandDto>(
+          'POST',
+          `${org(organizationId)}/brands/${enc(brandId)}/restore`,
+          undefined,
+          undefined,
+          ifMatch(options),
+        ),
     },
     locations: {
-      list: (organizationId: string, filter: PageOptions & { brandId?: string } = {}) =>
-        request<Page<LocationDto>>('GET', `${org(organizationId)}/locations`, undefined, {
-          ...filter,
-        }),
+      list: (
+        organizationId: string,
+        filter: PageOptions & ArchiveOptions & { brandId?: string } = {},
+      ) => {
+        const { includeArchived, ...rest } = filter;
+        return request<Page<LocationDto>>('GET', `${org(organizationId)}/locations`, undefined, {
+          ...rest,
+          includeArchived: includeArchived ? 'true' : undefined,
+        });
+      },
       get: (organizationId: string, locationId: string) =>
         request<LocationDto>('GET', `${org(organizationId)}/locations/${enc(locationId)}`),
       create: (organizationId: string, brandId: string, input: CreateLocationInput) =>
@@ -299,6 +373,36 @@ function buildSurface(options: OrvenClientOptions, state: SharedState) {
           'POST',
           `${org(organizationId)}/brands/${enc(brandId)}/locations`,
           input,
+        ),
+      /** Address, time zone and opening hours are delivered at once (not versioned). */
+      update: (
+        organizationId: string,
+        locationId: string,
+        input: UpdateLocationInput,
+        options: WriteOptions = {},
+      ) =>
+        request<LocationDto>(
+          'PATCH',
+          `${org(organizationId)}/locations/${enc(locationId)}`,
+          input,
+          undefined,
+          ifMatch(options),
+        ),
+      archive: (organizationId: string, locationId: string, options: WriteOptions = {}) =>
+        request<LocationDto>(
+          'POST',
+          `${org(organizationId)}/locations/${enc(locationId)}/archive`,
+          undefined,
+          undefined,
+          ifMatch(options),
+        ),
+      restore: (organizationId: string, locationId: string, options: WriteOptions = {}) =>
+        request<LocationDto>(
+          'POST',
+          `${org(organizationId)}/locations/${enc(locationId)}/restore`,
+          undefined,
+          undefined,
+          ifMatch(options),
         ),
     },
     dishes: {
@@ -310,10 +414,68 @@ function buildSurface(options: OrvenClientOptions, state: SharedState) {
         request<DishDto>('GET', `${org(organizationId)}/dishes/${enc(dishId)}`),
       create: (organizationId: string, input: CreateDishInput) =>
         request<DishDto>('POST', `${org(organizationId)}/dishes`, input),
-      update: (organizationId: string, dishId: string, input: UpdateDishInput) =>
-        request<DishDto>('PATCH', `${org(organizationId)}/dishes/${enc(dishId)}`, input),
-      delete: (organizationId: string, dishId: string) =>
-        request<undefined>('DELETE', `${org(organizationId)}/dishes/${enc(dishId)}`),
+      /**
+       * Edits the working copy (never what guests see). Pass the `revision` you
+       * edited to get a 409 instead of overwriting someone else's change.
+       */
+      update: (
+        organizationId: string,
+        dishId: string,
+        input: UpdateDishInput,
+        options: DishWriteOptions = {},
+      ) =>
+        request<DishDto>(
+          'PATCH',
+          `${org(organizationId)}/dishes/${enc(dishId)}`,
+          input,
+          undefined,
+          ifMatch(options),
+        ),
+      delete: (organizationId: string, dishId: string, options: DishWriteOptions = {}) =>
+        request<undefined>(
+          'DELETE',
+          `${org(organizationId)}/dishes/${enc(dishId)}`,
+          undefined,
+          undefined,
+          ifMatch(options),
+        ),
+      /** Publishes the working copy as a new snapshot (requires `dish:publish`). */
+      publish: (organizationId: string, dishId: string, options: DishWriteOptions = {}) =>
+        request<DishDto>(
+          'POST',
+          `${org(organizationId)}/dishes/${enc(dishId)}/publish`,
+          undefined,
+          undefined,
+          ifMatch(options),
+        ),
+      /** Stops delivery; snapshots are kept (requires `dish:publish`). */
+      unpublish: (organizationId: string, dishId: string, options: DishWriteOptions = {}) =>
+        request<DishDto>(
+          'POST',
+          `${org(organizationId)}/dishes/${enc(dishId)}/unpublish`,
+          undefined,
+          undefined,
+          ifMatch(options),
+        ),
+      versions: (organizationId: string, dishId: string) =>
+        request<{ data: DishVersionDto[] }>(
+          'GET',
+          `${org(organizationId)}/dishes/${enc(dishId)}/versions`,
+        ),
+      /** Copies a snapshot into the working copy; publish afterwards to deliver it. */
+      restoreVersion: (
+        organizationId: string,
+        dishId: string,
+        version: number,
+        options: DishWriteOptions = {},
+      ) =>
+        request<DishDto>(
+          'POST',
+          `${org(organizationId)}/dishes/${enc(dishId)}/versions/${String(version)}/restore`,
+          undefined,
+          undefined,
+          ifMatch(options),
+        ),
     },
     content: {
       /** Content types, blocks, components, templates and field types. */

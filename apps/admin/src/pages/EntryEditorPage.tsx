@@ -193,9 +193,12 @@ function EntryEditor(props: {
   onReload: () => void;
 }) {
   const api = useApi();
-  const { can } = useOrganizations();
+  const { canAt } = useOrganizations();
   const { organization, schema, contentType } = props;
   const [entry, setEntry] = useState(props.initial);
+  // Permissions at this entry's scope, as reported by the server (ADM-01).
+  const can = (permission: string) =>
+    canAt(permission, { brandId: entry.brandId, locationId: entry.locationId });
   const [draft, setDraft] = useState<Draft>(() => toDraft(props.initial));
   const [saved, setSaved] = useState<Draft>(() => toDraft(props.initial));
   const [issues, setIssues] = useState<FieldIssue[]>([]);
@@ -594,7 +597,13 @@ function EntryEditor(props: {
           <Card title="Danger zone">
             <Button
               variant="danger"
-              disabled={!can('content:delete') || busy !== null}
+              // Deleting a published entry takes it offline: the server also requires
+              // content:publish then (ADM-04).
+              disabled={
+                !can('content:delete') ||
+                (entry.publishedRevision !== null && !canPublish) ||
+                busy !== null
+              }
               onClick={onDelete}
             >
               Delete entry

@@ -9,6 +9,8 @@ export interface Organization {
   slug: string;
   defaultLocale: string;
   defaultCurrency: string;
+  /** Incremented by every update (compare-and-set, `If-Match`). */
+  revision: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -21,6 +23,16 @@ export const createOrganizationInputSchema = z.object({
 });
 export type CreateOrganizationInput = z.input<typeof createOrganizationInputSchema>;
 
+/** The slug is fixed: it identifies the organization outside OrvenCMS. */
+export const updateOrganizationInputSchema = z
+  .strictObject({
+    name: nameSchema.optional(),
+    defaultLocale: localeCodeSchema.optional(),
+    defaultCurrency: currencySchema.optional(),
+  })
+  .refine((value) => Object.keys(value).length > 0, { error: 'Nothing to update' });
+export type UpdateOrganizationInput = z.input<typeof updateOrganizationInputSchema>;
+
 /** Wire contract (JSON) for an organization. */
 export const organizationDtoSchema = z.object({
   id: idSchema,
@@ -28,6 +40,7 @@ export const organizationDtoSchema = z.object({
   slug: z.string(),
   defaultLocale: z.string(),
   defaultCurrency: z.string(),
+  revision: z.number().int(),
   createdAt: timestampSchema,
   updatedAt: timestampSchema,
 });

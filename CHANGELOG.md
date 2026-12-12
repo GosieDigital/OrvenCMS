@@ -6,6 +6,138 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Security and reliability (production hardening Phase 3)
+
+- **SEC-07, SEC-11, identity hardening (P3-08)**:
+  - OIDC: when a token carries an `email` that is not verified, the address stored for that user
+    is now cleared (it was kept before), so a stale address no longer identifies the member when
+    roles are added by email. A token without an `email` claim keeps the stored address, as before.
+  - The issuer `orven:local` is reserved for password accounts. The server refuses it at startup
+    for `ORVEN_LOCAL_AUTH_ISSUER` and `ORVEN_OIDC_ISSUER`.
+  - **Behaviour change in local bearer mode** (development/tests): tokens live at most 7 days.
+    `pnpm --filter @orven/server token --expires` refuses longer lifetimes, and the server refuses
+    local tokens without `iat` or issued more than 7 days ago. Re-mint long-lived local tokens.
+    Emails in local tokens are still stored as given.
+- **ADM-04 follow-up, dish capabilities (P3-07)**: dish responses and list items gain an additive
+  `capabilities` object (`update`, `publish`, `unpublish`, `delete`, `restoreVersion`) that the
+  server computes for the caller with the same rules it enforces, including ADR 0015's rule that
+  publishing a dish moved to another brand also needs `dish:publish` at the brand of its delivered
+  snapshot. The admin uses it, so it no longer offers actions the server would refuse. Dish
+  responses are now `Cache-Control: private, no-cache`. Existing clients can ignore the field.
+- **OPS-02, OPS-07, DOC-03, Docker CI (P3-03b; decisions D3, D4, D15)**: a new `Docker` workflow
+  builds the server image from digest-pinned `mirror.gcr.io` images (no Docker Hub credentials),
+  runs a compose smoke test (migrations, hardening, setup, login, media, database outage, restart,
+  persistence, no secrets in logs), produces an SPDX SBOM and SLSA provenance, and fails on fixable
+  High or Critical findings from a Trivy image scan. Exceptions live in
+  `infrastructure/docker/image-exceptions.json`; each needs an id, package, reason, owner and an
+  expiry at most 180 days ahead, and an expired one fails CI. The Dockerfile `# syntax=` frontend is
+  now pinned by digest. Nothing is published. The job becomes a required check only once the owner
+  applies the ruleset.
+- **D1/D2, repository protection (P3-00)**: `.github/rulesets/main.json` is the reviewed ruleset for
+  `main` (no direct or force pushes, no deletion, linear history, pull requests with resolved
+  conversations, squash only, required CI checks bound to GitHub Actions, empty bypass list).
+  `pnpm check:ruleset` (also in CI) keeps it consistent with the workflow job names and fails if a
+  protection is removed. The owner applies it and the D2 security features in GitHub settings
+  (`docs/operations/repository-settings.md`); the automation cannot write repository settings.
+- **Hono 5**: `@orven/api` now uses `hono` 5.0.1 (was 4.13.24; Hono 4 receives security fixes
+  only until April 2027). The three `createMiddleware` calls, deprecated in Hono 5, are now plain
+  `MiddlewareHandler` functions. Hono 5 requires Node.js 22.12 or later, which matches `engines`. No
+  API behaviour change is intended: the generated OpenAPI document is unchanged, and Orven uses no
+  removed Hono API (signed cookies, runtime adapters, `app.mount`, `req.routePath`).
+- **ARC-07, OpenAPI contract snapshot (P3-14)**: the generated OpenAPI document is committed as
+  `packages/api/openapi.json`, and a unit test fails when routes or schemas change it, so every API
+  contract change is visible in the pull request diff. Update with
+  `pnpm --filter @orven/api test -u`. No API behaviour change.
+- **OPS-03, GitHub Actions pinning**: every action in `.github/workflows` is pinned to the full
+  commit SHA its `v4` tag pointed to when pinned (no behaviour change), with the release as a
+  comment. `pnpm check:actions` (part of `pnpm check` and the CI quality job) fails on any
+  third-party `uses:` that is not a 40-character SHA. `.github/dependabot.yml` proposes weekly
+  updates for GitHub Actions and npm. It also has a Docker entry for the base image, but because the
+  Dockerfile names the image through `ARG NODE_IMAGE`, that entry is unverified until Dependabot's
+  first run. The PostgreSQL image in the self-hosted compose template is not covered. Dependabot
+  alerts and security updates remain repository settings (owner decision).
+- **OPS-07, runtime image hardening**: the runtime stage of `infrastructure/docker/Dockerfile`
+  deletes npm, npx, corepack and yarn; the server and the migrate CLI only need `node`. A clean
+  rebuild scans with Trivy 0.58.1 (default image-filesystem scan) as 0 vulnerabilities (51 before,
+  all in the bundled npm). The files still exist in the base image layer, so the image size is
+  unchanged and all-layer scanners may still report them. Results:
+  `docs/development/docker-validation-report.md`.
+- **OPS-09, log redaction**: secrets inside `error.cause` are now redacted like every other field
+  (they were printed in clear). A custom `redactKeys` list extends the built-in keys instead of
+  replacing them. Keys are also matched by pattern (`csrfToken`, `sessionToken`, `sessionId`,
+  `passwordHash`, `set-cookie`, `connectionString`, `databaseUrl`, `x-api-key`, …), and credentials
+  in URLs (`postgres://user:pass@host`) are masked to `postgres://***@host` in messages, values and
+  error text. Behaviour change: fields with these names, which were printed before, now show
+  `[REDACTED]`.
+- **DB-01, publish revision**: publishing an entry now advances its `revision` (the published
+  revision and the stored version use the new number) in the same compare-and-set statement and
+  transaction that stores the version. A save that loaded the entry before a concurrent publish
+  now gets 409 instead of silently reverting the publication, and two concurrent publishes give
+  one success and one 409 instead of a unique-constraint error. Request and response shapes
+  are unchanged. Visible difference: the publish response carries `revision` + 1, and a client must
+  use that value (not the one it sent) for its next save or publish, as the admin already does; a
+  client that reuses the old value gets 409 and can reload. A version is now numbered with the
+  revision the publish created, so version numbers are no longer equal to a draft revision.
+- **ADM-04, ADM-05, ADM-06, admin permissions**: the Dishes, Locations and Organizations pages
+  only offer actions the signed-in user may perform at that record's brand or location: publish,
+  unpublish and delete for dishes, edit and archive for brands and locations, the organization
+  settings form, and the create forms and navigation items. Users without a permission see a
+  read-only view instead of a button that the server answers with 403. The server's checks are
+  unchanged. A failed access request now shows an error with Retry instead of loading forever, and
+  the media upload hint no longer lists SVG, which the server refuses.
+
+### Security and reliability (production hardening Phase 2)
+
+- **GAS-02 / DB-03, dish publication (ADR 0015)**: editing a dish no longer changes what guests
+  see. Publishing needs the new permission `dish:publish` (owner, admin, manager; not editor) and
+  writes an immutable snapshot that delivery serves; edits stay in the working copy until the next
+  publish. Every dish write is compare-and-set on `revision`: a stale or weak `If-Match` is
+  `412 Precondition Failed` (`precondition_failed`), a write that loses a race after that check is
+  `409`.
+  Migration `0006_dish_publication`: published dishes get snapshot 1 with their current content;
+  archived and draft dishes become drafts.
+  - New endpoints: `POST …/dishes/{dishId}/publish`, `…/unpublish`, `GET …/versions`,
+    `POST …/versions/{version}/restore`. Dish responses add `revision`, `publishedVersion` and
+    `hasUnpublishedChanges`, and an `ETag`.
+  - **API changes**: dish status `archived` is now `unpublished` (filter and responses). The
+    request value `archived` is still accepted but deprecated. Setting `status` in `PATCH` or
+    `status: 'published'` on create now requires `dish:publish` (403 for editors), and so does
+    deleting a dish that has been published. Unpublished to published is now allowed.
+  - SDK: `dishes.publish`, `unpublish`, `versions`, `restoreVersion`, a `revision` option on
+    writes, and `DISH_STATUSES`.
+
+- **ADM-01**: brand- and location-scoped roles can use the admin. `GET
+  /v1/organizations/{organizationId}/access` adds `scopes` (the caller's permissions at the
+  organization and at every scope where it holds a role) and `permissionsAnywhere`; `permissions`
+  is unchanged (the active scope). The admin shows navigation by `permissionsAnywhere` and decides
+  each action at the resource's own scope, so nothing is widened to the organization. The
+  page-create form offers only the levels, brands and locations where the caller may create.
+- `GET …/members`: callers without organization-wide `organization:read` now see the members whose
+  scope they may manage (`member:manage` there) instead of `403`; without `member:manage` anywhere
+  it stays `403`.
+
+- **GAS-01, organization, brand and location lifecycle (ADR 0017)**: organizations, brands and
+  locations can be updated, and brands and locations can be archived and restored. Nothing is
+  deleted.
+  - New endpoints: `PATCH /v1/organizations/{organizationId}` (`organization:update`),
+    `PATCH …/brands/{brandId}` (`brand:update`), `PATCH …/locations/{locationId}`
+    (`location:update`; name, slug, time zone, address, opening hours; the brand is fixed), and
+    `POST …/brands/{brandId}/archive|restore` (`brand:create` at the organization) and
+    `POST …/locations/{locationId}/archive|restore` (`location:create` at the brand).
+  - Writes are compare-and-set on a new `revision`. Responses carry an `ETag`, a stale or weak
+    `If-Match` is `412`, and a lost race is `409`.
+  - Archived brands and locations are read-only and take no new locations, dishes, content entries
+    or media (`409 invalid_state`). A brand with active locations cannot be archived. Published
+    content stays delivered.
+  - Brand and location lists omit archived records unless `includeArchived=true`. Responses add
+    `revision`, and brands and locations add `archivedAt`.
+  - Migration `0007_hospitality_lifecycle` adds the columns. Existing rows stay active at revision
+    1.
+  - SDK: `organizations.update`, `brands.update|archive|restore`, `locations.update|archive|restore`,
+    `includeArchived` on lists, and `WEEKDAYS`.
+  - Admin: edit dialogs for brands and locations with an opening-hours editor, archive and restore,
+    a "Show archived" filter, and an editable organization name.
+
 ### Security and reliability (production hardening Phase 1)
 
 - **SEC-01**: an email address no longer links an existing account to an organization. Creating

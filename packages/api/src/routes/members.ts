@@ -2,7 +2,7 @@ import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import type { AccountsService } from '@orven/accounts';
 import { NotFoundError, type ResourceScope } from '@orven/core';
 import type { GastronomyService } from '@orven/gastronomy';
-import { PERMISSIONS, ROLES } from '@orven/permissions';
+import { PERMISSIONS, ROLES, describeAccessByScope } from '@orven/permissions';
 import type { ApiEnv } from '../env.js';
 import { conflictResponse, errorResponses } from '../problem.js';
 import { OrganizationParams } from '../schemas.js';
@@ -59,6 +59,8 @@ const AddMember = z
   })
   .meta({ id: 'AddMember' });
 
+const PermissionName = z.enum(PERMISSIONS as unknown as [string, ...string[]]);
+
 const Access = z
   .object({
     organizationId: z.string(),
@@ -66,7 +68,18 @@ const Access = z
     locationId: z.string().nullable(),
     roles: z.array(z.string()),
     grants: z.array(z.object({ role: z.string(), scope: Scope })),
-    permissions: z.array(z.enum(PERMISSIONS as unknown as [string, ...string[]])),
+    permissions: z
+      .array(PermissionName)
+      .describe('Effective permissions at the active scope (organization unless narrowed)'),
+    scopes: z
+      .array(z.object({ scope: Scope, permissions: z.array(PermissionName) }))
+      .describe(
+        'Effective permissions at the organization and at every scope the caller has a grant at. ' +
+          'For a resource, use the entry of its location, else of its brand, else of the organization.',
+      ),
+    permissionsAnywhere: z
+      .array(PermissionName)
+      .describe('Permissions the caller holds at some scope of the organization (navigation)'),
   })
   .meta({ id: 'TenantAccess' });
 
@@ -130,6 +143,7 @@ export function memberRoutes(accounts: AccountsService, gastronomy: GastronomySe
           roles: [...tenant.roles],
           grants: tenant.grants.map((grant) => ({ role: grant.role, scope: grant.scope })),
           permissions: [...tenant.permissions],
+          ...describeAccessByScope(tenant),
         },
         200,
       );

@@ -24,8 +24,9 @@ while the API answers 401. Consequences:
   leaks.
 - Responses are `cache-control: public, max-age=31536000, immutable`. Deleting an asset removes
   the file at the origin (404), but browsers and shared caches can keep serving copies.
-- Deleting a brand or location removes its media rows (composite foreign key cascade) but not the
-  stored files, which then stay reachable by URL with no way to delete them through the API.
+- Brands and locations are archived, not deleted (ADR 0017), so their media is kept. If a hard
+  delete is ever added, the schema's cascade would remove the media rows but not the stored files,
+  which would stay reachable by URL (DB-06); that must be fixed first.
 - Media served from S3-compatible storage behind a public bucket or CDN has the same model.
 
 - Responses carry `Cross-Origin-Resource-Policy: cross-origin`, so sites and editors on other

@@ -30,8 +30,12 @@ export function createUserRepository(db: OrvenKysely): UserRepository {
           })
           .onConflict((conflict) =>
             conflict.columns(['issuer', 'subject']).doUpdateSet((eb) => ({
-              // Keep existing profile data when the token omits it.
-              email: eb.fn.coalesce(eb.ref('excluded.email'), eb.ref('users.email')),
+              // SEC-07: an address the provider reports but no longer verifies
+              // (`null`) is cleared; an absent claim keeps the stored one.
+              email:
+                identity.email === undefined
+                  ? eb.fn.coalesce(eb.ref('excluded.email'), eb.ref('users.email'))
+                  : eb.ref('excluded.email'),
               displayName: eb.fn.coalesce(
                 eb.ref('excluded.displayName'),
                 eb.ref('users.displayName'),

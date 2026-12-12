@@ -19,6 +19,7 @@ import {
 } from '@orven/core';
 import type { GastronomyService } from '@orven/gastronomy';
 import type { Logger } from '@orven/logger';
+import { createAuthorizationSubject } from '@orven/permissions';
 import type {
   AuthContext,
   PlatformGrantRepository,
@@ -28,7 +29,6 @@ import type { Context, MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { getCookie } from 'hono/cookie';
 import { cors } from 'hono/cors';
-import { createMiddleware } from 'hono/factory';
 import { secureHeaders } from 'hono/secure-headers';
 import type { ApiEnv } from './env.js';
 import { toProblem, type Problem } from './problem.js';
@@ -191,14 +191,11 @@ export function createApi(deps: ApiDependencies): OpenAPIHono<ApiEnv> {
   const mediaSecurityHeaders: MiddlewareHandler<ApiEnv> = secureHeaders({
     crossOriginResourcePolicy: 'cross-origin',
   });
-  app.use(
-    '*',
-    createMiddleware<ApiEnv>((c, next) =>
-      (c.req.method === 'GET' || c.req.method === 'HEAD') && c.req.path.startsWith('/media/')
-        ? mediaSecurityHeaders(c, next)
-        : defaultSecurityHeaders(c, next),
-    ),
-  );
+  const selectSecurityHeaders: MiddlewareHandler<ApiEnv> = (c, next) =>
+    (c.req.method === 'GET' || c.req.method === 'HEAD') && c.req.path.startsWith('/media/')
+      ? mediaSecurityHeaders(c, next)
+      : defaultSecurityHeaders(c, next);
+  app.use('*', selectSecurityHeaders);
   if (deps.corsOrigins && deps.corsOrigins.length > 0) {
     app.use(
       '*',
@@ -208,11 +205,12 @@ export function createApi(deps: ApiDependencies): OpenAPIHono<ApiEnv> {
           'Authorization',
           'Content-Type',
           'X-Request-Id',
+          'If-Match',
           BRAND_HEADER,
           LOCATION_HEADER,
         ],
         allowMethods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
-        exposeHeaders: ['X-Request-Id', 'Retry-After'],
+        exposeHeaders: ['X-Request-Id', 'Retry-After', 'ETag'],
         // Cookie sessions are same-origin only; cross-origin callers use bearer tokens.
         credentials: false,
         maxAge: 600,
@@ -225,14 +223,11 @@ export function createApi(deps: ApiDependencies): OpenAPIHono<ApiEnv> {
   const uploadLimit: MiddlewareHandler<ApiEnv> = bodyLimit({
     maxSize: (deps.maxUploadBytes ?? 10 * 1024 * 1024) + 64 * 1024,
   });
-  app.use(
-    '*',
-    createMiddleware<ApiEnv>((c, next) =>
-      c.req.method === 'POST' && MEDIA_UPLOAD_PATH.test(c.req.path)
-        ? uploadLimit(c, next)
-        : jsonLimit(c, next),
-    ),
-  );
+  const selectBodyLimit: MiddlewareHandler<ApiEnv> = (c, next) =>
+    c.req.method === 'POST' && MEDIA_UPLOAD_PATH.test(c.req.path)
+      ? uploadLimit(c, next)
+      : jsonLimit(c, next);
+  app.use('*', selectBodyLimit);
 
   app.onError((thrown, c) => {
     // Infrastructure outages (e.g. the database is unreachable) become a
@@ -282,7 +277,7 @@ export function createApi(deps: ApiDependencies): OpenAPIHono<ApiEnv> {
    * session cookie. Cookie-authenticated unsafe requests must carry the
    * session's CSRF token. Permissions always come from Orven's own store.
    */
-  const authenticate = createMiddleware<ApiEnv>(async (c, next) => {
+  const authenticate: MiddlewareHandler<ApiEnv> = async (c, next) => {
     const authorization = c.req.header('authorization');
     if (authorization !== undefined) {
       if (!deps.authenticator) throw new AuthenticationError('Bearer tokens are not enabled');
@@ -293,11 +288,15 @@ export function createApi(deps: ApiDependencies): OpenAPIHono<ApiEnv> {
         issuer: identity.issuer,
       };
       c.set('auth', auth);
-      c.set('actor', {
-        userId: user.id,
-        assignments: await deps.roleAssignments.listForUser(user.id),
-        platformPermissions: await deps.platformGrants.listForUser(user.id),
-      });
+      c.set(
+        'actor',
+        // Deep-frozen copy of server-side data only (SEC-06).
+        createAuthorizationSubject({
+          userId: user.id,
+          assignments: await deps.roleAssignments.listForUser(user.id),
+          platformPermissions: await deps.platformGrants.listForUser(user.id),
+        }),
+      );
       c.set('logger', c.get('logger').child({ userId: user.id }));
       return next();
     }
@@ -312,14 +311,18 @@ export function createApi(deps: ApiDependencies): OpenAPIHono<ApiEnv> {
     }
     c.set('session', session);
     c.set('auth', { method: 'session', sessionId: session.session.id });
-    c.set('actor', {
-      userId: session.user.id,
-      assignments: await deps.roleAssignments.listForUser(session.user.id),
-      platformPermissions: await deps.platformGrants.listForUser(session.user.id),
-    });
+    c.set(
+      'actor',
+      // Deep-frozen copy of server-side data only (SEC-06).
+      createAuthorizationSubject({
+        userId: session.user.id,
+        assignments: await deps.roleAssignments.listForUser(session.user.id),
+        platformPermissions: await deps.platformGrants.listForUser(session.user.id),
+      }),
+    );
     c.set('logger', c.get('logger').child({ userId: session.user.id }));
     return next();
-  });
+  };
 
   /**
    * Tenant resolution for every organization route: membership is checked
@@ -327,7 +330,7 @@ export function createApi(deps: ApiDependencies): OpenAPIHono<ApiEnv> {
    * brand/location (headers) is verified against the database. Route handlers
    * only ever see the resulting `TenantContext`.
    */
-  const resolveTenant = createMiddleware<ApiEnv>(async (c, next) => {
+  const resolveTenant: MiddlewareHandler<ApiEnv> = async (c, next) => {
     const organizationId = c.req.param('organizationId') ?? '';
     const brandId = c.req.header(BRAND_HEADER) ?? undefined;
     const locationId = c.req.header(LOCATION_HEADER) ?? undefined;
@@ -338,7 +341,7 @@ export function createApi(deps: ApiDependencies): OpenAPIHono<ApiEnv> {
     });
     c.set('tenant', tenant);
     return next();
-  });
+  };
 
   // Public: setup status, setup, login, delivery, preview.
   const open = new OpenAPIHono<ApiEnv>({ defaultHook: app.defaultHook });

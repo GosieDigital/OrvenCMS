@@ -38,6 +38,7 @@ async function createOrganization(name: string) {
       slug: `${name}-${generateId().slice(-8)}`,
       defaultLocale: 'en',
       defaultCurrency: 'EUR',
+      revision: 1,
       createdAt: now(),
       updatedAt: now(),
     },
@@ -49,6 +50,8 @@ async function createOrganization(name: string) {
     name: 'Brand',
     slug: 'brand',
     description: null,
+    revision: 1,
+    archivedAt: null,
     createdAt: now(),
     updatedAt: now(),
   });
@@ -68,6 +71,8 @@ async function createOrganization(name: string) {
       countryCode: 'AT',
     },
     openingHours: [],
+    revision: 1,
+    archivedAt: null,
     createdAt: now(),
     updatedAt: now(),
   });
@@ -83,6 +88,9 @@ async function createOrganization(name: string) {
     basePrice: null,
     status: 'draft',
     publishedAt: null,
+    revision: 1,
+    publishedVersion: null,
+    publishedRevision: null,
     createdAt: now(),
     updatedAt: now(),
   });

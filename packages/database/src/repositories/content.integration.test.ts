@@ -35,6 +35,7 @@ async function createTenant(name: string) {
       slug: `${name}-${generateId().slice(-8)}`,
       defaultLocale: 'en',
       defaultCurrency: 'EUR',
+      revision: 1,
       createdAt: now(),
       updatedAt: now(),
     },
@@ -47,6 +48,8 @@ async function createTenant(name: string) {
       name: slug,
       slug,
       description: null,
+      revision: 1,
+      archivedAt: null,
       createdAt: now(),
       updatedAt: now(),
     });
@@ -68,6 +71,8 @@ async function createTenant(name: string) {
       countryCode: 'DE',
     },
     openingHours: [],
+    revision: 1,
+    archivedAt: null,
     createdAt: now(),
     updatedAt: now(),
   });

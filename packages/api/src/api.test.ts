@@ -18,7 +18,9 @@ import {
   createGastronomyScopeResolver,
   createGastronomyService,
   gastronomyContentModule,
+  type BrandDto,
   type DishDto,
+  type LocationDto,
   type OrganizationDto,
 } from '@orven/gastronomy';
 import { createInMemoryGastronomyRepositories } from '@orven/gastronomy/testing';
@@ -249,6 +251,145 @@ describe('vertical slice over HTTP', () => {
       (await request('DELETE', `/v1/organizations/${organization.id}/dishes/${dish.id}`, 'alice'))
         .status,
     ).toBe(204);
+  });
+});
+
+describe('dish publication over HTTP (ADR 0015, GAS-02, DB-03)', () => {
+  async function withEditor() {
+    const harness = setup({ platformOperators: ['alice'] });
+    const { request, identity } = harness;
+    const organization = (await (
+      await request('POST', '/v1/organizations', 'alice', { name: 'Group' })
+    ).json()) as OrganizationDto;
+    const base = `/v1/organizations/${organization.id}`;
+    const member = async (subject: string, role: string) => {
+      await request('GET', '/v1/organizations', subject);
+      const user = [...identity.state.users.values()].find((u) => u.subject === subject);
+      const added = await request('POST', `${base}/members`, 'alice', { userId: user?.id, role });
+      expect(added.status).toBe(201);
+    };
+    await member('erin', 'editor');
+    await member('mia', 'manager');
+    return { ...harness, base };
+  }
+
+  it('an editor cannot publish or change what guests see; a manager can', async () => {
+    const { request, base } = await withEditor();
+    // Reproduction: an editor creates a published dish or publishes via PATCH.
+    expect(
+      (await request('POST', `${base}/dishes`, 'erin', { name: 'Soup', status: 'published' }))
+        .status,
+    ).toBe(403);
+    const created = await request('POST', `${base}/dishes`, 'erin', {
+      name: 'Soup',
+      allergens: ['celery'],
+    });
+    expect(created.status).toBe(201);
+    expect(created.headers.get('etag')).toBe('"1"');
+    const dish = (await created.json()) as DishDto;
+    expect(dish).toMatchObject({ status: 'draft', revision: 1, hasUnpublishedChanges: false });
+    expect(
+      (await request('PATCH', `${base}/dishes/${dish.id}`, 'erin', { status: 'published' })).status,
+    ).toBe(403);
+    expect((await request('POST', `${base}/dishes/${dish.id}/publish`, 'erin')).status).toBe(403);
+
+    const published = await request('POST', `${base}/dishes/${dish.id}/publish`, 'mia');
+    expect(published.status).toBe(200);
+    expect(await published.json()).toMatchObject({ status: 'published', publishedVersion: 1 });
+
+    // The editor's change stays in the working copy.
+    const edited = (await (
+      await request('PATCH', `${base}/dishes/${dish.id}`, 'erin', { allergens: ['celery', 'milk'] })
+    ).json()) as DishDto;
+    expect(edited).toMatchObject({ status: 'published', hasUnpublishedChanges: true });
+    for (const path of ['unpublish', 'versions/1/restore']) {
+      expect((await request('POST', `${base}/dishes/${dish.id}/${path}`, 'erin')).status).toBe(403);
+    }
+    expect((await request('DELETE', `${base}/dishes/${dish.id}`, 'erin')).status).toBe(403);
+
+    const versions = (await (
+      await request('GET', `${base}/dishes/${dish.id}/versions`, 'erin')
+    ).json()) as { data: { version: number; snapshot: { allergens: string[] } }[] };
+    expect(versions.data).toHaveLength(1);
+    expect(versions.data[0]).toMatchObject({ version: 1, snapshot: { allergens: ['celery'] } });
+  });
+
+  it('reports the dish capabilities of the caller in responses and lists (P3-07)', async () => {
+    const { request, base } = await withEditor();
+    const created = await request('POST', `${base}/dishes`, 'erin', { name: 'Soup' });
+    expect(created.headers.get('cache-control')).toBe('private, no-cache');
+    expect(created.headers.get('vary')).toMatch(/authorization, cookie/);
+    const dish = (await created.json()) as DishDto;
+    // The editor may edit and delete the never-published draft, not publish it.
+    expect(dish.capabilities).toEqual({
+      update: true,
+      publish: false,
+      unpublish: false,
+      delete: true,
+      restoreVersion: false,
+    });
+    const published = (await (
+      await request('POST', `${base}/dishes/${dish.id}/publish`, 'mia')
+    ).json()) as DishDto;
+    expect(published.capabilities).toEqual({
+      update: true,
+      publish: true,
+      unpublish: true,
+      delete: true,
+      restoreVersion: true,
+    });
+    // The same dish, read by the editor: deleting it now needs dish:publish.
+    const forEditor = (await (
+      await request('GET', `${base}/dishes/${dish.id}`, 'erin')
+    ).json()) as DishDto;
+    expect(forEditor.capabilities).toMatchObject({ update: true, publish: false, delete: false });
+    const list = await request('GET', `${base}/dishes`, 'erin');
+    expect(list.headers.get('cache-control')).toBe('private, no-cache');
+    const page = (await list.json()) as { data: DishDto[] };
+    expect(page.data.find((item) => item.id === dish.id)?.capabilities).toEqual(
+      forEditor.capabilities,
+    );
+  });
+
+  it('rejects stale or weak If-Match revisions with 412 and malformed ones with 400', async () => {
+    const { request, base } = await withEditor();
+    const dish = (await (
+      await request('POST', `${base}/dishes`, 'erin', { name: 'Stew' })
+    ).json()) as DishDto;
+    const path = `${base}/dishes/${dish.id}`;
+    const first = await request('PATCH', path, 'erin', { name: 'A' }, { 'if-match': '"1"' });
+    expect(first.status).toBe(200);
+    expect(first.headers.get('etag')).toBe('"2"');
+    const stale = await request('PATCH', path, 'erin', { name: 'B' }, { 'if-match': '"1"' });
+    expect(stale.status).toBe(412);
+    const problem = (await stale.json()) as Problem;
+    expect(problem.code).toBe('precondition_failed');
+    expect(problem.detail).toMatch(/changed by someone else/);
+    // A weak validator never matches under If-Match, even with the current revision.
+    expect(
+      (await request('POST', `${path}/publish`, 'mia', undefined, { 'if-match': 'W/"2"' })).status,
+    ).toBe(412);
+    expect((await request('DELETE', path, 'erin', undefined, { 'if-match': '1' })).status).toBe(
+      412,
+    );
+    expect((await request('PATCH', path, 'erin', { name: 'C' }, { 'if-match': '*' })).status).toBe(
+      400,
+    );
+    expect((await request('DELETE', path, 'erin', undefined, { 'if-match': '"2"' })).status).toBe(
+      204,
+    );
+  });
+
+  it('documents the new operations in OpenAPI', async () => {
+    const { app } = setup();
+    const document = (await (await app.request('/openapi.json')).json()) as {
+      paths: Record<string, Record<string, unknown>>;
+    };
+    for (const path of ['publish', 'unpublish', 'versions', 'versions/{version}/restore']) {
+      expect(document.paths).toHaveProperty([
+        `/v1/organizations/{organizationId}/dishes/{dishId}/${path}`,
+      ]);
+    }
   });
 });
 
@@ -885,5 +1026,252 @@ describe('content over HTTP', () => {
     expect(page.data.map((asset) => asset.brandId).sort()).toEqual(
       [brand.id, brand.id, null].sort(),
     );
+  });
+});
+
+describe('scoped access for the admin (ADM-01)', () => {
+  it('reports per-scope permissions without widening scoped roles', async () => {
+    const { request, identity } = setup({ platformOperators: ['alice'] });
+    const organization = (await (
+      await request('POST', '/v1/organizations', 'alice', { name: 'Group' })
+    ).json()) as OrganizationDto;
+    const base = `/v1/organizations/${organization.id}`;
+    const brand = (await (
+      await request('POST', `${base}/brands`, 'alice', { name: 'Trattoria' })
+    ).json()) as { id: string };
+    const otherBrand = (await (
+      await request('POST', `${base}/brands`, 'alice', { name: 'Sushi' })
+    ).json()) as { id: string };
+    await request('GET', '/v1/organizations', 'mia');
+    const mia = [...identity.state.users.values()].find((user) => user.subject === 'mia');
+    expect(
+      (
+        await request('POST', `${base}/members`, 'alice', {
+          userId: mia?.id,
+          role: 'manager',
+          brandId: brand.id,
+        })
+      ).status,
+    ).toBe(201);
+
+    const access = (await (await request('GET', `${base}/access`, 'mia')).json()) as {
+      permissions: string[];
+      permissionsAnywhere: string[];
+      scopes: { scope: { level: string; brandId?: string }; permissions: string[] }[];
+    };
+    // The active scope is the organization, where a brand manager has nothing (unchanged).
+    expect(access.permissions).toEqual([]);
+    expect(access.scopes.map((entry) => entry.scope.level)).toEqual(['organization', 'brand']);
+    expect(access.scopes[0]?.permissions).toEqual([]);
+    expect(access.scopes[1]).toMatchObject({ scope: { brandId: brand.id } });
+    expect(access.scopes[1]?.permissions).toEqual(
+      expect.arrayContaining(['content:update', 'content:publish', 'media:write']),
+    );
+    expect(access.permissionsAnywhere).toContain('content:update');
+    expect(access.permissionsAnywhere).not.toContain('organization:update');
+    expect(JSON.stringify(access)).not.toContain(otherBrand.id);
+
+    // The server still refuses what the admin will not offer.
+    expect(
+      (await request('POST', `${base}/brands/${otherBrand.id}/locations`, 'mia', locationBody))
+        .status,
+    ).toBe(403);
+    // Another organization's access is not reachable.
+    const other = (await (
+      await request('POST', '/v1/organizations', 'alice', { name: 'Other' })
+    ).json()) as OrganizationDto;
+    expect((await request('GET', `/v1/organizations/${other.id}/access`, 'mia')).status).toBe(404);
+  });
+});
+
+describe('organization, brand and location lifecycle over HTTP (GAS-01, ADR 0017)', () => {
+  async function withTeam() {
+    const harness = setup({ platformOperators: ['alice', 'bob'] });
+    const { request, identity } = harness;
+    const organization = (await (
+      await request('POST', '/v1/organizations', 'alice', { name: 'Group' })
+    ).json()) as OrganizationDto;
+    const base = `/v1/organizations/${organization.id}`;
+    const brand = (await (
+      await request('POST', `${base}/brands`, 'alice', { name: 'Trattoria' })
+    ).json()) as BrandDto;
+    const created = await request(
+      'POST',
+      `${base}/brands/${brand.id}/locations`,
+      'alice',
+      locationBody,
+    );
+    expect(created.headers.get('etag')).toBe('"1"');
+    const location = (await created.json()) as LocationDto;
+    const member = async (subject: string, role: string, scope: object = {}) => {
+      await request('GET', '/v1/organizations', subject);
+      const user = [...identity.state.users.values()].find((u) => u.subject === subject);
+      const added = await request('POST', `${base}/members`, 'alice', {
+        userId: user?.id,
+        role,
+        ...scope,
+      });
+      expect(added.status).toBe(201);
+    };
+    await member('mia', 'manager');
+    await member('erin', 'editor');
+    await member('vic', 'viewer');
+    await member('lena', 'manager', { brandId: brand.id });
+    await member('otto', 'manager', { brandId: brand.id, locationId: location.id });
+    return { ...harness, organization, base, brand, location };
+  }
+
+  it('updates opening hours with revisions, ETags and preconditions', async () => {
+    const { request, base, location } = await withTeam();
+    const path = `${base}/locations/${location.id}`;
+    const fetched = await request('GET', path, 'erin');
+    expect(fetched.headers.get('etag')).toBe('"1"');
+    const openingHours = [
+      { day: 'friday', opens: '18:00', closes: '02:00' },
+      { day: 'saturday', opens: '12:00', closes: '23:00' },
+    ];
+    const updated = await request('PATCH', path, 'erin', { openingHours }, { 'if-match': '"1"' });
+    expect(updated.status).toBe(200);
+    expect(updated.headers.get('etag')).toBe('"2"');
+    expect(await updated.json()).toMatchObject({ openingHours, revision: 2 });
+
+    const stale = await request('PATCH', path, 'erin', { name: 'X' }, { 'if-match': '"1"' });
+    expect(stale.status).toBe(412);
+    expect(((await stale.json()) as Problem).code).toBe('precondition_failed');
+    expect(
+      (await request('PATCH', path, 'erin', { name: 'X' }, { 'if-match': 'W/"2"' })).status,
+    ).toBe(412);
+    // Invalid opening hours, unknown fields (the brand is fixed) and empty bodies are 400.
+    for (const body of [
+      { openingHours: [{ day: 'friday', opens: '18:00', closes: '18:00' }] },
+      { openingHours: [{ day: 'funday', opens: '18:00', closes: '20:00' }] },
+      { brandId: location.brandId },
+      {},
+    ]) {
+      expect((await request('PATCH', path, 'erin', body)).status, JSON.stringify(body)).toBe(400);
+    }
+    expect((await request('PATCH', path, 'vic', { name: 'Viewer' })).status).toBe(403);
+  });
+
+  it('updates organizations and brands only with the matching permission', async () => {
+    const { request, base, brand } = await withTeam();
+    expect((await request('PATCH', base, 'mia', { name: 'Manager' })).status).toBe(403);
+    const renamed = await request(
+      'PATCH',
+      base,
+      'alice',
+      { name: 'Renamed' },
+      { 'if-match': '"1"' },
+    );
+    expect(renamed.status).toBe(200);
+    expect(renamed.headers.get('etag')).toBe('"2"');
+    expect(await renamed.json()).toMatchObject({ name: 'Renamed', revision: 2 });
+    // The organization slug is fixed.
+    expect((await request('PATCH', base, 'alice', { slug: 'other' })).status).toBe(400);
+
+    const brandPath = `${base}/brands/${brand.id}`;
+    expect((await request('PATCH', brandPath, 'erin', { name: 'Editor' })).status).toBe(403);
+    expect((await request('PATCH', brandPath, 'mia', { name: 'Osteria' })).status).toBe(200);
+    const other = (await (
+      await request('POST', `${base}/brands`, 'alice', { name: 'Sushi' })
+    ).json()) as BrandDto;
+    const clash = await request('PATCH', brandPath, 'mia', { slug: other.slug });
+    expect(clash.status).toBe(409);
+  });
+
+  it('archives and restores brands and locations without deleting anything', async () => {
+    const { request, base, brand, location } = await withTeam();
+    const locationPath = `${base}/locations/${location.id}`;
+    const brandPath = `${base}/brands/${brand.id}`;
+
+    // A brand with an active location cannot be archived.
+    const blocked = await request('POST', `${brandPath}/archive`, 'alice');
+    expect(blocked.status).toBe(409);
+    expect(((await blocked.json()) as Problem).detail).toMatch(/active locations/);
+
+    // Editors, viewers and location-scoped managers may not archive (it needs
+    // location:create at the brand); a brand-scoped manager may.
+    for (const subject of ['erin', 'vic', 'otto']) {
+      expect((await request('POST', `${locationPath}/archive`, subject)).status).toBe(403);
+    }
+    const archived = await request('POST', `${locationPath}/archive`, 'lena', undefined, {
+      'if-match': '"1"',
+    });
+    expect(archived.status).toBe(200);
+    expect(archived.headers.get('etag')).toBe('"2"');
+    expect(((await archived.json()) as LocationDto).archivedAt).not.toBeNull();
+    // Archived records are read-only and hidden from default lists.
+    expect((await request('PATCH', locationPath, 'alice', { name: 'Closed' })).status).toBe(409);
+    const list = async (path: string) =>
+      ((await (await request('GET', path, 'alice')).json()) as { data: { id: string }[] }).data.map(
+        (item) => item.id,
+      );
+    expect(await list(`${base}/locations`)).toEqual([]);
+    expect(await list(`${base}/locations?includeArchived=true`)).toEqual([location.id]);
+    expect((await request('GET', locationPath, 'alice')).status).toBe(200);
+
+    // Brand archive needs brand:create at the organization (not held by managers).
+    expect((await request('POST', `${brandPath}/archive`, 'mia')).status).toBe(403);
+    expect((await request('POST', `${brandPath}/archive`, 'alice')).status).toBe(200);
+    expect(await list(`${base}/brands`)).toEqual([]);
+    expect(await list(`${base}/brands?includeArchived=true`)).toEqual([brand.id]);
+    // Nothing new under an archived brand, and its locations cannot be restored first.
+    expect(
+      (await request('POST', `${brandPath}/locations`, 'alice', { ...locationBody, name: 'New' }))
+        .status,
+    ).toBe(409);
+    expect(
+      (await request('POST', `${base}/dishes`, 'alice', { name: 'Soup', brandId: brand.id }))
+        .status,
+    ).toBe(409);
+    expect((await request('POST', `${locationPath}/restore`, 'alice')).status).toBe(409);
+
+    expect((await request('POST', `${brandPath}/restore`, 'alice')).status).toBe(200);
+    const restored = await request('POST', `${locationPath}/restore`, 'lena');
+    expect(restored.status).toBe(200);
+    expect(await restored.json()).toMatchObject({ archivedAt: null, revision: 3 });
+    expect(await list(`${base}/locations`)).toEqual([location.id]);
+  });
+
+  it('never reaches another organization’s brands and locations', async () => {
+    const { request, base, brand, location } = await withTeam();
+    const other = (await (
+      await request('POST', '/v1/organizations', 'bob', { name: 'Other' })
+    ).json()) as OrganizationDto;
+    const foreign = `/v1/organizations/${other.id}`;
+    for (const [method, path, body] of [
+      ['PATCH', `${foreign}/brands/${brand.id}`, { name: 'x' }],
+      ['POST', `${foreign}/brands/${brand.id}/archive`, undefined],
+      ['PATCH', `${foreign}/locations/${location.id}`, { name: 'x' }],
+      ['POST', `${foreign}/locations/${location.id}/archive`, undefined],
+      ['POST', `${foreign}/locations/${location.id}/restore`, undefined],
+      ['PATCH', foreign, { name: 'x' }],
+    ] as const) {
+      expect((await request(method, path, 'alice', body)).status, `${method} ${path}`).toBe(404);
+    }
+    // Bob's organization cannot address alice's records through its own id either.
+    expect(
+      (await request('PATCH', `${foreign}/brands/${brand.id}`, 'bob', { name: 'x' })).status,
+    ).toBe(404);
+    expect((await request('GET', `${base}/brands/${brand.id}`, 'alice')).status).toBe(200);
+  });
+
+  it('documents the lifecycle operations in OpenAPI', async () => {
+    const { app } = setup();
+    const document = (await (await app.request('/openapi.json')).json()) as {
+      paths: Record<string, Record<string, unknown>>;
+    };
+    expect(document.paths['/v1/organizations/{organizationId}']).toHaveProperty('patch');
+    for (const path of [
+      '/v1/organizations/{organizationId}/brands/{brandId}/archive',
+      '/v1/organizations/{organizationId}/brands/{brandId}/restore',
+      '/v1/organizations/{organizationId}/locations/{locationId}/archive',
+      '/v1/organizations/{organizationId}/locations/{locationId}/restore',
+    ]) {
+      expect(document.paths[path]).toHaveProperty('post');
+    }
+    expect(
+      document.paths['/v1/organizations/{organizationId}/locations/{locationId}'],
+    ).toHaveProperty('patch');
   });
 });

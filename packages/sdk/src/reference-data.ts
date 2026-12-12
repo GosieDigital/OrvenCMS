@@ -34,6 +34,20 @@ export const DIETARY_TAGS: readonly DietaryTag[] = [
 
 export const PUBLICATION_STATUSES = ['draft', 'published', 'archived'] as const;
 
+/** Publication states of dishes (ADR 0015); content entries use `PUBLICATION_STATUSES`. */
+export const DISH_STATUSES = ['draft', 'published', 'unpublished'] as const;
+
+/** Days of opening periods, Monday first. */
+export const WEEKDAYS = [
+  'monday',
+  'tuesday',
+  'wednesday',
+  'thursday',
+  'friday',
+  'saturday',
+  'sunday',
+] as const;
+
 /**
  * Built-in roles, for role pickers. The server validates every role and
  * computes permissions itself; clients read effective permissions from

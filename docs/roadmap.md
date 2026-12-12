@@ -14,7 +14,9 @@ Status labels used throughout the project:
 | Area                                                                                                | Status                                                                                              |
 | --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | Monorepo, tooling, CI, package boundaries                                                           | Fully implemented                                                                                   |
-| Organizations, brands, locations, dishes (REST + DB + RBAC)                                         | Fully implemented                                                                                   |
+| Organizations, brands, locations: create, update, archive/restore, opening hours (ADR 0017)         | Fully implemented (no hard delete by design; organizations are not archived)                        |
+| Dishes (REST + DB + RBAC)                                                                           | Fully implemented                                                                                   |
+| Dish publication: working copy, published snapshots, `dish:publish`, revisions (ADR 0015)           | Fully implemented                                                                                   |
 | Tenant isolation: `TenantContext`, brand/location scope, composite FKs, no RLS (ADR 0009)           | Fully implemented                                                                                   |
 | Roles owner/admin/manager/editor/viewer at org/brand/location scope, members API, escalation guard  | Fully implemented                                                                                   |
 | Self-hosted setup wizard, sessions, CSRF, rate limits, lockout, recovery CLI (ADR 0010)             | Fully implemented                                                                                   |
@@ -25,8 +27,8 @@ Status labels used throughout the project:
 | Media uploads (local storage), media library with organization, brand and location scopes           | Fully implemented                                                                                   |
 | Admin: setup, login, content editor/page builder, members, media, dishes, locations                 | Fully implemented (core flows; see limits below)                                                    |
 | Plugin system: manifest, lifecycle, config, events, content contributions                           | Foundation created                                                                                  |
-| Plugin API routes, admin extensions, isolation                                                      | Architecture defined only                                                                           |
-| Docker image (built locally, base images pinned by digest), compose template with migration job     | Fully implemented (validated locally, not in CI; CI job required by ADR 0016)                       |
+| Plugin API routes, admin extensions, isolation                                                      | Not yet implemented (architecture defined in ADR 0008)                                              |
+| Docker image (built locally, base images pinned by digest), compose template with migration job     | Foundation created (validated locally, not in CI; CI job required by ADR 0016, OPS-02)              |
 | Menus, categories, availability                                                                     | Prepared (schemas only)                                                                             |
 | Framework examples (Next.js, Nuxt, Astro, SvelteKit)                                                | Prepared (placeholders)                                                                             |
 
@@ -34,15 +36,17 @@ Known limits:
 
 - Media files are served publicly under unguessable keys; scopes control the library and the API,
   not access to a file URL (see `docs/development/media-security.md`, which also describes the
-  recommended private-media design). Deleting a brand or location removes its media metadata, but not the
-  stored files.
+  recommended private-media design). Brands and locations are archived, never deleted (ADR 0017),
+  so their media rows and files are kept; deleting a single asset removes its file.
 - Brand- and location-scoped roles do not see organization-wide media or content (same rule for
   both), so they cannot reference organization-wide images.
 - Field flags (`readOnly`, `hidden`) are enforced for top-level fields, groups, single components
   and block fields, but not inside arrays and repeatable components; `localized: false` only for
   top-level fields, and its synchronization across translations is not atomic. Open product
   decisions are listed in `docs/architecture/content-engine/FIELD_SYSTEM.md`.
-- There is no archive operation.
+- Content entries have no archive operation (brands and locations do, ADR 0017).
+- Location edits (address, time zone, opening hours) are public immediately; locations are not
+  versioned like dishes (ADR 0017).
 - A stale-revision 409 shares the `conflict` problem code with other conflicts.
 - Rate limiting is in-memory, so it is per process.
 - There is no email-based password reset.
@@ -58,7 +62,6 @@ Known limits:
 ## Later
 
 - PostgreSQL row-level security as optional defense in depth for tenancy (not required; ADR 0009).
-- Audit log of who changed what.
 - Webhooks and outbound events (plugin and integration triggers).
 - Plugin isolation for untrusted plugins (out-of-process or isolate host with enforced permissions)
   and a plugin registry.

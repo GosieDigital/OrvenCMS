@@ -41,6 +41,7 @@ export const ERROR_STATUS: Record<ErrorCode, number> = {
   forbidden: 403,
   not_found: 404,
   conflict: 409,
+  precondition_failed: 412,
   invalid_state: 409,
   too_many_requests: 429,
   configuration_invalid: 500,
@@ -54,6 +55,7 @@ const TITLES: Record<number, string> = {
   403: 'Forbidden',
   404: 'Not Found',
   409: 'Conflict',
+  412: 'Precondition Failed',
   413: 'Payload Too Large',
   429: 'Too Many Requests',
   500: 'Internal Server Error',
@@ -149,6 +151,13 @@ export const errorResponses = {
 export const rateLimitResponse = {
   429: {
     description: 'Too many requests',
+    content: { 'application/problem+json': { schema: problemSchema } },
+  },
+} as const;
+
+export const preconditionFailedResponse = {
+  412: {
+    description: 'The If-Match revision is not the current one (reload and retry)',
     content: { 'application/problem+json': { schema: problemSchema } },
   },
 } as const;

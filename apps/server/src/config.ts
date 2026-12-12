@@ -1,4 +1,5 @@
 import { DEPLOYMENT_MODES, type DeploymentMode } from '@orven/accounts';
+import { PASSWORD_ACCOUNT_ISSUER } from '@orven/auth';
 import { ConfigurationError, toValidationIssues } from '@orven/core';
 import { LOG_LEVELS } from '@orven/logger';
 import { z } from 'zod';
@@ -163,6 +164,8 @@ export function loadConfig(env: Record<string, string | undefined>): ServerConfi
   } else if (mode === 'oidc') {
     if (!values.ORVEN_OIDC_ISSUER)
       throw problem('ORVEN_OIDC_ISSUER', 'is required when ORVEN_AUTH_MODE=oidc');
+    if (values.ORVEN_OIDC_ISSUER.trim() === PASSWORD_ACCOUNT_ISSUER)
+      throw problem('ORVEN_OIDC_ISSUER', `must not be "${PASSWORD_ACCOUNT_ISSUER}" (reserved)`);
     auth = {
       mode,
       issuer: values.ORVEN_OIDC_ISSUER,
@@ -174,6 +177,13 @@ export function loadConfig(env: Record<string, string | undefined>): ServerConfi
   } else if (mode === 'local') {
     if (!values.ORVEN_LOCAL_AUTH_SECRET) {
       throw problem('ORVEN_LOCAL_AUTH_SECRET', 'is required when ORVEN_AUTH_MODE=local');
+    }
+    // SEC-11: local tokens must never share the issuer of password accounts.
+    if (values.ORVEN_LOCAL_AUTH_ISSUER.trim() === PASSWORD_ACCOUNT_ISSUER) {
+      throw problem(
+        'ORVEN_LOCAL_AUTH_ISSUER',
+        `must not be "${PASSWORD_ACCOUNT_ISSUER}" (reserved for local password accounts)`,
+      );
     }
     if (production && !values.ORVEN_ALLOW_LOCAL_AUTH_IN_PRODUCTION) {
       throw problem(

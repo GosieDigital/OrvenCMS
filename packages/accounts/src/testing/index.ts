@@ -106,7 +106,12 @@ export function createInMemoryIdentityStore(
       const existing = [...users.values()].find(
         (user) => user.issuer === identity.issuer && user.subject === identity.subject,
       );
-      if (existing) return existing;
+      if (existing) {
+        // Same rules as the PostgreSQL repository (SEC-07): `null` clears, absent keeps.
+        if (identity.email !== undefined) existing.email = identity.email;
+        if (identity.name !== undefined) existing.displayName = identity.name;
+        return existing;
+      }
       const user: OrvenUser = {
         id: generateId(),
         issuer: identity.issuer,

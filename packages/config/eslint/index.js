@@ -85,7 +85,7 @@ export const orvenEslintConfig = tseslint.config(
     },
   },
   {
-    files: ['scripts/**', '**/scripts/**', '**/*.config.*'],
+    files: ['scripts/**', '**/scripts/**', '**/*.config.*', 'infrastructure/**/*.mjs'],
     rules: {
       'no-console': 'off',
     },

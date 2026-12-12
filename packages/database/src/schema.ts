@@ -30,6 +30,7 @@ export interface OrganizationsTable {
   slug: string;
   defaultLocale: string;
   defaultCurrency: string;
+  revision: WithDefault<number>;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -40,6 +41,8 @@ export interface BrandsTable {
   name: string;
   slug: string;
   description: string | null;
+  revision: WithDefault<number>;
+  archivedAt: WithDefault<Date | null>;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -68,6 +71,8 @@ export interface LocationsTable {
   timeZone: string;
   address: Jsonb<AddressColumn>;
   openingHours: Jsonb<OpeningPeriodColumn[]>;
+  revision: WithDefault<number>;
+  archivedAt: WithDefault<Date | null>;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -83,10 +88,23 @@ export interface DishesTable {
   dietaryTags: string[];
   basePriceAmountMinor: number | null;
   basePriceCurrency: string | null;
-  status: 'draft' | 'published' | 'archived';
+  status: 'draft' | 'published' | 'unpublished';
   publishedAt: Date | null;
+  revision: number;
+  publishedVersion: number | null;
+  publishedRevision: number | null;
   createdAt: Date;
   updatedAt: Date;
+}
+
+/** Immutable published snapshots of a dish (ADR 0015). */
+export interface DishVersionsTable {
+  organizationId: string;
+  dishId: string;
+  version: number;
+  snapshot: Jsonb<JsonObject>;
+  publishedBy: string | null;
+  publishedAt: Date;
 }
 
 export interface RoleAssignmentsTable {
@@ -203,6 +221,7 @@ export interface OrvenDatabase {
   brands: BrandsTable;
   locations: LocationsTable;
   dishes: DishesTable;
+  dishVersions: DishVersionsTable;
   roleAssignments: RoleAssignmentsTable;
   platformGrants: PlatformGrantsTable;
   installation: InstallationTable;

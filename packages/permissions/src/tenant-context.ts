@@ -10,6 +10,8 @@ import {
 import {
   PERMISSIONS,
   can,
+  createAuthorizationSubject,
+  freezeScope,
   resolveAccess,
   roleHasPermission,
   type AuthorizationSubject,
@@ -153,12 +155,15 @@ export function createTenantContext(
   organizationId: string,
   options: CreateTenantContextOptions,
 ): TenantContext {
-  const assignments = subject.assignments.filter(
+  // Work on a deep, frozen copy (SEC-06): nothing the caller still holds can
+  // change the context's decisions after it was created.
+  const trusted = createAuthorizationSubject(subject);
+  const assignments = trusted.assignments.filter(
     (assignment) => assignment.scope.organizationId === organizationId,
   );
   if (assignments.length === 0) throw new NotFoundError('Organization', organizationId);
 
-  const scope = options.scope ?? organizationScope(organizationId);
+  const scope = freezeScope(options.scope ?? organizationScope(organizationId));
   if (scope.organizationId !== organizationId) {
     throw new ForbiddenError('Scope does not belong to the organization');
   }
@@ -170,12 +175,12 @@ export function createTenantContext(
     throw new ForbiddenError('No access to this part of the organization');
   }
 
-  const platformPermissions = Object.freeze([...(subject.platformPermissions ?? [])]);
-  const scoped: AuthorizationSubject = {
-    userId: subject.userId,
-    assignments,
+  const platformPermissions = trusted.platformPermissions ?? [];
+  const scoped: AuthorizationSubject = Object.freeze({
+    userId: trusted.userId,
+    assignments: Object.freeze(assignments),
     platformPermissions,
-  };
+  });
   const ensureInOrganization = (target: ResourceScope): void => {
     if (target.organizationId !== organizationId) {
       throw new NotFoundError('Organization', target.organizationId);
@@ -189,12 +194,12 @@ export function createTenantContext(
     locationId: scope.level === 'location' ? scope.locationId : null,
     scope,
     grants: Object.freeze(
-      assignments.map(({ role, scope: grantScope }) => ({ role, scope: grantScope })),
+      assignments.map(({ role, scope: grantScope }) => Object.freeze({ role, scope: grantScope })),
     ),
     roles: Object.freeze([...new Set(assignments.map((assignment) => assignment.role))]),
     permissions: readonlySet(permissionsAt(scoped, scope)),
     auth: Object.freeze({ ...options.auth }),
-    subject: Object.freeze(scoped),
+    subject: scoped,
     platformPermissions: readonlySet(platformPermissions),
     can(permission: Permission, target: ResourceScope = scope): boolean {
       return target.organizationId === organizationId && can(scoped, permission, target);
@@ -266,4 +271,46 @@ export function assertCanManageRole(tenant: TenantContext, role: Role, scope: Re
       details: { role, missing },
     });
   }
+}
+
+/** Effective permissions at one scope of the organization. */
+export interface ScopedPermissions {
+  scope: ResourceScope;
+  permissions: Permission[];
+}
+
+/**
+ * The caller's effective permissions per scope, for clients that adapt their
+ * UI (ADM-01). The list holds the organization scope and every scope the
+ * caller has a grant at; each entry is `permissionsAt(scope)`, so it already
+ * includes what grants at enclosing scopes give there. To find what the
+ * caller may do with a resource, a client takes the entry of the resource's
+ * location, else of its brand, else of the organization. No permission is
+ * widened: brand and location entries never leak to other brands or the
+ * organization. The server still authorizes every request.
+ */
+export function describeAccessByScope(tenant: TenantContext): {
+  scopes: ScopedPermissions[];
+  permissionsAnywhere: Permission[];
+} {
+  assertTenantContext(tenant);
+  const seen = new Set<string>();
+  const scopes: ScopedPermissions[] = [];
+  for (const scope of [
+    organizationScope(tenant.organizationId),
+    ...tenant.grants.map((grant) => grant.scope),
+  ]) {
+    const key =
+      scope.level === 'organization'
+        ? scope.level
+        : `${scope.level}:${scope.brandId}:${scope.level === 'location' ? scope.locationId : ''}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    scopes.push({ scope, permissions: tenant.permissionsAt(scope) });
+  }
+  const anywhere = new Set(scopes.flatMap((entry) => entry.permissions));
+  return {
+    scopes,
+    permissionsAnywhere: PERMISSIONS.filter((permission) => anywhere.has(permission)),
+  };
 }

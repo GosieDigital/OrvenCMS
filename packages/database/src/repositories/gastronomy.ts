@@ -1,9 +1,11 @@
-import { generateId } from '@orven/core';
+import { ConflictError, InvalidStateError, NotFoundError, generateId } from '@orven/core';
 import type {
   Allergen,
   Brand,
   DietaryTag,
   Dish,
+  DishSnapshot,
+  DishVersion,
   GastronomyRepositories,
   Location,
   Organization,
@@ -11,7 +13,7 @@ import type {
 import { sql, type Selectable } from 'kysely';
 import type { OrvenKysely } from '../connection.js';
 import { withErrorTranslation } from '../errors.js';
-import type { DishesTable, LocationsTable } from '../schema.js';
+import type { DishVersionsTable, DishesTable, LocationsTable } from '../schema.js';
 import { paginate, uuidsOnly } from './shared.js';
 
 function toLocation(row: Selectable<LocationsTable>): Location {
@@ -54,9 +56,46 @@ function dishColumns(dish: Dish) {
     basePriceCurrency: dish.basePrice?.currency ?? null,
     status: dish.status,
     publishedAt: dish.publishedAt,
+    revision: dish.revision,
+    publishedVersion: dish.publishedVersion,
+    publishedRevision: dish.publishedRevision,
     createdAt: dish.createdAt,
     updatedAt: dish.updatedAt,
   };
+}
+
+const STALE_DISH = 'The dish was changed by someone else; reload and retry';
+const STALE_RECORD = 'The record was changed by someone else; reload and retry';
+
+/**
+ * Locks the brand row against archiving (FOR SHARE) and requires it to be
+ * active, so an active location never ends up under an archived brand
+ * (ADR 0017). `brands.archive` takes FOR UPDATE on the same row.
+ */
+async function lockActiveBrand(
+  trx: OrvenKysely,
+  organizationId: string,
+  brandId: string,
+): Promise<void> {
+  const brand = await trx
+    .selectFrom('brands')
+    .select(['id', 'archivedAt'])
+    .where('organizationId', '=', organizationId)
+    .where('id', '=', brandId)
+    .forShare()
+    .executeTakeFirst();
+  if (!brand) throw new NotFoundError('Brand', brandId);
+  if (brand.archivedAt !== null) {
+    throw new InvalidStateError('Brand is archived; restore it first');
+  }
+}
+
+function toDishVersion(row: Selectable<DishVersionsTable>): DishVersion {
+  return { ...row, snapshot: row.snapshot as unknown as DishSnapshot };
+}
+
+function dishVersionColumns(version: DishVersion) {
+  return { ...version, snapshot: JSON.stringify(version.snapshot) };
 }
 
 /** Returns a SQL predicate that matches nothing when an access list is empty. */
@@ -67,6 +106,41 @@ const nothing = sql<boolean>`false`;
  * statement filters by `organization_id`; access lists from RBAC are applied
  * in SQL so restricted users never receive rows they may not see.
  */
+/** Compare-and-set write of a dish working copy (DB-03). */
+async function saveDish(db: OrvenKysely, dish: Dish, expectedRevision: number): Promise<Dish> {
+  const { id, organizationId, createdAt: _createdAt, ...changes } = dishColumns(dish);
+  const row = await db
+    .updateTable('dishes')
+    .set(changes)
+    .where('organizationId', '=', organizationId)
+    .where('id', '=', id)
+    .where('revision', '=', expectedRevision)
+    .returningAll()
+    .executeTakeFirst();
+  if (!row) throw new ConflictError(STALE_DISH, { details: { id, expectedRevision } });
+  return toDish(row);
+}
+
+/** Compare-and-set write of a brand (GAS-01). */
+async function saveRecord(
+  db: OrvenKysely,
+  table: 'brands',
+  record: Brand,
+  expectedRevision: number,
+): Promise<Brand> {
+  const { id, organizationId, createdAt: _createdAt, ...changes } = record;
+  const row = await db
+    .updateTable(table)
+    .set(changes)
+    .where('organizationId', '=', organizationId)
+    .where('id', '=', id)
+    .where('revision', '=', expectedRevision)
+    .returningAll()
+    .executeTakeFirst();
+  if (!row) throw new ConflictError(STALE_RECORD, { details: { id, expectedRevision } });
+  return row;
+}
+
 export function createGastronomyRepositories(db: OrvenKysely): GastronomyRepositories {
   return {
     organizations: {
@@ -107,6 +181,19 @@ export function createGastronomyRepositories(db: OrvenKysely): GastronomyReposit
           .orderBy('name')
           .execute();
       },
+      update: (organization, expectedRevision) =>
+        withErrorTranslation(async () => {
+          const { id, createdAt: _createdAt, ...changes } = organization;
+          const row = await db
+            .updateTable('organizations')
+            .set(changes)
+            .where('id', '=', id)
+            .where('revision', '=', expectedRevision)
+            .returningAll()
+            .executeTakeFirst();
+          if (!row) throw new ConflictError(STALE_RECORD, { details: { id, expectedRevision } });
+          return row;
+        }),
     },
 
     brands: {
@@ -121,11 +208,12 @@ export function createGastronomyRepositories(db: OrvenKysely): GastronomyReposit
           .where('organizationId', '=', organizationId)
           .where('id', '=', brandId)
           .executeTakeFirst()) ?? null,
-      list: (organizationId, access, page) => {
+      list: (organizationId, access, page, filter = {}) => {
         let query = db
           .selectFrom('brands')
           .selectAll()
           .where('organizationId', '=', organizationId);
+        if (filter.includeArchived !== true) query = query.where('archivedAt', 'is', null);
         if (access.brandIds !== undefined) {
           const brandIds = access.brandIds;
           query = brandIds.length === 0 ? query.where(nothing) : query.where('id', 'in', brandIds);
@@ -143,18 +231,80 @@ export function createGastronomyRepositories(db: OrvenKysely): GastronomyReposit
           .orderBy('id')
           .execute();
       },
+      update: (brand, expectedRevision) =>
+        withErrorTranslation(() => saveRecord(db, 'brands', brand, expectedRevision)),
+      archive: (brand, expectedRevision) =>
+        withErrorTranslation(() =>
+          db.transaction().execute(async (trx) => {
+            // Waits for location writes holding FOR SHARE on the brand, then
+            // counts with a fresh snapshot (READ COMMITTED: new statement).
+            const locked = await trx
+              .selectFrom('brands')
+              .select('revision')
+              .where('organizationId', '=', brand.organizationId)
+              .where('id', '=', brand.id)
+              .forUpdate()
+              .executeTakeFirst();
+            if (locked?.revision !== expectedRevision) {
+              throw new ConflictError(STALE_RECORD, {
+                details: { id: brand.id, expectedRevision },
+              });
+            }
+            const active = await trx
+              .selectFrom('locations')
+              .select('id')
+              .where('organizationId', '=', brand.organizationId)
+              .where('brandId', '=', brand.id)
+              .where('archivedAt', 'is', null)
+              .limit(1)
+              .executeTakeFirst();
+            if (active) {
+              throw new InvalidStateError('The brand has active locations; archive them first');
+            }
+            return saveRecord(trx, 'brands', brand, expectedRevision);
+          }),
+        ),
     },
 
     locations: {
       create: (location: Location) =>
-        withErrorTranslation(async () =>
-          toLocation(
-            await db
-              .insertInto('locations')
-              .values(locationColumns(location))
+        withErrorTranslation(() =>
+          db.transaction().execute(async (trx) => {
+            await lockActiveBrand(trx, location.organizationId, location.brandId);
+            return toLocation(
+              await trx
+                .insertInto('locations')
+                .values(locationColumns(location))
+                .returningAll()
+                .executeTakeFirstOrThrow(),
+            );
+          }),
+        ),
+      update: (location: Location, expectedRevision: number) =>
+        withErrorTranslation(() =>
+          db.transaction().execute(async (trx) => {
+            if (location.archivedAt === null) {
+              await lockActiveBrand(trx, location.organizationId, location.brandId);
+            }
+            const {
+              id,
+              organizationId,
+              createdAt: _createdAt,
+              ...changes
+            } = locationColumns(location);
+            const row = await trx
+              .updateTable('locations')
+              .set(changes)
+              .where('organizationId', '=', organizationId)
+              .where('id', '=', id)
+              .where('revision', '=', expectedRevision)
               .returningAll()
-              .executeTakeFirstOrThrow(),
-          ),
+              .executeTakeFirst();
+            if (!row) {
+              throw new ConflictError(STALE_RECORD, { details: { id, expectedRevision } });
+            }
+            return toLocation(row);
+          }),
         ),
       findById: async (organizationId, locationId) => {
         const row = await db
@@ -171,6 +321,7 @@ export function createGastronomyRepositories(db: OrvenKysely): GastronomyReposit
           .selectAll()
           .where('organizationId', '=', organizationId);
         if (filter.brandId !== undefined) query = query.where('brandId', '=', filter.brandId);
+        if (filter.includeArchived !== true) query = query.where('archivedAt', 'is', null);
         if (access.brandIds !== undefined || access.locationIds !== undefined) {
           const brandIds = access.brandIds ?? [];
           const locationIds = access.locationIds ?? [];
@@ -199,15 +350,30 @@ export function createGastronomyRepositories(db: OrvenKysely): GastronomyReposit
     },
 
     dishes: {
-      create: (dish: Dish) =>
-        withErrorTranslation(async () =>
-          toDish(
-            await db
-              .insertInto('dishes')
-              .values(dishColumns(dish))
-              .returningAll()
-              .executeTakeFirstOrThrow(),
-          ),
+      create: (dish, version) =>
+        withErrorTranslation(() =>
+          db.transaction().execute(async (trx) => {
+            const created = toDish(
+              await trx
+                .insertInto('dishes')
+                .values(dishColumns(dish))
+                .returningAll()
+                .executeTakeFirstOrThrow(),
+            );
+            if (version) {
+              await trx
+                .insertInto('dishVersions')
+                .values(
+                  dishVersionColumns({
+                    ...version,
+                    organizationId: created.organizationId,
+                    dishId: created.id,
+                  }),
+                )
+                .execute();
+            }
+            return created;
+          }),
         ),
       findById: async (organizationId, dishId) => {
         const row = await db
@@ -245,25 +411,105 @@ export function createGastronomyRepositories(db: OrvenKysely): GastronomyReposit
           .execute();
         return rows.map(toDish);
       },
-      update: (dish: Dish) =>
-        withErrorTranslation(async () => {
-          const { id, organizationId, createdAt: _createdAt, ...changes } = dishColumns(dish);
-          const row = await db
-            .updateTable('dishes')
-            .set(changes)
-            .where('organizationId', '=', organizationId)
-            .where('id', '=', id)
-            .returningAll()
-            .executeTakeFirst();
-          if (!row) throw new Error(`Dish ${id} disappeared during update`);
-          return toDish(row);
-        }),
-      delete: async (organizationId, dishId) => {
-        await db
+      update: (dish, expectedRevision) =>
+        withErrorTranslation(async () => saveDish(db, dish, expectedRevision)),
+      publish: (dish, version, expectedRevision) =>
+        withErrorTranslation(() =>
+          db.transaction().execute(async (trx) => {
+            const saved = await saveDish(trx, dish, expectedRevision);
+            await trx
+              .insertInto('dishVersions')
+              .values(
+                dishVersionColumns({
+                  ...version,
+                  // The snapshot always belongs to the saved dish's organization.
+                  organizationId: saved.organizationId,
+                  dishId: saved.id,
+                }),
+              )
+              .execute();
+            return saved;
+          }),
+        ),
+      delete: async (organizationId, dishId, expectedRevision) => {
+        // Snapshots are removed by the composite foreign key (ON DELETE CASCADE).
+        const result = await db
           .deleteFrom('dishes')
           .where('organizationId', '=', organizationId)
           .where('id', '=', dishId)
+          .where('revision', '=', expectedRevision)
+          .executeTakeFirst();
+        if (result.numDeletedRows === 0n) {
+          throw new ConflictError(STALE_DISH, { details: { id: dishId, expectedRevision } });
+        }
+      },
+      listVersions: async (organizationId, dishId) => {
+        if (uuidsOnly([dishId]).length === 0) return [];
+        const rows = await db
+          .selectFrom('dishVersions')
+          .selectAll()
+          .where('organizationId', '=', organizationId)
+          .where('dishId', '=', dishId)
+          .orderBy('version', 'desc')
           .execute();
+        return rows.map(toDishVersion);
+      },
+      findVersion: async (organizationId, dishId, version) => {
+        if (uuidsOnly([dishId]).length === 0 || !Number.isSafeInteger(version)) return null;
+        const row = await db
+          .selectFrom('dishVersions')
+          .selectAll()
+          .where('organizationId', '=', organizationId)
+          .where('dishId', '=', dishId)
+          .where('version', '=', version)
+          .executeTakeFirst();
+        return row ? toDishVersion(row) : null;
+      },
+      findPublishedBrands: async (organizationId, ids) => {
+        const validIds = uuidsOnly(ids);
+        const brands = new Map<string, string | null>();
+        if (validIds.length === 0) return brands;
+        const rows = await db
+          .selectFrom('dishes')
+          .innerJoin('dishVersions', (join) =>
+            join
+              .onRef('dishVersions.organizationId', '=', 'dishes.organizationId')
+              .onRef('dishVersions.dishId', '=', 'dishes.id')
+              .onRef('dishVersions.version', '=', 'dishes.publishedVersion'),
+          )
+          .select(['dishes.id', 'dishVersions.snapshot'])
+          .where('dishes.organizationId', '=', organizationId)
+          .where('dishes.id', 'in', validIds)
+          .execute();
+        for (const row of rows) {
+          brands.set(row.id, (row.snapshot as unknown as DishSnapshot).brandId);
+        }
+        return brands;
+      },
+      findPublishedByIds: async (organizationId, ids) => {
+        const validIds = uuidsOnly(ids);
+        if (validIds.length === 0) return [];
+        const rows = await db
+          .selectFrom('dishes')
+          .innerJoin('dishVersions', (join) =>
+            join
+              .onRef('dishVersions.organizationId', '=', 'dishes.organizationId')
+              .onRef('dishVersions.dishId', '=', 'dishes.id')
+              .onRef('dishVersions.version', '=', 'dishes.publishedVersion'),
+          )
+          .select([
+            'dishes.id',
+            'dishes.organizationId',
+            'dishVersions.version',
+            'dishVersions.snapshot',
+            'dishVersions.publishedAt',
+          ])
+          .where('dishes.organizationId', '=', organizationId)
+          .where('dishes.status', '=', 'published')
+          .where('dishes.id', 'in', validIds)
+          .orderBy('dishes.id')
+          .execute();
+        return rows.map((row) => ({ ...row, snapshot: row.snapshot as unknown as DishSnapshot }));
       },
     },
   };

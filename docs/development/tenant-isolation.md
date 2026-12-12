@@ -21,6 +21,11 @@ HTTP request
              └─ PostgreSQL  composite FKs (organization_id, brand_id[, location_id])
 ```
 
+Authorization data is immutable once it has been loaded (SEC-06): the request's `actor` is created
+with `createAuthorizationSubject` and the `TenantContext` keeps its own deep, frozen copy. Never
+build an actor from request input, and never try to add a role or permission to an existing actor or
+context; load assignments from the database and create a new one instead.
+
 ## Checklist for a new use case
 
 1. Accept a `TenantContext`, never a bare `organizationId` from the caller. Start with
@@ -70,6 +75,17 @@ HTTP request
   organization without authentication. It never returns drafts.
 - Preview links carry a signed, short-lived token, and the issuing user's access is checked again
   when the link is used.
+
+## Scoped roles in the admin
+
+The admin never decides access itself; it only hides what the server would refuse. `GET …/access`
+returns the permissions at every scope where the caller holds a role (`scopes`, computed with
+`tenant.permissionsAt`) and their union (`permissionsAnywhere`). The admin shows an area if the
+permission is held anywhere and enables an action only at the resource's own scope (location
+entry, else brand entry, else organization entry). A brand manager is therefore not shown other
+brands and is not granted anything at the organization (ADM-01). Member listing follows the same
+rule: organization-wide readers see every member, member managers see the roles inside scopes
+they manage.
 
 ## Accounts across organizations
 

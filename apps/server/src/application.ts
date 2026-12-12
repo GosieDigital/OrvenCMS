@@ -30,6 +30,7 @@ import {
 import {
   createGastronomyReferenceResolvers,
   createGastronomyScopeResolver,
+  createGastronomyScopeWriteGuard,
   createGastronomyService,
   gastronomyContentModule,
   type GastronomyEvents,
@@ -173,6 +174,7 @@ export function createOrvenApplication(
       ...createContentReferenceResolvers({ entries: repositories.contentEntries, media }),
     ],
     resolveScope: createGastronomyScopeResolver(repositories.gastronomy),
+    assertScopeWritable: createGastronomyScopeWriteGuard(repositories.gastronomy),
   });
 
   const accounts = createAccountsService({

@@ -1,4 +1,5 @@
 import {
+  ConflictError,
   ForbiddenError,
   NotFoundError,
   ValidationError,
@@ -224,8 +225,80 @@ describe('content service: drafts, publishing, delivery', () => {
       service.delivery.get(ORG_B, { contentType: 'page', locale: 'en', slug: 'home' }),
     ).rejects.toThrow(NotFoundError);
 
+    // Publishing advanced the revision (DB-01): the version carries the published revision.
     const versions = await service.entries.versions(owner, draft.id);
-    expect(versions.map((version) => version.revision)).toEqual([1]);
+    expect(versions.map((version) => version.revision)).toEqual([published.revision]);
+    expect(published.revision).toBe(draft.revision + 1);
+  });
+
+  describe('publish concurrency (DB-01)', () => {
+    it('advances the revision and reports no unpublished changes', async () => {
+      const { service } = setup();
+      const owner = tenant('owner', organizationScope(ORG_A));
+      const draft = await service.entries.create(owner, pageInput());
+      const published = await service.entries.publish(owner, draft.id, {
+        revision: draft.revision,
+      });
+      expect(published.revision).toBe(draft.revision + 1);
+      expect(published.publishedRevision).toBe(published.revision);
+      // Republishing an unchanged, published revision stays a no-op.
+      const again = await service.entries.publish(owner, draft.id, {
+        revision: published.revision,
+      });
+      expect(again.revision).toBe(published.revision);
+      expect(await service.entries.versions(owner, draft.id)).toHaveLength(1);
+    });
+
+    it('rejects a save based on the revision before a publish instead of reverting it', async () => {
+      const { service } = setup();
+      const owner = tenant('owner', organizationScope(ORG_A));
+      const draft = await service.entries.create(owner, pageInput());
+      await service.entries.publish(owner, draft.id, { revision: draft.revision });
+      await expect(
+        service.entries.update(owner, draft.id, { revision: draft.revision, title: 'Stale' }),
+      ).rejects.toThrow(ConflictError);
+      const delivered = await service.delivery.get(ORG_A, {
+        contentType: 'page',
+        locale: 'en',
+        slug: 'home',
+      });
+      expect(delivered.entry.title).toBe('Home');
+    });
+
+    it('rejects a second publish based on the same revision with a conflict', async () => {
+      const { service } = setup();
+      const owner = tenant('owner', organizationScope(ORG_A));
+      const draft = await service.entries.create(owner, pageInput());
+      await service.entries.publish(owner, draft.id, { revision: draft.revision });
+      await expect(
+        service.entries.publish(owner, draft.id, { revision: draft.revision }),
+      ).rejects.toThrow(ConflictError);
+      expect(await service.entries.versions(owner, draft.id)).toHaveLength(1);
+    });
+
+    it('keeps unpublish and later edits working from the published revision', async () => {
+      const { service } = setup();
+      const owner = tenant('owner', organizationScope(ORG_A));
+      const draft = await service.entries.create(owner, pageInput());
+      const published = await service.entries.publish(owner, draft.id);
+      const edited = await service.entries.update(owner, draft.id, {
+        revision: published.revision,
+        title: 'Edited',
+      });
+      expect(edited.revision).toBe(published.revision + 1);
+      expect(edited.publishedRevision).toBe(published.revision);
+      const republished = await service.entries.publish(owner, draft.id, {
+        revision: edited.revision,
+      });
+      expect(republished.publishedRevision).toBe(republished.revision);
+      const unpublished = await service.entries.unpublish(owner, draft.id);
+      expect(unpublished.revision).toBe(republished.revision + 1);
+      // Versions are listed newest first.
+      expect((await service.entries.versions(owner, draft.id)).map((v) => v.revision)).toEqual([
+        republished.revision,
+        published.revision,
+      ]);
+    });
   });
 
   it('keeps delivering the published slug until the slug change is published', async () => {

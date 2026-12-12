@@ -165,6 +165,13 @@ export type ScopeResolver = (
   target: { brandId?: string | null | undefined; locationId?: string | null | undefined },
 ) => Promise<ResourceScope>;
 
+/**
+ * Optional check that a verified scope may receive new entries or media, run
+ * after the permission check (e.g. gastronomy refuses archived brands and
+ * locations, ADR 0017). Throws to refuse.
+ */
+export type ScopeWriteGuard = (scope: ResourceScope) => Promise<void>;
+
 /** A file in the media library (metadata; bytes live in a media store). */
 /**
  * Media metadata. Like content entries, an asset belongs to the organization

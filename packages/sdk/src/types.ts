@@ -86,7 +86,16 @@ export interface AccessDto {
   locationId: string | null;
   roles: string[];
   grants: { role: string; scope: ResourceScopeDto }[];
+  /** Effective permissions at the active scope (organization unless narrowed). */
   permissions: string[];
+  /**
+   * Effective permissions at the organization and at every scope the caller
+   * has a grant at, computed by the server. For a resource, use the entry of
+   * its location, else of its brand, else of the organization.
+   */
+  scopes: { scope: ResourceScopeDto; permissions: string[] }[];
+  /** Permissions held at some scope of the organization (for navigation). */
+  permissionsAnywhere: string[];
 }
 
 export interface MemberDto {

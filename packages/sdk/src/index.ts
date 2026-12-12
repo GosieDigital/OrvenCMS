@@ -4,6 +4,8 @@ export {
   LOCATION_HEADER,
   OrvenApiError,
   createOrvenClient,
+  type ArchiveOptions,
+  type DishWriteOptions,
   type ConflictReason,
   type FailedRequest,
   type OrvenClient,
@@ -12,6 +14,7 @@ export {
   type PageOptions,
   type ProblemDocument,
   type TokenProvider,
+  type WriteOptions,
 } from './client.js';
 export type * from './types.js';
 export type {
@@ -23,8 +26,22 @@ export type {
   CreateOrganizationInput,
   DietaryTag,
   DishDto,
+  DishVersionDto,
   LocationDto,
   OrganizationDto,
+  OpeningHours,
+  OpeningPeriod,
+  UpdateBrandInput,
   UpdateDishInput,
+  UpdateLocationInput,
+  UpdateOrganizationInput,
+  Weekday,
 } from '@orven/gastronomy';
-export { ALLERGENS, DIETARY_TAGS, PUBLICATION_STATUSES, ROLES } from './reference-data.js';
+export {
+  ALLERGENS,
+  DIETARY_TAGS,
+  DISH_STATUSES,
+  PUBLICATION_STATUSES,
+  ROLES,
+  WEEKDAYS,
+} from './reference-data.js';

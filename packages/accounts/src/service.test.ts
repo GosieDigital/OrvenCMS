@@ -259,6 +259,47 @@ describe('members and escalation guard', () => {
     ).rejects.toThrow(ConflictError);
   });
 
+  it('shows scoped member managers only the members they manage (ADM-01)', async () => {
+    const { accounts, owner, result, tenantFor } = await installed();
+    const brandId = result.brand?.id ?? '';
+    const otherBrandId = '0193a0a0-0000-7000-8000-000000000001';
+    const otherLocationId = '0193a0a0-0000-7000-8000-000000000002';
+    const ownLocationId = '0193a0a0-0000-7000-8000-000000000003';
+    const add = (email: string, role: string, scope: { brandId?: string; locationId?: string }) =>
+      accounts.members.add(
+        owner,
+        { email, role, ...scope, displayName: 'Member', password: PASSWORD + '#' },
+        () => Promise.resolve(),
+      );
+    const manager = await add('manager@example.com', 'manager', { brandId });
+    await add('editor@example.com', 'editor', { brandId });
+    await add('cook@example.com', 'viewer', { brandId, locationId: ownLocationId });
+    await add('other@example.com', 'manager', { brandId: otherBrandId });
+    await add('far@example.com', 'editor', {
+      brandId: otherBrandId,
+      locationId: otherLocationId,
+    });
+    const viewer = await add('viewer@example.com', 'viewer', { brandId });
+
+    const managerTenant = await tenantFor(manager.userId, result.organization.id);
+    const visible = await accounts.members.list(managerTenant);
+    expect(visible.map((member) => member.email).sort()).toEqual([
+      'cook@example.com',
+      'editor@example.com',
+      'manager@example.com',
+      'viewer@example.com',
+    ]);
+    // The organization owner and the other brand stay hidden.
+    expect(visible.some((member) => member.role === 'owner')).toBe(false);
+
+    // Without member:manage anywhere, the list stays organization-wide only.
+    const viewerTenant = await tenantFor(viewer.userId, result.organization.id);
+    await expect(accounts.members.list(viewerTenant)).rejects.toThrow(ForbiddenError);
+
+    // Organization-wide readers still see everyone.
+    expect(await accounts.members.list(owner)).toHaveLength(7);
+  });
+
   it('prevents privilege escalation', async () => {
     const { accounts, owner, result, tenantFor } = await installed();
     const admin = await accounts.members.add(
@@ -568,6 +609,46 @@ describe('SEC-01: membership never follows an email address', () => {
     const raced = [...identity.state.users.values()].filter((u) => u.email === 'race@example.com');
     expect(raced).toHaveLength(1);
     expect(identity.state.assignments.filter((a) => a.userId === raced[0]?.id)).toHaveLength(1);
+  });
+
+  it('SEC-07: an IdP email that is no longer verified stops matching existing members', async () => {
+    const { accounts, gastronomy, tenantFor, identity } = setup({ mode: 'cloud' });
+    const owner = await identity.users.upsertFromIdentity({ issuer: 'idp', subject: 'owner' });
+    await identity.platformGrants.grant({
+      userId: owner.id,
+      permission: 'platform:create-organization',
+      grantedBy: null,
+      source: 'test',
+    });
+    const organization = await gastronomy.organizations.create(
+      { userId: owner.id, assignments: [], platformPermissions: ['platform:create-organization'] },
+      { name: 'Cloud Org' },
+    );
+    const tenant = await tenantFor(owner.id, organization.id);
+    // Dana signs in with a verified address and becomes a member by user id.
+    const dana = await identity.users.upsertFromIdentity({
+      issuer: 'idp',
+      subject: 'dana',
+      email: 'dana@example.com',
+    });
+    await identity.roleAssignments.assign({
+      userId: dana.id,
+      role: 'viewer',
+      scope: { level: 'organization', organizationId: organization.id },
+    });
+    await expect(
+      accounts.members.add(tenant, { email: 'dana@example.com', role: 'editor' }, noVerify),
+    ).resolves.toMatchObject({ userId: dana.id });
+    // A token without an email claim keeps the address …
+    await identity.users.upsertFromIdentity({ issuer: 'idp', subject: 'dana' });
+    expect((await identity.accounts.findUserById(dana.id))?.email).toBe('dana@example.com');
+    // … but once the provider reports it unverified (null), it is forgotten and
+    // no longer resolves to Dana (the address may now belong to someone else).
+    await identity.users.upsertFromIdentity({ issuer: 'idp', subject: 'dana', email: null });
+    expect((await identity.accounts.findUserById(dana.id))?.email).toBeNull();
+    await expect(
+      accounts.members.add(tenant, { email: 'dana@example.com', role: 'editor' }, noVerify),
+    ).rejects.toThrow(NotFoundError);
   });
 
   it('cloud mode never creates local accounts through members', async () => {

@@ -65,19 +65,40 @@ Production hardening Phase 0 and Phase 1 (2026-12-11, branch
 `claude/production-hardening-phase1-1797002952`). A finding is marked fixed only when a regression
 test shows that the original behaviour is no longer possible; each record has the details.
 
-| ID     | Status                                                         | Commit    |
-| ------ | -------------------------------------------------------------- | --------- |
-| SEC-01 | Fixed                                                          | `4559c34` |
-| SEC-02 | Partially fixed (by SEC-01)                                    | `4559c34` |
-| SEC-03 | Partially fixed (by SEC-01; residual 409 on new local account) | `4559c34` |
-| SEC-04 | Partially fixed (organization creation needs a platform grant) | `4559c34` |
-| DB-02  | Fixed                                                          | `fef4119` |
-| OPS-04 | Fixed (with DB-02)                                             | `fef4119` |
-| OPS-01 | Fixed except one file the session could not edit (see record)  | `d3bcf45` |
-| SEC-07 | Open (impact reduced by SEC-01)                                | –         |
+| ID     | Status                                                          | Commit    |
+| ------ | --------------------------------------------------------------- | --------- |
+| SEC-01 | Fixed                                                           | `4559c34` |
+| SEC-02 | Partially fixed (by SEC-01)                                     | `4559c34` |
+| SEC-03 | Partially fixed (by SEC-01; residual 409 on new local account)  | `4559c34` |
+| SEC-04 | Partially fixed (organization creation needs a platform grant)  | `4559c34` |
+| DB-02  | Fixed                                                           | `fef4119` |
+| OPS-04 | Fixed (with DB-02)                                              | `fef4119` |
+| OPS-01 | Fixed (CI Docker job still open, see record)                    | `941c376` |
+| SEC-07 | Mitigated (P3-08: unverified IdP email cleared)                 | P3-08     |
+| SEC-11 | Partially resolved (P3-08: reserved issuer, 7-day local tokens) | P3-08     |
+| SEC-06 | Fixed (PR #3)                                                   | `658b195` |
+| GAS-02 | Fixed (PR #4, ADR 0015 implemented)                             | `f0da583` |
+| DB-03  | Fixed for dishes (with GAS-02)                                  | `f0da583` |
+| ADM-01 | Fixed (PR #5)                                                   | `7dfe315` |
+| GAS-01 | Fixed (PR #6, ADR 0017; archive instead of delete)              | `4798f17` |
+| SEC-09 | Fixed (by the SEC-01 work; status recorded in Phase 3)          | `941c376` |
+| OPS-03 | Partially fixed (P3-02: actions SHA-pinned, Dependabot)         | `2d5e076` |
+| OPS-07 | Partially fixed (P3-03a: package managers removed)              | `952d583` |
+| OPS-09 | Fixed (P3-04: causes redacted, key patterns, URL credentials)   | `856792c` |
+| DB-01  | Fixed (P3-05a: publish advances the revision)                   | `43ca2fc` |
+| ADM-04 | Resolved (P3-07 + follow-up: server-computed dish capabilities) | P3-07b    |
+| ADM-05 | Fixed (P3-07: access error with retry)                          | `985d094` |
+| ADM-06 | Fixed (P3-07: upload hint matches the server)                   | `985d094` |
+| ARC-07 | Partially fixed (P3-14: committed OpenAPI snapshot)             | `f550fd5` |
+| OPS-02 | Partially resolved (P3-03b: Docker CI job; not yet required)    | P3-03b    |
+| DOC-03 | Partially resolved (P3-03b: evidence generated in CI)           | P3-03b    |
 
-Owner decisions D1, D2 and D6 are recorded as ADR 0014, 0015 and 0016. All other findings are
-unchanged.
+Owner decisions D1, D2 and D6 are recorded as ADR 0014, 0015 and 0016.
+
+Phase 3 verification (2026-12-11, `main` @ `ef33bd0`, see `PHASE3_READINESS_ASSESSMENT.md`):
+records whose status or location changed carry a "Status (Phase 3 verification at `ef33bd0`)" line.
+Line references in records without such a line refer to the audit baseline `e357133` and may have
+moved; the assessment lists current locations for the open items it re-verified.
 
 ## Register
 
@@ -232,6 +253,25 @@ organizations (bearer and session)`, gastronomy service test). Provisioning, quo
 - **Remediation**: deep-copy and deep-freeze assignments, scopes and grants; expose permissions as
   a frozen array or read-only view.
 - **Blocker**: No. · **Prior**: L1.
+- **Status (2026-12-11)**: **Fixed** in PR #3 (branch `claude/sec-06-immutable-authorization`),
+  approved by the independent reviewer, CI green, squash-merged as `658b195`.
+  - _Fix_: `createAuthorizationSubject` (`@orven/permissions`) builds a deep, frozen copy of a
+    subject: the assignment list, every assignment and scope, and the platform permissions. Unknown
+    roles, unknown platform permissions and malformed scopes are rejected (`TypeError`). The API
+    creates every request actor with it (bearer, session and the preview route), `tenancy.resolve`
+    takes one snapshot for the whole resolution, and `createTenantContext` makes its own copy of the subject
+    and of the active scope and freezes its grants, so neither the caller's objects nor the
+    context's can change a decision after verification. `permissions` and `platformPermissions`
+    are read-only views (PR #2).
+  - _Regression tests_: `packages/permissions/src/tenant-context.test.ts` (`SEC-06: …`: the
+    original push reproduction now throws and `can` stays false; in-place changes to roles, scopes,
+    grants, the active scope and `subject` throw; later changes to the source objects do not
+    reach the context; malformed input is rejected); `packages/permissions/src/rbac.test.ts`
+    (`createAuthorizationSubject`); `tests/integration/src/tenancy.test.ts` (`SEC-06: request-
+controlled scope headers never widen a scoped role`, plus the existing forged-header tests).
+  - _Remaining limitations_: in-process code (plugins) is trusted (ADR 0008) and can still call
+    `createTenantContext` or `createAuthorizationSubject` with arbitrary data; this is a guard
+    against bugs and post-verification tampering, not a sandbox.
 
 #### SEC-07 · Low · auth / database
 
@@ -249,6 +289,19 @@ organizations (bearer and session)`, gastronomy service test). Provisioning, quo
   gone and an email only resolves among existing members of the organization. Residual case: a
   member whose stale stored address equals someone else's could receive a role meant for that
   person. The `coalesce` in `upsertFromIdentity` is unchanged.
+- **Status (Phase 3 verification at `ef33bd0`)**: **Open**. Location now
+  `database/src/repositories/identity.ts:33-34`. Additional residual: a stale stored email also
+  makes `createLocalUser` answer 409 for that address
+  (`database/src/repositories/accounts.ts:216-220`).
+- **Status (Phase 3, P3-08)**: **Mitigated**. The OIDC adapter now reports an `email` claim that is
+  not verified as `null` (absent claim: `undefined`), and `upsertFromIdentity` clears the stored
+  address on `null` instead of keeping it (`coalesce` only for an absent claim). A member whose
+  provider stops verifying an address no longer matches it in `members.add` and no longer blocks it
+  for `createLocalUser`. Tests: adapter (verified, unverified, string `"false"`, absent), in-memory
+  service (`members.add` by email fails after the address is unverified), PostgreSQL repository.
+  Residual: the address is cleared on that user's **next** authenticated request; a user who never
+  signs in again keeps it. An address simply omitted from access tokens is kept by design (many
+  providers never put `email` in access tokens). No `email_verified_at` column was added.
 
 #### SEC-08 · Low · gastronomy
 
@@ -272,6 +325,9 @@ organizations (bearer and session)`, gastronomy service test). Provisioning, quo
   password returns 409.
 - **Remediation**: one repository method that creates the user and assignment in one transaction.
 - **Blocker**: No. · **Prior**: L4 (also DB-04b).
+- **Status (Phase 3 verification at `ef33bd0`)**: **Fixed** (by the SEC-01 work): `createLocalUser`
+  checks the email and inserts the user, credentials and membership in one transaction
+  (`database/src/repositories/accounts.ts:213-222`). The record had no status line.
 
 #### SEC-10 · Low · accounts / auth
 
@@ -297,6 +353,14 @@ organizations (bearer and session)`, gastronomy service test). Provisioning, quo
 - **Remediation**: reject issuer `orven:local`; never store email from local tokens (or store as
   unverified); cap token lifetime.
 - **Blocker**: No. · **Prior**: —.
+- **Status (Phase 3, P3-08)**: **Partially resolved**. The issuer `orven:local` (password accounts)
+  is refused for `ORVEN_LOCAL_AUTH_ISSUER` and `ORVEN_OIDC_ISSUER` at startup, and by both
+  authenticators and `signLocalToken`. Local tokens live at most 7 days: the token CLI refuses a
+  longer `--expires`, and the server refuses local tokens without `iat` or issued more than 7 days
+  ago, including tokens minted elsewhere with the secret. Unchanged, and accepted: emails from
+  local tokens are still stored, because the secret holder can already impersonate any subject;
+  there is still no revocation short of rotating the secret. Local mode stays refused in production
+  unless `ORVEN_ALLOW_LOCAL_AUTH_IN_PRODUCTION` is set.
 
 #### SEC-12 · Informational · api
 
@@ -322,6 +386,8 @@ organizations (bearer and session)`, gastronomy service test). Provisioning, quo
 - **Evidence**: C.
 - **Remediation**: warn loudly at startup when non-production mode binds a non-loopback host.
 - **Blocker**: No. · **Prior**: —.
+- **Status (Phase 3 verification at `ef33bd0`)**: **Open**. The Dockerfile path is now
+  `infrastructure/docker/Dockerfile` (runtime stage sets `NODE_ENV=production`).
 
 #### SEC-15 · Informational · content / api
 
@@ -333,6 +399,9 @@ organizations (bearer and session)`, gastronomy service test). Provisioning, quo
 - **Remediation**: document; consider shorter maximum lifetime and `referrer-policy: no-referrer`
   on preview responses.
 - **Blocker**: No. · **Prior**: —.
+- **Status (Phase 3 verification at `ef33bd0`)**: **Partially mitigated**: preview responses send
+  `referrer-policy: no-referrer` (`api/src/routes/public.ts:122`). The 24 h maximum lifetime is
+  unchanged.
 
 #### SEC-16 · Informational · various
 
@@ -367,6 +436,15 @@ organizations (bearer and session)`, gastronomy service test). Provisioning, quo
   publish and saves after it. The window is the update's validation and reference-resolution time,
   milliseconds to tens of milliseconds. The effect is serious but rare, so the finding is Medium.
 - **Blocker**: No. It stays in Phase 1 because the fix is trivial. · **Prior**: —.
+- **Status (Phase 3, P3-05a)**: **Fixed**. `publish` stores the entry with `revision + 1` (and
+  `publishedRevision` and the version row at that revision) in the existing compare-and-set update
+  on the old revision, inside the same transaction as the version insert. A save or publish that
+  loaded the entry before the publish now fails with 409 instead of overwriting it; of two
+  concurrent publishes exactly one succeeds. Unpublish already advanced the revision. The API
+  contract is unchanged (the response carries the new `revision`, as after a save). Regression
+  tests: `content/src/service/service.test.ts` ("publish concurrency (DB-01)") and PostgreSQL
+  `database/src/repositories/content-publish.integration.test.ts` (stale save, concurrent
+  publishes, 50 publish/save races). P3-05b (making `revision` required) is not part of this.
 
 #### DB-02 · High · database
 
@@ -409,6 +487,14 @@ organizations (bearer and session)`, gastronomy service test). Provisioning, quo
 - **Remediation**: `revision` column with compare-and-set and an `If-Match`-style API, or
   column-level partial updates; map a missing row to `NotFoundError`.
 - **Blocker**: No (recommended before GA; part of GAS-02 work). · **Prior**: —.
+- **Status (2026-12-11)**: **Fixed for dishes** in PR #4 (with GAS-02), approved by the independent
+  reviewer, CI green, squash-merged as `f0da583`. Organizations, brands and locations received the
+  same compare-and-set in PR #6 (`4798f17`). Dishes carry a `revision`; every write (update,
+  publish, unpublish, restore, delete) is compare-and-set in SQL and answers 409 on a stale
+  revision. Clients send the revision they read in `If-Match` (the API returns it as `ETag`). A row
+  that vanishes between read and write is a 409 conflict, not a 500. Tests:
+  `gastronomy.integration.test.ts` (eight concurrent writers, one wins; racing publications create
+  one snapshot; a racing edit is never delivered).
 
 #### DB-04 · Medium · content / accounts / media
 
@@ -424,6 +510,9 @@ organizations (bearer and session)`, gastronomy service test). Provisioning, quo
 - **Remediation**: unit-of-work / `trx`-accepting repository variants; outbox or reconciliation job
   for blobs.
 - **Blocker**: No. · **Prior**: M7 (part), L4 (part).
+- **Status (Phase 3 verification at `ef33bd0`)**: **Partially fixed**: (b) fixed (see SEC-09). (a)
+  and (c) open; (c) is now at `content/src/service/service.ts:1087-1099` (row deleted before the
+  file, no error handling on the file delete).
 
 #### DB-05 · Medium · content / database
 
@@ -442,8 +531,10 @@ organizations (bearer and session)`, gastronomy service test). Provisioning, quo
 
 #### DB-06 · Medium · database
 
-- **Location**: `0001_initial.ts:85-86` (dishes → brand RESTRICT); `0002:98-101`,
-  `0004:227-230` (content, versions, media, role assignments CASCADE from brand/location).
+- **Location**: `0001_initial.ts:85-86` (dishes → brand RESTRICT). CASCADE from brand/location:
+  content entries (`0002:98-101`), role assignments (`0001:104-107`), media assets (`0004:16-19`;
+  line reference corrected in Phase 3, the original `0004:227-230` was wrong). Also cascading: locations → brands
+  (`0001:61-62`), `content_entry_versions` (`0002:133-134`), `dish_versions` (`0006:44-45`).
 - **Finding**: inconsistent `ON DELETE` behaviour. A brand with dishes cannot be deleted; a brand
   without dishes silently loses all content, history and media rows. No code deletes storage blobs
   on cascade, and `/media/*` never consults the database, so orphaned files stay public.
@@ -453,6 +544,9 @@ organizations (bearer and session)`, gastronomy service test). Provisioning, quo
 - **Remediation**: scope FKs `RESTRICT`; delete explicitly through the service (which deletes
   blobs); storage reconciliation job.
 - **Blocker**: Yes (cond.: as soon as brand/location/organization delete is exposed). · **Prior**: L5.
+- **Status (Phase 3 verification at `ef33bd0`)**: **Open, latent**. No delete path exists for
+  brands, locations or organizations (routes, services, repositories and CLI checked); ADR 0017
+  archives instead.
 
 #### DB-07 · Low · database
 
@@ -481,6 +575,9 @@ locale)`); `content/src/service/service.ts:603-625`.
 - **Evidence**: R-PG (down migrations run with data on a scratch database).
 - **Remediation**: document destructive downs; make 0004 down refuse when scoped assets exist.
 - **Blocker**: No. · **Prior**: L6.
+- **Status (Phase 3 verification at `ef33bd0`)**: **Open, wider**: the down migrations of
+  `0006_dish_publication` and `0007_hospitality_lifecycle` also widen visibility on rollback
+  (unpublished dish edits become visible, archived brands and locations become active again).
 
 #### DB-09 · Low · database
 
@@ -494,6 +591,9 @@ locale)`); `content/src/service/service.ts:603-625`.
 - **Remediation**: partial index `(organization_id, content_type, locale, brand_id, location_id, id)
 WHERE status = 'published'`; FK-side indexes; session expiry index. Measure with the benchmark plan.
 - **Blocker**: No. · **Prior**: —.
+- **Status (Phase 3 verification at `ef33bd0`)**: **Partially fixed**: `sessions.expires_at` is
+  indexed and `findPublished` uses `=` / `IS NULL`; `listPublished` still uses `IS NOT DISTINCT
+FROM`. FK-side indexes remain open.
 
 ### Media and storage (MED)
 
@@ -514,6 +614,9 @@ WHERE status = 'published'`; FK-side indexes; session expiry index. Measure with
   separate prefix, version-bump revocation, scope check at publish).
 - **Blocker**: Yes (cond.: any confidential use); No for public imagery with the warning documented.
 - **Prior**: — (also SEC-12).
+- **Status (Phase 3 verification at `ef33bd0`)**: **Open by design**: the capability-URL model and
+  "do not upload confidential files" are documented (`docs/development/media-security.md`); the
+  private-media design is not implemented.
 
 #### MED-02 · Low · content (media)
 
@@ -696,6 +799,29 @@ WHERE status = 'published'`; FK-side indexes; session expiry index. Measure with
   overclaim, not a coding defect. It is linked to DOC-01, so the roadmap status gets corrected even if
   the feature work slips.
 - **Blocker**: Yes (for a hospitality production release). · **Prior**: —.
+- **Status (2026-12-11)**: **Fixed** in PR #6 (branch `claude/gas-01-hospitality-lifecycle`, ADR
+  0017), approved by the independent reviewer, CI green, squash-merged as `4798f17`.
+  - _Fix_: update use cases, routes, SDK methods and admin forms for organizations (name, locale,
+    currency; `organization:update`), brands (`brand:update` at the brand) and locations (name,
+    slug, time zone, address, opening hours; `location:update` at the location), all
+    compare-and-set on a new `revision` (`If-Match`, `ETag`, `412`/`409`). Admin opening-hours
+    editor. Brands and locations are **archived and restored instead of deleted** (migration
+    `0007_hospitality_lifecycle`): archived records are read-only and take no new locations,
+    dishes, content entries or media; a brand with active locations cannot be archived, enforced
+    with row locks so concurrent writes cannot break it. Nothing is deleted, so DB-06 stays latent.
+  - _Product decisions to confirm_ (ADR 0017): archive keeps published content delivered; location
+    edits are public immediately and editors hold `location:update`; organizations are not
+    archived or deleted.
+  - _Roadmap_: the "Fully implemented" row is split and states the scope; the reference to
+    deleting brands and locations is corrected (DOC-01, GAS-01 part).
+  - _Tests_: `gastronomy/src/hospitality-lifecycle.test.ts` (authorization matrices, 404 across
+    organizations, 412/409, archive rules, scope write guard),
+    `database/src/repositories/hospitality-lifecycle.integration.test.ts` (compare-and-set, tenant
+    boundaries, archive filters, both lock orders and a concurrent archive/create race),
+    `database/src/migrations.integration.test.ts` (0007 up and down with data),
+    `api/src/api.test.ts` (PATCH/archive/restore over HTTP, ETags, OpenAPI),
+    `tests/integration/src/tenancy.test.ts` (GAS-01 over HTTP + PostgreSQL), and E2E Scenario E
+    (opening hours, refused and successful brand archive, restore, organization rename).
 
 #### GAS-02 · High · gastronomy / permissions
 
@@ -714,6 +840,27 @@ WHERE status = 'published'`; FK-side indexes; session expiry index. Measure with
   `dish:publish` permission, whenever a dish's status is set to `published` or a published dish is
   changed. An editor then cannot change live allergen or price data.
 - **Blocker**: Yes, unless the owner explicitly accepts the risk. · **Prior**: —.
+- **Status (2026-12-11)**: **Fixed** in PR #4 (branch `claude/gas-02-dish-publication`), the full
+  model of ADR 0015 rather than the interim guard; approved by the independent reviewer, CI green,
+  squash-merged as `f0da583`.
+  - _Fix_: new permission `dish:publish` (owner, admin, manager; not editor or viewer). The dish
+    row is the working copy; publishing writes an immutable snapshot (`dish_versions`, migration
+    `0006_dish_publication`) in the same transaction, and delivery reads only the latest snapshot
+    of a published dish. `dish:update` edits the working copy only; any status change (the
+    deprecated `status` field, `POST …/publish`, `…/unpublish`, `…/versions/{n}/restore`) and
+    deleting a dish that has been published require `dish:publish`, at the working copy's scope
+    and at the delivered snapshot's scope. States are `draft`, `published`, `unpublished`.
+  - _Regression tests_: `packages/gastronomy/src/dish-publication.test.ts` (reproductions: an
+    editor publishing through `status`, creating a published dish, changing delivered allergens,
+    unpublishing, restoring and deleting; organization, brand and location scopes; cross-
+    organization 404s; snapshot immutability); `packages/api/src/api.test.ts` (`dish publication
+over HTTP`); `tests/integration/src/tenancy.test.ts` (`GAS-02: …`, real server and PostgreSQL:
+    an editor's allergen change is not delivered until a manager publishes);
+    `packages/database/src/repositories/gastronomy.integration.test.ts` and the `0006` upgrade test
+    in `migrations.integration.test.ts`.
+  - _Not covered_: deleting a dish still removes it from pages that reference it (GAS-03); the
+    admin does not yet hide publish actions from roles without `dish:publish` (ADM-04; the server
+    refuses them).
 
 #### GAS-03 · Medium · gastronomy
 
@@ -721,6 +868,11 @@ WHERE status = 'published'`; FK-side indexes; session expiry index. Measure with
 - **Finding**: dish deletion is a hard delete with no reference check; content references are plain
   JSON ids without FKs. Pages silently drop the dish and drafts become unsaveable (CNT-04).
 - **Remediation**: reference check via the DB-05 table. **Blocker**: No. · **Prior**: —.
+  (Phase 3 note: the "DB-05 table" does not exist yet; the available primitive is
+  `entries.referencesId`, already used by media delete.)
+- **Status (Phase 3 verification at `ef33bd0`)**: **Open**. Location now
+  `gastronomy/src/service.ts:905-925`. Editors can delete never-published draft dishes that drafts
+  reference; users with `dish:publish` can delete published dishes used on live pages.
 
 #### GAS-04 · Medium · gastronomy
 
@@ -748,6 +900,8 @@ WHERE status = 'published'`; FK-side indexes; session expiry index. Measure with
   no "may contain traces"; overlapping opening periods accepted (`opening-hours.ts:18-30`); no
   holiday/special hours. The EU-14 list itself is correct.
 - **Remediation**: model decisions listed in `CONTENT_ENGINE_AUDIT.md`. **Blocker**: No. · **Prior**: —.
+- **Status (Phase 3 verification at `ef33bd0`)**: **Open, more reachable**: the opening-hours editor
+  added in PR #6 accepts overlapping periods.
 
 #### GAS-07 · Informational · gastronomy
 
@@ -774,6 +928,24 @@ WHERE status = 'published'`; FK-side indexes; session expiry index. Measure with
 - **Remediation**: evaluate `can(permission, scopeOfResource)` on the client from `grants` (share the
   `can` logic via the SDK), or make `/access` return per-scope permissions.
 - **Blocker**: Yes. · **Prior**: —.
+- **Status (2026-12-11)**: **Fixed** in PR #5 (branch `claude/adm-01-scoped-admin`), approved by
+  the independent reviewer, CI green, squash-merged as `7dfe315`.
+  - _Fix_: the server computes per-scope permissions (`describeAccessByScope` in
+    `@orven/permissions`, from `tenant.permissionsAt`). `/access` returns them as `scopes` and
+    `permissionsAnywhere`. The admin (`apps/admin/src/lib/access.ts`, `canAt`) shows navigation
+    by `permissionsAnywhere` and checks each action at the resource's scope; it has no role logic
+    of its own. No permission is widened to the organization.
+  - _Found while fixing_: `members.list` required organization-wide `organization:read`, so a
+    brand manager holding `member:manage` for its brand got `403` on the Members page. It now
+    returns the assignments inside scopes the caller manages (organization-wide readers still see
+    all; no `member:manage` anywhere stays `403`).
+  - _Tests_: `permissions/src/tenant-context.test.ts` (per-scope description, no other brands, no
+    organization widening, agreement with `can`), `apps/admin/src/lib/access.test.ts`,
+    `api/src/api.test.ts` (scoped `/access`, 403 in another brand, 404 for another organization),
+    `accounts/src/service.test.ts` (scoped member list), `tests/integration/src/tenancy.test.ts`
+    (ADM-01 over HTTP + PostgreSQL), and E2E Scenario D: a brand manager added through Members signs
+    in, sees Content, Media and Members, sees only its brand's members, is offered only brand and
+    location levels and only its brand, and creates, edits and publishes a brand page.
 
 #### ADM-02 · Medium · admin
 
@@ -791,22 +963,64 @@ WHERE status = 'published'`; FK-side indexes; session expiry index. Measure with
   selected assets beyond the first 200 as "Missing".
 - **Remediation**: product scope plus fixing the 200-cap correctness bug. **Blocker**: No (the
   200-cap is a correctness bug to fix before larger tenants). · **Prior**: —.
+- **Status (Phase 3 verification at `ef33bd0`)**: **Partially fixed**: brand and location editing
+  and the opening-hours editor shipped in PR #6 (`4798f17`). Translation creation, dish editing and
+  pagination remain open.
 
 #### ADM-04 · Low · admin
 
 - Dish Publish/Delete always enabled, even for viewers (`DishesPage.tsx:189-212`); "Delete entry"
   checks only `content:delete` while the server also needs `content:publish` for published entries
   (`EntryEditorPage.tsx:595-600`). Server rejects both; UX only. **Blocker**: No.
+- **Status (Phase 3 verification at `ef33bd0`)**: **Open, wider than recorded**: PR #6 added brand,
+  location and organization edit and archive forms that are shown regardless of permissions; the
+  dish create form and the Dishes navigation item are also ungated. The server rejects every one of
+  these actions.
+- **Status (Phase 3, P3-07)**: **Fixed** (UI only; server enforcement unchanged). Every action on
+  the Dishes, Locations and Organizations pages is gated with `canAt(permission, scope)` at the
+  record's brand or location (`apps/admin/src/lib/hospitality-permissions.ts`): dish publish and
+  unpublish need `dish:publish`, deleting a published dish also needs it, create forms list only
+  permitted targets, brand and location dialogs become read-only without `brand:update` /
+  `location:update`, archive needs the create permission one level up, the organization settings
+  form needs `organization:update`, and the Locations and Dishes navigation items need
+  `location:read` / `dish:read`. "Delete entry" also needs `content:publish` for a published entry.
+  Tests: `hospitality-permissions.test.ts` (per role), E2E Scenario D (brand manager) and F
+  (organization-wide editor), and HTTP checks that the server still answers 403 for the hidden
+  actions (`tests/integration/src/tenancy.test.ts`). The New organization card stays visible with a
+  note: `platform:create-organization` is not exposed in `/access`.
+- **Status (Phase 3, P3-07 follow-up)**: **Resolved** for dishes. The residual gap (a published dish
+  moved to another brand: the admin checked only the working brand, so it offered publish,
+  unpublish and delete to a manager of the new brand, and the server answered 403) is closed by
+  server-computed capabilities. Every dish response and list item now carries `capabilities`
+  (`update`, `publish`, `unpublish`, `delete`, `restoreVersion`), computed by
+  `GastronomyService.dishes.capabilities` with the same scope function (`publicationScopesFor`)
+  as enforcement and one batched snapshot-brand query per page. The admin uses them instead of
+  re-deriving rules. Responses are `Cache-Control: private, no-cache`. Tests: an agreement matrix
+  (5 dish states × 7 roles × 5 actions) that compares each capability with the server's actual
+  decision (`dish-publication.test.ts`), API tests, a PostgreSQL repository test and a real-server
+  brand-change test (`tenancy.test.ts`). Brands, locations and organizations still use the
+  client-side rules, which have no hidden server state.
+  Known residual (independent review of PR #16, Low): for a published dish whose working copy was
+  moved to another brand, the server also requires `dish:publish` at the published snapshot's brand
+  (`publicationScopes`, ADR 0015), which the dish DTO does not expose. A user with `dish:publish`
+  only at the new brand is offered publish, unpublish and delete, and the server answers 403. The
+  proposed API change is in `PHASE3_CONTINUATION.md` section 6.
 
 #### ADM-05 · Low · admin
 
 - If the access request fails, the UI shows "Checking access…" forever (`organization.tsx:43` drops
   the error). **Blocker**: No.
+- **Status (Phase 3, P3-07)**: **Fixed**. The organization context exposes the access error and a
+  retry; pages behind `RequirePermission` show "Could not check your access" with a Retry button
+  (E2E Scenario F simulates a 503 on `/access`).
 
 #### ADM-06 · Low · admin
 
 - The upload hint advertises SVG (`MediaPicker.tsx:89`), which the server rejects (`MEDIA_LIMITS`,
   `content/src/service/service.ts:115-122`). **Blocker**: No.
+- **Status (Phase 3, P3-07)**: **Fixed**. The hint and the file input's `accept` list match
+  `MEDIA_LIMITS` (no SVG, 10 MB). They are kept in sync by hand: the server does not publish the
+  list, and adding an endpoint for it was out of scope.
 
 #### ADM-07 · Low · admin
 
@@ -920,6 +1134,11 @@ WHERE status = 'published'`; FK-side indexes; session expiry index. Measure with
 - **Remediation**: commit `openapi.json` and diff in CI; generate or test SDK types against it; one
   versioning policy before 1.0; optional typed delivery codegen.
 - **Blocker**: Yes (cond.: before claiming a stable public API); No for 0.x. · **Prior**: —.
+- **Status (P3-14)**: **Partly remediated** (`f550fd5`, independently reviewed). The generated document is
+  committed as `packages/api/openapi.json` and `src/openapi.snapshot.test.ts` (part of `pnpm test`
+  and CI) fails on any difference, so contract changes appear in pull request diffs. Still open:
+  SDK types are hand-written and not tested against the document, content payloads stay untyped,
+  and there is no single path-versioning policy.
 
 #### ARC-08 · Medium · api
 
@@ -973,7 +1192,8 @@ WHERE status = 'published'`; FK-side indexes; session expiry index. Measure with
   defensively.
 - **Blocker**: Yes. · **Prior**: M11 (severity raised).
 - **Status (2026-12-11)**: **Fixed in templates, Dockerfile, CI and docs** in commit `d3bcf45`
-  (branch `claude/production-hardening-phase1-1797002952`, PR #2); one stale reference remains (below).
+  (branch `claude/production-hardening-phase1-1797002952`, PR #2); the last stale reference was fixed
+  in `163cc02` on the same branch, both included in the PR #2 squash `941c376`.
   - _Fix_: the template builds the image from the checkout (`image: ${ORVEN_IMAGE:-orven-server:local}`,
     `build:`, `pull_policy: build`), so nothing is pulled for the server; docs describe build,
     upgrade (`git pull` + `docker compose build`) and rollback without a registry; node and postgres
@@ -987,11 +1207,10 @@ WHERE status = 'published'`; FK-side indexes; session expiry index. Measure with
     image and compose smoke test (build, migrate, health, readiness, setup 201/409, platform grants,
     database outage, persistence across `down`/`up`, `down -v`) passed on 2026-12-11; image runs as
     `node` (uid 1000), `docker history` shows no secrets.
-  - _Remaining limitations_: `templates/self-hosted/.env.example` line 4 still says
-    `ORVEN_IMAGE=orvencms/server:latest`; editing that file was not permitted in this session, and
-    the guard fails until it is changed to `orven-server:local`. With `pull_policy: build` that value
-    would only name the local build, not pull it. The `orvencms` namespace is not registered (owner
-    action). The CI Docker job (WP-5.1) is not yet implemented.
+  - _Remaining limitations_: the `orvencms` namespace is not registered (owner action). The CI
+    Docker job (WP-5.1) is not yet implemented. (The earlier note about a stale image reference in
+    the self-hosted template's environment example is obsolete: `163cc02` changed it, and
+    `pnpm check:images` passes on `main`.)
 
 #### OPS-02 · Medium · CI / deployment
 
@@ -1005,6 +1224,15 @@ WHERE status = 'published'`; FK-side indexes; session expiry index. Measure with
 - **Blocker**: **Owner decision** (recommended: Yes). The owner earlier accepted "Docker is not
   built in CI" as a known limitation. Making it a blocker overrides that acceptance, so it is
   recorded as decision D6 in Phase 0, not upgraded silently. · **Prior**: — (also DOC-03).
+- **Status (Phase 3, P3-03b, decisions D3/D4/D15)**: **Partially resolved**. The `Docker` workflow
+  (`.github/workflows/docker.yml`) builds the image with BuildKit from digest-pinned mirror images,
+  runs the compose stack with generated secrets (`infrastructure/docker/smoke-test.mjs`: compose
+  config, migrations twice, hardening, readiness, setup, login, organization, media upload, database
+  outage and restart, persistence, clean stop, no secrets in logs), attaches an SPDX SBOM and SLSA
+  provenance, scans the image with Trivy (fails on fixable High/Critical; exceptions in
+  `infrastructure/docker/image-exceptions.json` must expire) and keeps the evidence for 30 days.
+  Still open: the job becomes a required check only when the owner applies the ruleset (D1 runbook);
+  no release workflow exists yet to block; arm64 is not built.
 
 #### OPS-03 · Medium · CI supply chain
 
@@ -1015,6 +1243,14 @@ WHERE status = 'published'`; FK-side indexes; session expiry index. Measure with
 - **Remediation**: SHA-pin actions with Dependabot; CodeQL; audit gate at `high`; required checks and
   review on `main`; coverage thresholds.
 - **Blocker**: Public. · **Prior**: —.
+- **Status (Phase 3, P3-02)**: **Partially fixed**. Every action in `.github/workflows/ci.yml` is
+  pinned to a full commit SHA with the release tag as a comment; `pnpm check:actions`
+  (`scripts/check-actions-pinned.mjs`, run by `pnpm check` and CI) fails on any tag- or
+  branch-pinned `uses:`. `.github/dependabot.yml` proposes weekly updates for GitHub Actions and
+  npm, so pins do not go stale; its Docker entry is unverified until the first run (the Dockerfile
+  uses `FROM ${NODE_IMAGE}`), and the compose template's PostgreSQL image is not covered. Still
+  open: CodeQL, a `pnpm audit` gate, SBOM in CI, coverage, `CODEOWNERS`, release automation, and
+  required checks/review on `main` (repository settings: owner decision, not changed here).
 
 #### OPS-04 · Medium · database (reliability)
 
@@ -1046,6 +1282,10 @@ WHERE status = 'published'`; FK-side indexes; session expiry index. Measure with
 - **Remediation**: migration-specific timeouts (`statement_timeout=0`, short `lock_timeout` with retry);
   `CREATE INDEX CONCURRENTLY` for large tables; documented maintenance window.
 - **Blocker**: No (before large tenants). · **Prior**: —.
+- **Status (Phase 3 verification at `ef33bd0`)**: **Partially fixed**: the migrate CLI uses
+  configurable lock and statement timeouts (`ORVEN_DATABASE_LOCK_TIMEOUT_MS`,
+  `ORVEN_DATABASE_STATEMENT_TIMEOUT_MS`, `apps/server/src/cli/migrate.ts`). No `CREATE INDEX
+CONCURRENTLY` or retry strategy.
 
 #### OPS-06 · Low · deployment (originally Medium)
 
@@ -1064,12 +1304,28 @@ WHERE status = 'published'`; FK-side indexes; session expiry index. Measure with
   runtime keeps npm, corepack and yarn; no SBOM, provenance, signing or scan. Strengths: multi-stage,
   offline frozen install, CA as build secret, root-owned app files, `USER node`, healthcheck, exec-form
   CMD, `read_only`, `cap_drop: ALL`, `no-new-privileges`. **Blocker**: Public.
+- **Status (Phase 3 verification at `ef33bd0`)**: **Partially fixed**: base images are digest-pinned
+  (OPS-01, `941c376`). npm, corepack and yarn remain in the runtime stage; Trivy 0.58.1 found 51
+  vulnerabilities (1 Critical, 34 High), all in the bundled npm (Phase 3 assessment). No SBOM,
+  provenance or signing.
+- **Status (Phase 3, P3-03a)**: **Partially fixed**. The runtime stage deletes npm, npx, corepack
+  and yarn; a clean rebuild scans with Trivy 0.58.1 (default filesystem scan) as 0 OS and 0 Node.js
+  vulnerabilities (51 before; the files remain in the base layer, so all-layer scanners may still
+  report them), the CycloneDX SBOM lists only `/app` packages, and the non-root, read-only and
+  no-build-secret checks pass (`docs/development/docker-validation-report.md`). Still open: SBOM,
+  scan, provenance and signing in CI (P3-03b).
+- **Status (Phase 3, P3-03b)**: **Partially resolved**. CI now produces an SBOM and provenance
+  attestation for every build and gates on a Trivy image scan (see OPS-02). Image signing is not
+  done, because nothing is published (D4).
 
 #### OPS-08 · Low · server
 
 - SIGTERM handler has no drain deadline (`apps/server/src/main.ts:12-26`); readiness not flipped to 503
   before close (`application.ts:289-300`); no explicit `requestTimeout`/`headersTimeout`/`keepAliveTimeout`
   (`application.ts:278`); event handlers awaited in the request without timeout. **Blocker**: Public.
+- **Status (Phase 3 verification at `ef33bd0`)**: **Partially fixed**: shutdown has a deadline
+  (`ORVEN_SHUTDOWN_TIMEOUT_MS`, `apps/server/src/main.ts`; verified clean SIGTERM exit in the
+  image). Readiness is not flipped before close and HTTP server timeouts are not set.
 
 #### OPS-09 · Low · logger
 
@@ -1078,6 +1334,19 @@ WHERE status = 'published'`; FK-side indexes; session expiry index. Measure with
   `databaseUrl`, `passwordHash` would not be redacted. No current log call passes these keys; query
   strings are deliberately not logged (`app.ts:164`). Remediation: pattern-based redaction with tests.
   **Blocker**: No.
+- **Status (Phase 3 verification at `ef33bd0`)**: **Open, understated**: redaction is disabled
+  inside `error.cause` (`packages/logger/src/logger.ts:82` passes an empty set; reproduced), and a
+  custom `redactKeys` option replaces the defaults instead of extending them (`logger.ts:106`).
+- **Status (Phase 3, P3-04)**: **Fixed** in `packages/logger/src/logger.ts`. Error causes (at every
+  level) get the same redaction as other fields; custom `redactKeys` extend the defaults; keys are
+  also matched case-insensitively by pattern (password/passwd/passphrase, secret, token, cookie,
+  session, authorization, api key, private key, credential, csrf, connection string, database url,
+  dsn); `scheme://user:password@host` in messages, string values, error messages and stacks becomes
+  `scheme://***@host` (URL userinfo only: a `/` in the password or `password=…` text in a message is
+  not masked; the pattern is bounded so it runs in linear time on request paths). Regression tests
+  in `logger.test.ts` (`redaction (OPS-09)`) cover every key from assessment 5.2, two-level causes,
+  circular causes, URL masking and fields that must stay readable (`requestId`, `status`, `path`,
+  …). Call sites are unchanged.
 
 #### OPS-10 · Medium · observability
 
@@ -1111,6 +1380,9 @@ WHERE status = 'published'`; FK-side indexes; session expiry index. Measure with
   statement timeout not exposed as settings (`application.ts:194-215`). Good: mandatory deployment mode,
   32-character preview secret, secure cookies, local auth blocked, setup token required in production.
   **Blocker**: Public.
+- **Status (Phase 3 verification at `ef33bd0`)**: **Partially fixed**: the database statement
+  timeout is configurable (`ORVEN_DATABASE_STATEMENT_TIMEOUT_MS`). `ORVEN_PUBLIC_URL` is still
+  optional; body and upload limits are not configurable.
 
 #### OPS-15 · Informational (operational) · repository settings
 
@@ -1121,6 +1393,10 @@ WHERE status = 'published'`; FK-side indexes; session expiry index. Measure with
 - **Remediation**: repository owner sets `main` as default in GitHub Settings and adds branch
   protection (OPS-03). Not changed by this audit, as instructed.
 - **Blocker**: Yes (operational; trivial, owner-only).
+- **Status (Phase 3 verification at `ef33bd0`)**: **Partially fixed**: the default branch is `main`.
+  `main` has no branch protection or rulesets, there is no CODEOWNERS file, and secret scanning and
+  push protection are disabled (GitHub API). Owner action (decisions D1, D2 in
+  `PHASE3_EXECUTION_PLAN.md`).
 
 #### PERF-01 · Medium · database / api
 
@@ -1171,6 +1447,11 @@ WHERE status = 'published'`; FK-side indexes; session expiry index. Measure with
   `PLUGIN_ARCHITECTURE.md:24-27`; `templates/self-hosted/README.md:51`; audit log listed in both Next
   (`:53`) and Later (`:61`); roadmap "Fully implemented" for gastronomy despite GAS-01.
   **Blocker**: Yes (cheap; status claims must match reality). · **Prior**: L14.
+- **Status (Phase 3)**: **Fixed** in the Phase 3 register-corrections PR: Docker status is
+  _Foundation created_ until OPS-02 (`roadmap.md`, `templates/self-hosted/README.md`); "Architecture
+  defined only" and "Not implemented" mapped to the four status terms (`roadmap.md`,
+  `PLUGIN_ARCHITECTURE.md`); the duplicated audit-log entry under "Later" removed. Gastronomy
+  statuses are accurate since GAS-01.
 
 #### DOC-02 · Low · docs
 
@@ -1183,6 +1464,10 @@ WHERE status = 'published'`; FK-side indexes; session expiry index. Measure with
 
 - `docs/development/docker-validation-report.md` covers migrations 0001–0002 only and is cited as
   evidence for "Fully implemented". Re-run or generate in CI (OPS-02). **Blocker**: Yes (with OPS-02).
+- **Status (Phase 3, P3-03b)**: **Partially resolved**. Every Docker workflow run regenerates the
+  evidence against the current schema (all migrations, smoke test, SBOM, scan) and keeps it as the
+  `docker-image-evidence` artifact; `docker-validation-report.md` points there. The roadmap keeps
+  Docker at _Foundation created_ until the check is required.
 
 ## Traceability of previously deferred items (PR #1 review)
 

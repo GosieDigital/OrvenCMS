@@ -3,9 +3,12 @@
  * the same contract as the PostgreSQL adapter (tenant scoping, access filters,
  * cursor pagination, slug uniqueness) and are intended for fast unit tests.
  */
-import { ConflictError, NotFoundError } from '@orven/core';
+import { ConflictError, InvalidStateError, NotFoundError } from '@orven/core';
 import type { Page } from '../common.js';
+import type { Dish, DishVersion, PublishedDish } from '../dish.js';
 import type { AccessFilter, GastronomyRepositories, PageRequest } from '../ports.js';
+
+const STALE_DISH = 'The dish was changed by someone else; reload and retry';
 
 interface Identified {
   id: string;
@@ -62,8 +65,47 @@ export function createInMemoryGastronomyRepositories(): InMemoryGastronomyStore 
   >();
   const brands = new Map<string, Parameters<GastronomyRepositories['brands']['create']>[0]>();
   const locations = new Map<string, Parameters<GastronomyRepositories['locations']['create']>[0]>();
-  const dishes = new Map<string, Parameters<GastronomyRepositories['dishes']['create']>[0]>();
+  const dishes = new Map<string, Dish>();
+  const dishVersions = new Map<string, DishVersion[]>();
   const ownerGrants: { organizationId: string; userId: string }[] = [];
+
+  /** Compare-and-set and slug check shared by `update` and `publish`. */
+  const saveDish = (dish: Dish, expectedRevision: number): ConflictError | null => {
+    const existing = dishes.get(dish.id);
+    if (
+      existing?.organizationId !== dish.organizationId ||
+      existing.revision !== expectedRevision
+    ) {
+      return new ConflictError(STALE_DISH);
+    }
+    return slugConflict(
+      dishes.values(),
+      dish,
+      (record) => record.organizationId === dish.organizationId,
+    );
+  };
+
+  /** Compare-and-set lookup shared by organization, brand and location writes. */
+  const current = <T extends Identified & { revision: number }>(
+    records: Map<string, T>,
+    candidate: T,
+    expectedRevision: number,
+  ): ConflictError | null => {
+    const existing = records.get(candidate.id);
+    return existing?.organizationId === candidate.organizationId &&
+      existing.revision === expectedRevision
+      ? null
+      : new ConflictError('The record was changed by someone else; reload and retry');
+  };
+
+  /** An active location needs an active brand (ADR 0017). */
+  const activeBrandProblem = (organizationId: string, brandId: string): Error | null => {
+    const brand = brands.get(brandId);
+    if (brand?.organizationId !== organizationId) return new NotFoundError('Brand', brandId);
+    return brand.archivedAt === null
+      ? null
+      : new InvalidStateError('Brand is archived; restore it first');
+  };
 
   const brandVisible = (brandId: string | null, access: AccessFilter): boolean =>
     access.brandIds === undefined || (brandId !== null && access.brandIds.includes(brandId));
@@ -98,6 +140,16 @@ export function createInMemoryGastronomyRepositories(): InMemoryGastronomyStore 
             .map((organization) => structuredClone(organization)),
         );
       },
+      update(organization, expectedRevision) {
+        const existing = organizations.get(organization.id);
+        if (existing?.revision !== expectedRevision) {
+          return Promise.reject(
+            new ConflictError('The record was changed by someone else; reload and retry'),
+          );
+        }
+        organizations.set(organization.id, structuredClone(organization));
+        return Promise.resolve(structuredClone(organization));
+      },
     },
     brands: {
       create(brand) {
@@ -116,9 +168,12 @@ export function createInMemoryGastronomyRepositories(): InMemoryGastronomyStore 
           found?.organizationId === organizationId ? structuredClone(found) : null,
         );
       },
-      list(organizationId, access, page) {
+      list(organizationId, access, page, filter = {}) {
         const items = [...brands.values()].filter(
-          (brand) => brand.organizationId === organizationId && brandVisible(brand.id, access),
+          (brand) =>
+            brand.organizationId === organizationId &&
+            brandVisible(brand.id, access) &&
+            (filter.includeArchived === true || brand.archivedAt === null),
         );
         return Promise.resolve(
           paginate(
@@ -128,9 +183,37 @@ export function createInMemoryGastronomyRepositories(): InMemoryGastronomyStore 
         );
       },
       findByIds: (organizationId, ids) => byIds(brands, organizationId, ids),
+      update(brand, expectedRevision) {
+        const problem =
+          current(brands, brand, expectedRevision) ??
+          slugConflict(
+            brands.values(),
+            brand,
+            (record) => record.organizationId === brand.organizationId,
+          );
+        if (problem) return Promise.reject(problem);
+        brands.set(brand.id, structuredClone(brand));
+        return Promise.resolve(structuredClone(brand));
+      },
+      archive(brand, expectedRevision) {
+        const problem = current(brands, brand, expectedRevision);
+        if (problem) return Promise.reject(problem);
+        const active = [...locations.values()].some(
+          (location) => location.brandId === brand.id && location.archivedAt === null,
+        );
+        if (active) {
+          return Promise.reject(
+            new InvalidStateError('The brand has active locations; archive them first'),
+          );
+        }
+        brands.set(brand.id, structuredClone(brand));
+        return Promise.resolve(structuredClone(brand));
+      },
     },
     locations: {
       create(location) {
+        const brandProblem = activeBrandProblem(location.organizationId, location.brandId);
+        if (brandProblem) return Promise.reject(brandProblem);
         const conflict = slugConflict(
           locations.values(),
           location,
@@ -152,6 +235,7 @@ export function createInMemoryGastronomyRepositories(): InMemoryGastronomyStore 
           (location) =>
             location.organizationId === organizationId &&
             (filter.brandId === undefined || location.brandId === filter.brandId) &&
+            (filter.includeArchived === true || location.archivedAt === null) &&
             (!restricted ||
               (access.brandIds ?? []).includes(location.brandId) ||
               (access.locationIds ?? []).includes(location.id)),
@@ -164,9 +248,24 @@ export function createInMemoryGastronomyRepositories(): InMemoryGastronomyStore 
         );
       },
       findByIds: (organizationId, ids) => byIds(locations, organizationId, ids),
+      update(location, expectedRevision) {
+        const problem =
+          current(locations, location, expectedRevision) ??
+          (location.archivedAt === null
+            ? activeBrandProblem(location.organizationId, location.brandId)
+            : null) ??
+          slugConflict(
+            locations.values(),
+            location,
+            (record) => record.brandId === location.brandId,
+          );
+        if (problem) return Promise.reject(problem);
+        locations.set(location.id, structuredClone(location));
+        return Promise.resolve(structuredClone(location));
+      },
     },
     dishes: {
-      create(dish) {
+      create(dish, version) {
         const conflict = slugConflict(
           dishes.values(),
           dish,
@@ -174,6 +273,7 @@ export function createInMemoryGastronomyRepositories(): InMemoryGastronomyStore 
         );
         if (conflict) return Promise.reject(conflict);
         dishes.set(dish.id, structuredClone(dish));
+        if (version) dishVersions.set(dish.id, [structuredClone(version)]);
         return Promise.resolve(structuredClone(dish));
       },
       findById(organizationId, dishId) {
@@ -198,27 +298,81 @@ export function createInMemoryGastronomyRepositories(): InMemoryGastronomyStore 
         );
       },
       findByIds: (organizationId, ids) => byIds(dishes, organizationId, ids),
-      update(dish) {
-        const existing = dishes.get(dish.id);
-        if (existing?.organizationId !== dish.organizationId) {
-          return Promise.reject(new NotFoundError('Dish', dish.id));
-        }
-        const conflict = slugConflict(
-          dishes.values(),
-          dish,
-          (record) => record.organizationId === dish.organizationId,
-        );
+      update(dish, expectedRevision) {
+        const conflict = saveDish(dish, expectedRevision);
         if (conflict) return Promise.reject(conflict);
         dishes.set(dish.id, structuredClone(dish));
         return Promise.resolve(structuredClone(dish));
       },
-      delete(organizationId, dishId) {
+      publish(dish, version, expectedRevision) {
+        const conflict = saveDish(dish, expectedRevision);
+        if (conflict) return Promise.reject(conflict);
+        const history = dishVersions.get(dish.id) ?? [];
+        if (history.some((existing) => existing.version === version.version)) {
+          return Promise.reject(new ConflictError(STALE_DISH));
+        }
+        dishes.set(dish.id, structuredClone(dish));
+        dishVersions.set(dish.id, [...history, structuredClone(version)]);
+        return Promise.resolve(structuredClone(dish));
+      },
+      delete(organizationId, dishId, expectedRevision) {
         const existing = dishes.get(dishId);
-        if (existing?.organizationId !== organizationId) {
-          return Promise.reject(new NotFoundError('Dish', dishId));
+        if (existing?.organizationId !== organizationId || existing.revision !== expectedRevision) {
+          return Promise.reject(new ConflictError(STALE_DISH));
         }
         dishes.delete(dishId);
+        dishVersions.delete(dishId);
         return Promise.resolve();
+      },
+      listVersions(organizationId, dishId) {
+        const dish = dishes.get(dishId);
+        if (dish?.organizationId !== organizationId) return Promise.resolve([]);
+        return Promise.resolve(
+          (dishVersions.get(dishId) ?? [])
+            .map((version) => structuredClone(version))
+            .sort((left, right) => right.version - left.version),
+        );
+      },
+      findVersion(organizationId, dishId, versionNumber) {
+        const dish = dishes.get(dishId);
+        const version =
+          dish?.organizationId === organizationId
+            ? (dishVersions.get(dishId) ?? []).find(
+                (candidate) => candidate.version === versionNumber,
+              )
+            : undefined;
+        return Promise.resolve(version ? structuredClone(version) : null);
+      },
+      findPublishedBrands(organizationId, ids) {
+        const brands = new Map<string, string | null>();
+        for (const id of ids) {
+          const dish = dishes.get(id);
+          if (dish?.organizationId !== organizationId || dish.publishedVersion === null) continue;
+          const version = (dishVersions.get(id) ?? []).find(
+            (candidate) => candidate.version === dish.publishedVersion,
+          );
+          if (version) brands.set(id, version.snapshot.brandId);
+        }
+        return Promise.resolve(brands);
+      },
+      findPublishedByIds(organizationId, ids) {
+        const published: PublishedDish[] = [];
+        for (const id of ids) {
+          const dish = dishes.get(id);
+          if (dish?.organizationId !== organizationId || dish.status !== 'published') continue;
+          const version = (dishVersions.get(id) ?? []).find(
+            (candidate) => candidate.version === dish.publishedVersion,
+          );
+          if (!version) continue;
+          published.push({
+            id,
+            organizationId,
+            version: version.version,
+            snapshot: structuredClone(version.snapshot),
+            publishedAt: version.publishedAt,
+          });
+        }
+        return Promise.resolve(published);
       },
     },
   };

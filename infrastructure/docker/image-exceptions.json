@@ -1,0 +1,4 @@
+{
+  "$comment": "Accepted image vulnerabilities (owner decision D15). The Docker CI job fails on fixable HIGH and CRITICAL findings unless an entry here matches both the vulnerability id and the package URL (purl). Every entry needs id, purl, image, reason, owner and expires (YYYY-MM-DD, at most 180 days ahead). An expired or incomplete entry fails CI (pnpm check:image-exceptions). Add entries only through a reviewed pull request, never to get a build green. Policy: docs/development/docker-ci.md",
+  "exceptions": []
+}

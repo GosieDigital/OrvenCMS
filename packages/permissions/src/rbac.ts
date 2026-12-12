@@ -20,6 +20,7 @@ export const PERMISSIONS = [
   'dish:create',
   'dish:update',
   'dish:delete',
+  'dish:publish',
   'menu:read',
   'menu:write',
   'media:read',
@@ -48,6 +49,10 @@ const READ_PERMISSIONS: readonly Permission[] = PERMISSIONS.filter((permission) 
  * | `admin`   | Organization admin, everything but deletion   |
  * | `manager` | Brand or location manager                     |
  * | `editor`  | Content editor (no publishing, no members)    |
+ *
+ * Publishing dishes (`dish:publish`, ADR 0015) is separate from publishing
+ * content (`content:publish`): allergen data and pages are published
+ * independently. `editor` and `viewer` publish neither.
  * | `viewer`  | Read-only user                                |
  *
  * Custom roles are planned (see ADR 0007).
@@ -64,6 +69,7 @@ export const ROLE_PERMISSIONS = {
     'dish:create',
     'dish:update',
     'dish:delete',
+    'dish:publish',
     'menu:write',
     'media:write',
     'content:create',
@@ -138,6 +144,96 @@ export interface AuthorizationSubject {
   assignments: readonly RoleAssignment[];
   /** Explicit platform grants loaded from the server-side store. Absent means none. */
   platformPermissions?: readonly PlatformPermission[] | undefined;
+}
+
+/**
+ * A deep, frozen copy of a resource scope. Only the fields of the scope's level
+ * are kept, and they must be non-empty strings; anything else is rejected, so a
+ * malformed scope can never widen an authorization check.
+ */
+export function freezeScope(scope: ResourceScope): ResourceScope {
+  const id = (value: unknown, field: string): string => {
+    if (typeof value !== 'string' || value === '') {
+      throw new TypeError(`Invalid scope: ${field} must be a non-empty string`);
+    }
+    return value;
+  };
+  const source = scope as Partial<Record<string, unknown>>;
+  switch (source.level) {
+    case 'organization':
+      return Object.freeze({
+        level: 'organization',
+        organizationId: id(source.organizationId, 'organizationId'),
+      });
+    case 'brand':
+      return Object.freeze({
+        level: 'brand',
+        organizationId: id(source.organizationId, 'organizationId'),
+        brandId: id(source.brandId, 'brandId'),
+      });
+    case 'location':
+      return Object.freeze({
+        level: 'location',
+        organizationId: id(source.organizationId, 'organizationId'),
+        brandId: id(source.brandId, 'brandId'),
+        locationId: id(source.locationId, 'locationId'),
+      });
+    default:
+      throw new TypeError('Invalid scope level');
+  }
+}
+
+/**
+ * Builds the immutable authorization subject of a request (SEC-06). The input
+ * must come from trusted, server-side data (role assignments and platform
+ * grants loaded from the database), never from request input.
+ *
+ * Everything is copied and frozen at runtime, not just typed `readonly`: the
+ * subject, its assignment list, every assignment and every scope. Later changes
+ * to the source objects do not reach it, and changes to the result throw in
+ * strict mode. Unknown roles, platform permissions and malformed scopes are
+ * rejected, so a corrupted record cannot turn into a grant.
+ *
+ * This protects verified authorization data from being altered after the fact
+ * (by a bug or by in-process code). It is not a sandbox: in-process code such
+ * as plugins is trusted (ADR 0008) and could call this function itself.
+ */
+export function createAuthorizationSubject(subject: AuthorizationSubject): AuthorizationSubject {
+  if (typeof subject.userId !== 'string' || subject.userId === '') {
+    throw new TypeError('Invalid subject: userId must be a non-empty string');
+  }
+  const assignments = Object.freeze(
+    [...subject.assignments].map((assignment) => {
+      if (!isRole(assignment.role)) throw new TypeError('Invalid role assignment: unknown role');
+      return Object.freeze({
+        id: assignment.id,
+        userId: assignment.userId,
+        role: assignment.role,
+        scope: freezeScope(assignment.scope),
+      });
+    }),
+  );
+  const platformPermissions = Object.freeze(
+    [...(subject.platformPermissions ?? [])].map((permission) => {
+      if (!isPlatformPermission(permission)) {
+        throw new TypeError('Invalid platform permission');
+      }
+      return permission;
+    }),
+  );
+  return Object.freeze({ userId: subject.userId, assignments, platformPermissions });
+}
+
+/** True when the subject and everything it contains is frozen (see {@link createAuthorizationSubject}). */
+export function isFrozenSubject(subject: AuthorizationSubject): boolean {
+  return (
+    Object.isFrozen(subject) &&
+    Object.isFrozen(subject.assignments) &&
+    subject.assignments.every(
+      (assignment) => Object.isFrozen(assignment) && Object.isFrozen(assignment.scope),
+    ) &&
+    (subject.platformPermissions === undefined || Object.isFrozen(subject.platformPermissions))
+  );
 }
 
 /** True when the subject holds the platform permission through an explicit grant. */

@@ -544,6 +544,50 @@ describe('cross-organization isolation', () => {
     expect(narrowed).toMatchObject({ brandId: A.brand1, locationId: A.loc1 });
   });
 
+  it('SEC-06: request-controlled scope headers never widen a scoped role', async () => {
+    const access = `${orgPath(A.org)}/access`;
+    const permissionsOf = async (session: Session, headers: Record<string, string>) =>
+      (
+        await json<{ permissions: string[] }>(
+          request(server, 'GET', access, { session, headers }),
+          200,
+        )
+      ).permissions;
+    // A brand-1 manager cannot select brand 2 of the same organization.
+    expect(
+      await statusOf(users.manager, 'GET', access, undefined, { 'x-orven-brand': A.brand2 }),
+    ).toBe(403);
+    // At its own brand, an editor holds editing permissions but never publishing or members.
+    const editorAtBrand = await permissionsOf(users.editor, { 'x-orven-brand': A.brand1 });
+    expect(editorAtBrand).toContain('content:update');
+    expect(editorAtBrand).not.toContain('content:publish');
+    expect(editorAtBrand).not.toContain('member:manage');
+    // A location editor selecting the parent brand gains nothing at brand level.
+    const locationEditorAtBrand = await permissionsOf(users.locationEditor, {
+      'x-orven-brand': A.brand1,
+    });
+    expect(locationEditorAtBrand).not.toContain('content:update');
+    // Body fields that look like authorization data are ignored.
+    expect(
+      await statusOf(users.editor, 'POST', `${orgPath(A.org)}/members`, {
+        email: 'sneaky@example.test',
+        role: 'viewer',
+        brandId: A.brand1,
+        password: MEMBER_PASSWORD,
+        assignments: [{ role: 'owner', scope: { level: 'organization', organizationId: A.org } }],
+        platformPermissions: ['platform:provision-membership'],
+      }),
+    ).toBe(400);
+    expect(
+      await statusOf(users.editor, 'POST', `${orgPath(A.org)}/members`, {
+        email: 'sneaky@example.test',
+        role: 'viewer',
+        brandId: A.brand1,
+        password: MEMBER_PASSWORD,
+      }),
+    ).toBe(403);
+  });
+
   it('never delivers one organization’s content for another organization', async () => {
     const delivered = async (organizationId: string, path = '/page/home?locale=en') => {
       const response = await fetch(`${server.baseUrl}/delivery/v1/${organizationId}${path}`);
@@ -661,6 +705,46 @@ describe('scoped roles inside one organization', () => {
     expect(await statusOf(session, 'POST', `${a}/content/entries/${entries.loc1}/publish`)).toBe(
       200,
     );
+  });
+
+  it('ADM-01: describes scoped access per scope and lists only manageable members', async () => {
+    const a = orgPath(A.org);
+    const access = await json<{
+      permissions: string[];
+      scopes: { scope: { level: string; brandId?: string }; permissions: string[] }[];
+      permissionsAnywhere: string[];
+    }>(request(server, 'GET', `${a}/access`, { session: users.manager }), 200);
+    // Nothing is widened to the organization …
+    expect(access.permissions).not.toContain('content:create');
+    const organizationEntry = access.scopes.find((entry) => entry.scope.level === 'organization');
+    expect(organizationEntry?.permissions ?? []).not.toContain('content:create');
+    // … the brand entry carries the role, and no other brand is named.
+    const brandEntries = access.scopes.filter((entry) => entry.scope.level === 'brand');
+    expect(brandEntries.map((entry) => entry.scope.brandId)).toEqual([A.brand1]);
+    for (const permission of ['content:create', 'content:publish', 'member:manage']) {
+      expect(brandEntries[0]?.permissions).toContain(permission);
+    }
+    expect(access.permissionsAnywhere).toContain('member:manage');
+    expect(JSON.stringify(access)).not.toContain(A.brand2);
+
+    // The brand manager sees the roles of its brand and its locations only.
+    const visible = await json<{ data: Member[] }>(
+      request(server, 'GET', `${a}/members`, { session: users.manager }),
+      200,
+    );
+    expect(visible.data.map((member) => member.id).sort()).toEqual(
+      [memberIds.manager, memberIds.editor, memberIds.locationEditor].sort(),
+    );
+    // Without member:manage or organization-wide read, the list stays closed.
+    expect(await statusOf(users.editor, 'GET', `${a}/members`)).toBe(403);
+    // An organization-wide viewer still reads every member.
+    const all = await json<{ data: Member[] }>(
+      request(server, 'GET', `${a}/members`, { session: users.viewer }),
+      200,
+    );
+    expect(all.data.map((member) => member.id)).toContain(memberIds.viewer);
+    expect(all.data.map((member) => member.id)).toContain(memberIds.manager);
+    expect(all.data.length).toBeGreaterThan(visible.data.length);
   });
 
   it('scopes media to the organization, brands and locations', async () => {
@@ -877,6 +961,188 @@ describe('scoped roles inside one organization', () => {
     ).toBe(200);
   });
 
+  it('GAS-02: a brand editor edits dishes but only a manager changes what guests see', async () => {
+    const a = orgPath(A.org);
+    const editor = users.editor;
+    const manager = users.manager;
+    // Reproduction of GAS-02: an editor publishing allergen data directly.
+    expect(
+      await statusOf(editor, 'POST', `${a}/dishes`, {
+        name: 'Risotto',
+        brandId: A.brand1,
+        allergens: ['milk'],
+        status: 'published',
+      }),
+    ).toBe(403);
+    const dish = await json<Ref & { revision: number }>(
+      request(server, 'POST', `${a}/dishes`, {
+        session: editor,
+        body: { name: 'Risotto', brandId: A.brand1, allergens: ['milk'] },
+      }),
+      201,
+    );
+    const dishPath = `${a}/dishes/${dish.id}`;
+    expect(await statusOf(editor, 'PATCH', dishPath, { status: 'published' })).toBe(403);
+    expect(await statusOf(editor, 'POST', `${dishPath}/publish`)).toBe(403);
+    // Brand 2's dish and organization-level publishing stay out of reach for brand 1's manager.
+    expect(await statusOf(manager, 'POST', `${a}/dishes/${dishes.a2}/publish`)).toBe(403);
+    expect(await statusOf(users.locationEditor, 'POST', `${dishPath}/publish`)).toBe(403);
+    expect(await statusOf(users.viewer, 'POST', `${dishPath}/publish`)).toBe(403);
+    // Organization B cannot see or publish it.
+    expect(await statusOf(bob, 'POST', `${orgPath(B.org)}/dishes/${dish.id}/publish`)).toBe(404);
+    expect(await statusOf(bob, 'POST', `${dishPath}/publish`)).toBe(404);
+
+    await json(request(server, 'POST', `${dishPath}/publish`, { session: manager }), 200);
+
+    // A published page shows the dish to guests.
+    const page = await json<Ref>(
+      request(server, 'POST', `${a}/content/entries`, {
+        session: alice,
+        body: {
+          contentType: 'page',
+          locale: 'en',
+          template: 'standard',
+          title: 'Allergens',
+          slug: 'allergen-check',
+          data: {
+            layout: [
+              {
+                id: 'dishes-1',
+                type: 'featured-dishes',
+                version: 1,
+                data: { dishes: [{ id: dish.id }] },
+              },
+            ],
+          },
+        },
+      }),
+      201,
+    );
+    await json(
+      request(server, 'POST', `${a}/content/entries/${page.id}/publish`, { session: alice }),
+      200,
+    );
+    const deliveredAllergens = async () => {
+      const response = await fetch(
+        `${server.baseUrl}/delivery/v1/${A.org}/page/allergen-check?locale=en`,
+      );
+      const body = (await response.json()) as {
+        included: { dish?: Record<string, { allergens: string[]; name: string }> };
+      };
+      return body.included.dish?.[dish.id];
+    };
+    expect(await deliveredAllergens()).toMatchObject({ allergens: ['milk'] });
+
+    // The editor removes an allergen: the working copy changes, guests still see "milk".
+    const edited = await json<{ revision: number; hasUnpublishedChanges: boolean }>(
+      request(server, 'PATCH', dishPath, { session: editor, body: { allergens: [] } }),
+      200,
+    );
+    expect(edited.hasUnpublishedChanges).toBe(true);
+    expect(await deliveredAllergens()).toMatchObject({ allergens: ['milk'] });
+    expect(await statusOf(editor, 'POST', `${dishPath}/unpublish`)).toBe(403);
+    expect(await statusOf(editor, 'DELETE', dishPath)).toBe(403);
+
+    // A stale revision fails the precondition (412); the current one publishes the change.
+    expect(
+      await statusOf(manager, 'POST', `${dishPath}/publish`, undefined, {
+        'if-match': `"${String(dish.revision)}"`,
+      }),
+    ).toBe(412);
+    await json(
+      request(server, 'POST', `${dishPath}/publish`, {
+        session: manager,
+        headers: { 'if-match': `"${String(edited.revision)}"` },
+      }),
+      200,
+    );
+    expect(await deliveredAllergens()).toMatchObject({ allergens: [] });
+    const versions = await json<{ data: { version: number }[] }>(
+      request(server, 'GET', `${dishPath}/versions`, { session: editor }),
+      200,
+    );
+    expect(versions.data.map((version) => version.version)).toEqual([2, 1]);
+
+    // Unpublishing takes it offline; the editor still cannot delete it.
+    await json(request(server, 'POST', `${dishPath}/unpublish`, { session: manager }), 200);
+    expect(await deliveredAllergens()).toBeUndefined();
+    expect(await statusOf(editor, 'DELETE', dishPath)).toBe(403);
+    expect(await statusOf(manager, 'DELETE', dishPath)).toBe(204);
+  });
+
+  it('P3-07: dish capabilities follow the original publishing brand after a brand change', async () => {
+    const a = orgPath(A.org);
+    type Capabilities = Record<
+      'update' | 'publish' | 'unpublish' | 'delete' | 'restoreVersion',
+      boolean
+    >;
+    type DishWithCapabilities = Ref & { brandId: string; capabilities: Capabilities };
+    // Published under brand 2 by the owner, then moved to brand 1.
+    const dish = await json<DishWithCapabilities>(
+      request(server, 'POST', `${a}/dishes`, {
+        session: alice,
+        body: { name: 'Wandering dish', brandId: A.brand2, status: 'published' },
+      }),
+      201,
+    );
+    const dishPath = `${a}/dishes/${dish.id}`;
+    await json(
+      request(server, 'PATCH', dishPath, { session: alice, body: { brandId: A.brand1 } }),
+      200,
+    );
+    const read = (session: Session) =>
+      json<DishWithCapabilities>(request(server, 'GET', dishPath, { session }), 200);
+
+    // Brand 1's manager holds dish:publish at brand 1, but the delivered snapshot is brand 2's.
+    const forManager = await read(users.manager);
+    expect(forManager.brandId).toBe(A.brand1);
+    expect(forManager.capabilities).toEqual({
+      update: true,
+      publish: false,
+      unpublish: false,
+      delete: false,
+      restoreVersion: false,
+    });
+    // The capabilities agree with enforcement.
+    expect(await statusOf(users.manager, 'POST', `${dishPath}/publish`)).toBe(403);
+    expect(await statusOf(users.manager, 'POST', `${dishPath}/unpublish`)).toBe(403);
+    expect(await statusOf(users.manager, 'DELETE', dishPath)).toBe(403);
+    // The list reports the same for the same caller.
+    const list = await json<{ data: DishWithCapabilities[] }>(
+      request(server, 'GET', `${a}/dishes?brandId=${A.brand1}&limit=100`, {
+        session: users.manager,
+      }),
+      200,
+    );
+    expect(list.data.find((item) => item.id === dish.id)?.capabilities).toEqual(
+      forManager.capabilities,
+    );
+
+    // Brand 1's editor may edit only; the viewer nothing.
+    expect((await read(users.editor)).capabilities).toEqual({
+      update: true,
+      publish: false,
+      unpublish: false,
+      delete: false,
+      restoreVersion: false,
+    });
+    expect(Object.values((await read(users.viewer)).capabilities)).not.toContain(true);
+
+    // The owner may do everything, and publishing under brand 1 succeeds.
+    expect(Object.values((await read(alice)).capabilities)).not.toContain(false);
+    await json(request(server, 'POST', `${dishPath}/publish`, { session: alice }), 200);
+    // Now the snapshot is brand 1's: brand 1's manager may publish, unpublish and delete.
+    expect((await read(users.manager)).capabilities).toEqual({
+      update: true,
+      publish: true,
+      unpublish: true,
+      delete: true,
+      restoreVersion: true,
+    });
+    expect(await statusOf(users.manager, 'POST', `${dishPath}/unpublish`)).toBe(200);
+    expect(await statusOf(users.manager, 'DELETE', dishPath)).toBe(204);
+  });
+
   it('confines a location editor to its location', async () => {
     const a = orgPath(A.org);
     const session = users.locationEditor;
@@ -1048,5 +1314,140 @@ describe('scoped roles inside one organization', () => {
     expect(
       await statusOf(alice, 'DELETE', `${orgPath(A.org)}/members/${aliceOwner?.id ?? ''}`),
     ).toBe(409);
+  });
+});
+
+describe('GAS-01: organization, brand and location lifecycle', () => {
+  it('edits and archives only within scope, and archives without deleting', async () => {
+    const a = orgPath(A.org);
+    // A brand and location of its own, so the other tests keep their fixtures.
+    const popUp = await json<Ref>(
+      request(server, 'POST', `${a}/brands`, { session: alice, body: { name: 'Pop-up' } }),
+      201,
+    );
+    const stand = await json<Ref>(
+      request(server, 'POST', `${a}/brands/${popUp.id}/locations`, {
+        session: alice,
+        body: locationBody('Pop-up Mitte'),
+      }),
+      201,
+    );
+
+    // Outside its brand a brand manager changes nothing; it never updates the organization.
+    await expectStatuses(
+      users.manager,
+      [
+        ['PATCH', a, { name: 'Taken over' }],
+        ['PATCH', `${a}/brands/${popUp.id}`, { name: 'Taken over' }],
+        ['POST', `${a}/brands/${popUp.id}/archive`],
+        ['PATCH', `${a}/locations/${stand.id}`, { name: 'Taken over' }],
+        ['POST', `${a}/locations/${stand.id}/archive`],
+        ['POST', `${a}/brands/${A.brand1}/archive`],
+      ],
+      403,
+    );
+    await expectStatuses(
+      users.locationEditor,
+      [
+        ['PATCH', `${a}/locations/${A.loc2}`, { name: 'Taken over' }],
+        ['POST', `${a}/locations/${A.loc1}/archive`],
+      ],
+      403,
+    );
+    expect(await statusOf(users.viewer, 'PATCH', `${a}/locations/${A.loc1}`, { name: 'x' })).toBe(
+      403,
+    );
+    // Editors have no brand:update, organization:update or archive rights, even in their own
+    // brand; the admin hides these forms for them (ADM-04), and the server refuses them.
+    await expectStatuses(
+      users.editor,
+      [
+        ['PATCH', a, { name: 'Taken over' }],
+        ['PATCH', `${a}/brands/${A.brand1}`, { name: 'Taken over' }],
+        ['POST', `${a}/brands/${A.brand1}/archive`],
+        ['POST', `${a}/locations/${A.loc1}/archive`],
+      ],
+      403,
+    );
+
+    // A brand editor edits opening hours of its location, with optimistic concurrency.
+    const current = await request(server, 'GET', `${a}/locations/${A.loc1}`, {
+      session: users.editor,
+    });
+    const etag = current.headers.get('etag') ?? '';
+    await current.body?.cancel();
+    const openingHours = [{ day: 'sunday', opens: '10:00', closes: '15:00' }];
+    const updated = await json<{ openingHours: unknown }>(
+      request(server, 'PATCH', `${a}/locations/${A.loc1}`, {
+        session: users.editor,
+        body: { openingHours },
+        headers: { 'if-match': etag },
+      }),
+      200,
+    );
+    expect(updated.openingHours).toEqual(openingHours);
+    expect(
+      await statusOf(
+        users.editor,
+        'PATCH',
+        `${a}/locations/${A.loc1}`,
+        { name: 'x' },
+        {
+          'if-match': etag,
+        },
+      ),
+    ).toBe(412);
+
+    // Archiving: a brand with an active location is refused, then archived after it.
+    expect(await statusOf(alice, 'POST', `${a}/brands/${popUp.id}/archive`)).toBe(409);
+    expect(await statusOf(alice, 'POST', `${a}/locations/${stand.id}/archive`)).toBe(200);
+    expect(await statusOf(alice, 'POST', `${a}/brands/${popUp.id}/archive`)).toBe(200);
+    const ids = async (path: string) =>
+      (await json<{ data: Ref[] }>(request(server, 'GET', path, { session: alice }), 200)).data.map(
+        (item) => item.id,
+      );
+    expect(await ids(`${a}/brands`)).not.toContain(popUp.id);
+    expect(await ids(`${a}/brands?includeArchived=true`)).toContain(popUp.id);
+    expect(await ids(`${a}/locations?includeArchived=true`)).toContain(stand.id);
+
+    // Nothing new lands under the archived brand or location.
+    await expectStatuses(
+      alice,
+      [
+        ['POST', `${a}/brands/${popUp.id}/locations`, locationBody('Later')],
+        ['POST', `${a}/dishes`, { name: 'Street food', brandId: popUp.id }],
+        [
+          'POST',
+          `${a}/content/entries`,
+          {
+            contentType: 'page',
+            locale: 'en',
+            title: 'Pop-up',
+            slug: 'pop-up',
+            template: 'standard',
+            brandId: popUp.id,
+            locationId: stand.id,
+          },
+        ],
+        ['PATCH', `${a}/brands/${popUp.id}`, { name: 'Renamed' }],
+        ['POST', `${a}/locations/${stand.id}/restore`],
+      ],
+      409,
+    );
+
+    // Another organization's owner cannot reach any of it.
+    await expectStatuses(
+      bob,
+      [
+        ['POST', `${a}/brands/${popUp.id}/restore`],
+        ['PATCH', `${orgPath(B.org)}/brands/${popUp.id}`, { name: 'x' }],
+        ['POST', `${orgPath(B.org)}/locations/${stand.id}/restore`],
+      ],
+      404,
+    );
+
+    expect(await statusOf(alice, 'POST', `${a}/brands/${popUp.id}/restore`)).toBe(200);
+    expect(await statusOf(alice, 'POST', `${a}/locations/${stand.id}/restore`)).toBe(200);
+    expect(await ids(`${a}/locations`)).toContain(stand.id);
   });
 });

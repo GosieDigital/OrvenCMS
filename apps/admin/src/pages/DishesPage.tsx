@@ -21,6 +21,8 @@ import {
 } from '../components/ui';
 import { describeError, useApi } from '../lib/api';
 import { formatMoney, humanize, parseAmountToMinor } from '../lib/format';
+import { dishActions, dishCreateTargets } from '../lib/hospitality-permissions';
+import { useOrganizations } from '../lib/organization';
 import { useAsync } from '../lib/use-async';
 
 function toggle<T>(values: T[], value: T): T[] {
@@ -50,13 +52,18 @@ function ChipGroup<T extends string>(props: {
 
 function CreateDishForm(props: {
   organization: OrganizationDto;
+  /** Whether an organization-wide dish may be created (`dish:create` at the organization). */
+  organizationWide: boolean;
+  /** Brands with `dish:create`. */
   brands: BrandDto[];
   onCreated: () => void;
 }) {
   const api = useApi();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [brandId, setBrandId] = useState('');
+  const [chosenBrandId, setBrandId] = useState<string | null>(null);
+  // Default to the first target the caller may create in.
+  const brandId = chosenBrandId ?? (props.organizationWide ? '' : (props.brands[0]?.id ?? ''));
   const [price, setPrice] = useState('');
   const [allergens, setAllergens] = useState<Allergen[]>([]);
   const [dietaryTags, setDietaryTags] = useState<DietaryTag[]>([]);
@@ -118,7 +125,7 @@ function CreateDishForm(props: {
             value={brandId}
             onChange={(event) => setBrandId(event.target.value)}
           >
-            <option value="">All brands (organization-wide)</option>
+            {props.organizationWide && <option value="">All brands (organization-wide)</option>}
             {props.brands.map((brand) => (
               <option key={brand.id} value={brand.id}>
                 {brand.name}
@@ -149,7 +156,7 @@ function CreateDishForm(props: {
   );
 }
 
-const STATUS_TONE = { draft: 'warning', published: 'success', archived: 'neutral' } as const;
+const STATUS_TONE = { draft: 'warning', published: 'success', unpublished: 'neutral' } as const;
 
 function DishRow(props: {
   dish: DishDto;
@@ -160,6 +167,7 @@ function DishRow(props: {
 }) {
   const api = useApi();
   const { dish } = props;
+  const allowed = dishActions(dish);
   const run = (action: () => Promise<unknown>) => {
     action().then(props.onChanged, props.onError);
   };
@@ -185,31 +193,49 @@ function DishRow(props: {
       <td>{formatMoney(dish.basePrice, props.organization.defaultLocale)}</td>
       <td>
         <Badge tone={STATUS_TONE[dish.status]}>{humanize(dish.status)}</Badge>
+        {dish.hasUnpublishedChanges && (
+          <div className="muted">Unpublished changes: guests still see the published version.</div>
+        )}
       </td>
       <td style={{ whiteSpace: 'nowrap' }}>
-        <Button
-          variant="secondary"
-          onClick={() =>
-            run(() =>
-              api.dishes.update(props.organization.id, dish.id, {
-                status: dish.status === 'published' ? 'draft' : 'published',
-              }),
-            )
-          }
-          disabled={dish.status === 'archived'}
-        >
-          {dish.status === 'published' ? 'Unpublish' : 'Publish'}
-        </Button>{' '}
-        <Button
-          variant="secondary"
-          aria-label={`Delete ${dish.name}`}
-          onClick={() => {
-            if (globalThis.confirm(`Delete "${dish.name}"?`))
-              run(() => api.dishes.delete(props.organization.id, dish.id));
-          }}
-        >
-          Delete
-        </Button>
+        {allowed.unpublish && (
+          <Button
+            variant="secondary"
+            onClick={() =>
+              run(() =>
+                api.dishes.unpublish(props.organization.id, dish.id, { revision: dish.revision }),
+              )
+            }
+          >
+            Unpublish
+          </Button>
+        )}{' '}
+        {allowed.publish && (
+          <Button
+            variant="secondary"
+            onClick={() =>
+              run(() =>
+                api.dishes.publish(props.organization.id, dish.id, { revision: dish.revision }),
+              )
+            }
+          >
+            {dish.status === 'published' ? 'Publish changes' : 'Publish'}
+          </Button>
+        )}{' '}
+        {allowed.delete && (
+          <Button
+            variant="secondary"
+            aria-label={`Delete ${dish.name}`}
+            onClick={() => {
+              if (globalThis.confirm(`Delete "${dish.name}"?`))
+                run(() =>
+                  api.dishes.delete(props.organization.id, dish.id, { revision: dish.revision }),
+                );
+            }}
+          >
+            Delete
+          </Button>
+        )}
       </td>
     </tr>
   );
@@ -217,6 +243,7 @@ function DishRow(props: {
 
 function DishesView(props: { organization: OrganizationDto }) {
   const api = useApi();
+  const { canAt } = useOrganizations();
   const id = props.organization.id;
   const load = useCallback(async () => {
     const [brands, dishes] = await Promise.all([
@@ -228,6 +255,8 @@ function DishesView(props: { organization: OrganizationDto }) {
   const { data, error, reload } = useAsync(load);
   const [actionError, setActionError] = useState<unknown>(null);
   const brands = data?.brands ?? [];
+  const targets = dishCreateTargets(canAt, brands);
+  const canCreate = targets.organization || targets.brands.length > 0;
   const brandName = (brandId: string | null) =>
     brandId === null ? 'All brands' : (brands.find((brand) => brand.id === brandId)?.name ?? '—');
 
@@ -238,7 +267,9 @@ function DishesView(props: { organization: OrganizationDto }) {
         {actionError !== null && <Alert tone="error">{describeError(actionError)}</Alert>}
         <Card title="Dish catalog" flush>
           {data?.dishes.length === 0 ? (
-            <EmptyState title="No dishes yet">Create your first dish with the form.</EmptyState>
+            <EmptyState title="No dishes yet">
+              {canCreate ? 'Create your first dish with the form.' : 'No dishes have been added.'}
+            </EmptyState>
           ) : (
             <table className="table">
               <thead>
@@ -270,9 +301,16 @@ function DishesView(props: { organization: OrganizationDto }) {
           )}
         </Card>
       </div>
-      <Card title="New dish">
-        <CreateDishForm organization={props.organization} brands={brands} onCreated={reload} />
-      </Card>
+      {canCreate && (
+        <Card title="New dish">
+          <CreateDishForm
+            organization={props.organization}
+            organizationWide={targets.organization}
+            brands={targets.brands}
+            onCreated={reload}
+          />
+        </Card>
+      )}
     </div>
   );
 }
@@ -282,7 +320,7 @@ export function DishesPage() {
     <>
       <PageHeader
         title="Dishes"
-        description="Your dish catalog with allergens, dietary information and base prices."
+        description="Your dish catalog with allergens, dietary information and base prices. Changes reach guests only when a dish is published (managers and administrators)."
       />
       <RequireOrganization>
         {(organization) => <DishesView organization={organization} />}

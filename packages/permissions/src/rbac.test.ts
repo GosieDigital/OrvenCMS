@@ -3,11 +3,15 @@ import { ForbiddenError, brandScope, locationScope, organizationScope } from '@o
 import {
   authorize,
   can,
+  createAuthorizationSubject,
+  hasPlatformPermission,
+  isFrozenSubject,
   isMemberOf,
   isRole,
   resolveAccess,
   roleHasPermission,
   type AuthorizationSubject,
+  type PlatformPermission,
   type RoleAssignment,
 } from './index.js';
 
@@ -101,5 +105,48 @@ describe('resolveAccess', () => {
     });
     expect(isMemberOf(subject, 'o1')).toBe(true);
     expect(isMemberOf(subject, 'o2')).toBe(false);
+  });
+});
+
+describe('createAuthorizationSubject (SEC-06)', () => {
+  const ORG_ID = '0190f1c2-7a8b-7c3d-8e9f-0000000000aa';
+
+  it('returns a deep-frozen copy that later source changes do not reach', () => {
+    const source = {
+      userId: 'u1',
+      assignments: [
+        { id: 'a1', userId: 'u1', role: 'viewer' as const, scope: organizationScope(ORG_ID) },
+      ],
+      platformPermissions: [] as PlatformPermission[],
+    };
+    const subject = createAuthorizationSubject(source);
+    expect(isFrozenSubject(subject)).toBe(true);
+    const [first] = source.assignments;
+    if (first) first.role = 'owner' as 'viewer';
+    source.platformPermissions.push('platform:create-organization');
+    expect(can(subject, 'member:manage', organizationScope(ORG_ID))).toBe(false);
+    expect(hasPlatformPermission(subject, 'platform:create-organization')).toBe(false);
+    expect(() => {
+      (subject.platformPermissions as PlatformPermission[]).push('platform:create-organization');
+    }).toThrow(TypeError);
+  });
+
+  it('keeps only the fields of the scope level', () => {
+    const subject = createAuthorizationSubject({
+      userId: 'u1',
+      assignments: [
+        {
+          id: 'a1',
+          userId: 'u1',
+          role: 'viewer',
+          scope: { level: 'organization', organizationId: ORG_ID, brandId: 'b' } as never,
+        },
+      ],
+    });
+    expect(subject.assignments[0]?.scope).toEqual(organizationScope(ORG_ID));
+  });
+
+  it('rejects an empty user id', () => {
+    expect(() => createAuthorizationSubject({ userId: '', assignments: [] })).toThrow(TypeError);
   });
 });
