@@ -35,15 +35,35 @@ export const FRAME_PROTECTION_HEADERS = {
 } as const;
 
 /**
- * Clickjacking protection. Only `frame-ancestors`: a full Content-Security-Policy would also
- * govern scripts and images (media loads from the OrvenCMS API origin), and is a separate
+ * Adds frame protection to a response's headers without weakening a policy the route set itself.
+ * A route's own Content-Security-Policy (the `/uploads` route sends `default-src 'none'; sandbox`
+ * so an uploaded SVG cannot run script) is kept and gets `frame-ancestors 'none'` appended,
+ * unless it already says something about `frame-ancestors`. Replacing it would drop `sandbox`.
+ */
+export function applyFrameProtection(headers: Headers): void {
+  const existing = headers.get('content-security-policy')?.trim();
+  if (!existing) {
+    headers.set('content-security-policy', FRAME_PROTECTION_HEADERS['content-security-policy']);
+  } else if (!/(^|;)\s*frame-ancestors(\s|;|$)/i.test(existing)) {
+    headers.set(
+      'content-security-policy',
+      `${existing.replace(/;\s*$/, '')}; ${FRAME_PROTECTION_HEADERS['content-security-policy']}`,
+    );
+  }
+  if (!headers.has('x-frame-options')) {
+    headers.set('x-frame-options', FRAME_PROTECTION_HEADERS['x-frame-options']);
+  }
+}
+
+/**
+ * Clickjacking protection for every response this server sends: pages, server functions and
+ * server routes such as `/uploads`. Only `frame-ancestors`: a full Content-Security-Policy would
+ * also govern scripts and images (media loads from the OrvenCMS API origin), and is a separate
  * decision. OrvenCMS media responses are not affected; they come from the API.
  */
 export const frameProtectionMiddleware = createMiddleware().server(async ({ next }) => {
   const result = await next();
-  for (const [name, value] of Object.entries(FRAME_PROTECTION_HEADERS)) {
-    result.response.headers.set(name, value);
-  }
+  applyFrameProtection(result.response.headers);
   return result;
 });
 
