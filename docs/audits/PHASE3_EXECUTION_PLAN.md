@@ -409,4 +409,9 @@ To be filled by the owner. A PR blocked by a decision starts only after the entr
 | D14 | Pending |                         |      |
 | D15 | Pending |                         |      |
 
+Note (2026-12-12): the owner's Phase 3 execution mandate made D1, D2, D3, D4, D7, D12 and D15
+binding; their wording and the work done are in `PHASE3_CONTINUATION.md` section 3. D6, D8, D9, D10,
+D13 and D14 are open, with decision briefs in the same section; D5 and D11 were not part of the
+mandate. The table above is left for the owner to fill.
+
 Go-ahead for wave 1 (P3-01, P3-02, P3-03a, P3-04, P3-05a, P3-07), which needs no decision above: **Pending**.

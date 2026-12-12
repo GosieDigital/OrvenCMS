@@ -39,11 +39,32 @@ const sameScope = (
   right: { brandId: string | null; locationId: string | null },
 ) => left.brandId === right.brandId && left.locationId === right.locationId;
 
+/** One write as the repository received it (for tests that check what a use case passes on). */
+export interface RecordedEntryWrite {
+  readonly operation: 'create' | 'update' | 'publish';
+  readonly entryId: string;
+  readonly references: readonly EntryReference[] | undefined;
+}
+
 export function createInMemoryContentEntryRepository(): ContentEntryRepository & {
   readonly rows: Map<string, ContentEntry>;
+  /** Every create, update and publish call in order, with the references passed. */
+  readonly writes: RecordedEntryWrite[];
 } {
   const rows = new Map<string, ContentEntry>();
   const versions: ContentEntryVersion[] = [];
+  const writes: RecordedEntryWrite[] = [];
+  const record = (
+    operation: RecordedEntryWrite['operation'],
+    entryId: string,
+    references: readonly EntryReference[] | undefined,
+  ) => {
+    writes.push({
+      operation,
+      entryId,
+      references: references === undefined ? undefined : structuredClone([...references]),
+    });
+  };
 
   const assertUnique = (entry: ContentEntry) => {
     for (const other of rows.values()) {
@@ -110,7 +131,9 @@ export function createInMemoryContentEntryRepository(): ContentEntryRepository &
 
   return {
     rows,
+    writes,
     async create(entry, references) {
+      record('create', entry.id, references);
       assertEntryReferences(entry.organizationId, references);
       assertUnique(entry);
       rows.set(entry.id, structuredClone(entry));
@@ -144,10 +167,12 @@ export function createInMemoryContentEntryRepository(): ContentEntryRepository &
       return paginate(items, page);
     },
     async update(entry, expectedRevision, references) {
+      record('update', entry.id, references);
       assertEntryReferences(entry.organizationId, references);
       return save(entry, expectedRevision);
     },
     async publish(entry, version, expectedRevision, references) {
+      record('publish', entry.id, references);
       assertEntryReferences(entry.organizationId, references);
       if (
         versions.some(

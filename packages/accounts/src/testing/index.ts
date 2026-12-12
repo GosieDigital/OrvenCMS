@@ -239,9 +239,12 @@ export function createInMemoryIdentityStore(
       }
       return true;
     },
-    async recordLoginSuccess(userId) {
+    async recordLoginSuccess(userId, keepLockActiveAt) {
       const account = accounts.get(userId);
-      if (account) {
+      const lockedUntil = account?.lockedUntil ?? null;
+      const keep =
+        keepLockActiveAt !== undefined && lockedUntil !== null && lockedUntil > keepLockActiveAt;
+      if (account && !keep) {
         account.failedLoginCount = 0;
         account.lockedUntil = null;
       }

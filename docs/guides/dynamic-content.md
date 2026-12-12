@@ -57,8 +57,13 @@ const entry = await content.entries.create(tenant, {
 ```
 
 Drafts are validated in `draft` mode: structure, types and limits must be right, required fields
-may still be empty. References (dishes, locations, media, entries) must exist in the organization
-and be visible to the editor.
+may still be empty. References (dishes, locations, media, entries) that a save adds must exist in
+the organization and be visible to the editor. References the stored draft already contains are
+not checked for visibility again, so a brand or location editor can edit an entry that an owner
+linked to media or entries outside their scope; entry references still have to match their
+field's allowed content types. Publishing checks every reference that is not live yet against the
+publisher's scope, so the first publication of such an entry needs someone who can see what it
+references.
 
 ## Edit
 
@@ -88,8 +93,9 @@ await content.entries.unpublish(tenant, entry.id); // stops delivery, keeps the 
 
 Always pass the `revision` you reviewed: a stale one fails with `ConflictError` (HTTP 409), so you
 never publish someone else's newer edit. Over HTTP, publishing without it is deprecated (the
-response has a `Deprecation` header) and will be refused with 400; dish publish uses `If-Match`
-the same way (stale 412, missing will be 428).
+response has a `Deprecation` header and a `Link` to
+[the migration notes](publish-revision-migration.md)) and will be refused with 400; dish publish
+uses `If-Match` the same way (stale 412, missing will be 428).
 
 Publishing requires `content:publish` and validates in `publish` mode: required fields, template
 rules (required, first and unique blocks), minimum counts. Errors come back as a

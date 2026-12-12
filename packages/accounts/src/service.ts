@@ -458,9 +458,10 @@ export function createAccountsService(deps: AccountsServiceDependencies) {
       }
       if (!trustedDevice) meta.limiter?.release();
       // A known device must not clear an active lock: that would hand an attacker
-      // a fresh set of guesses every time the owner signs in (review M1).
-      const lockActive = account.lockedUntil !== null && account.lockedUntil > timestamp;
-      if (!(trustedDevice && lockActive)) await deps.accounts.recordLoginSuccess(account.userId);
+      // a fresh set of guesses every time the owner signs in (review M1). The
+      // repository checks the lock in the same statement, so a lock that a
+      // concurrent burst set after this request read the account is kept too.
+      await deps.accounts.recordLoginSuccess(account.userId, trustedDevice ? timestamp : undefined);
       if (needsRehash(account.passwordHash, deps.passwordParameters)) {
         await deps.accounts.setPassword(account.userId, await hash(credentials.password));
       }

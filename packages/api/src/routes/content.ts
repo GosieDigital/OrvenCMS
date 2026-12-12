@@ -213,7 +213,7 @@ export interface ContentRouteOptions {
 
 export function contentRoutes(options: ContentRouteOptions) {
   const { content } = options;
-  const signalDeprecatedPublish = createDeprecatedPublishSignal('content');
+  const deprecatedPublish = createDeprecatedPublishSignal('content');
   const toMediaDto = (asset: MediaAsset) => ({
     id: asset.id,
     brandId: asset.brandId,
@@ -360,8 +360,10 @@ export function contentRoutes(options: ContentRouteOptions) {
           ? c.req.valid('json')
           : {};
         const tenant = tenantOf(c);
-        if (body.revision === undefined) signalDeprecatedPublish(c, tenant.organizationId);
+        const deprecated = body.revision === undefined;
+        if (deprecated) deprecatedPublish.mark(c);
         const entry = await content.entries.publish(tenant, entryId, body);
+        if (deprecated) deprecatedPublish.published(c, tenant.organizationId);
         return c.json(toEntryDto(entry), 200);
       },
     )

@@ -11,9 +11,12 @@
 //     conversations, squash only, up-to-date branches).
 // It cannot prove what GitHub has actually applied; see
 // docs/operations/repository-settings.md for the read-back commands.
-// Job names are the explicit `name:` of each job. A job without `name:` (whose
-// check context would be its id) is not collected, so requiring it fails this
-// check: give every job an explicit name.
+// Job names are the explicit `name:` of each job. Every job must have one (its
+// check context would otherwise be its id, which a rename silently changes).
+// A required job must also be able to report on every pull request: its
+// workflow must trigger on `pull_request` without branch, path or type
+// filters, and the job must have no job-level `if:` (GitHub counts a skipped
+// required check as passing, so an `if:` could switch a gate off).
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -23,35 +26,190 @@ const GITHUB_ACTIONS_APP_ID = 15368;
 /** Workflow jobs that are deliberately not required checks (none today). */
 export const OPTIONAL_JOBS = [];
 
+/**
+ * The keys GitHub accepts on a job. Any other key at job level (an escaped,
+ * tagged or otherwise unusual spelling of one of these, a merge key) is
+ * reported instead of guessed: GitHub would reject a truly unknown key, so
+ * this adds no false positives on valid workflows.
+ */
+const JOB_KEYS = new Set([
+  'name',
+  'needs',
+  'runs-on',
+  'if',
+  'permissions',
+  'environment',
+  'concurrency',
+  'outputs',
+  'env',
+  'defaults',
+  'steps',
+  'timeout-minutes',
+  'strategy',
+  'continue-on-error',
+  'container',
+  'services',
+  'uses',
+  'with',
+  'secrets',
+]);
+
+/**
+ * One `key: value` line of a block mapping: indentation, the key (quotes
+ * removed, so `"if"`, `'if'` and `if :` all read as `if`) and the value with a
+ * trailing comment removed. Returns null for anything else (sequence items,
+ * `? ` complex keys, continuation lines).
+ */
+function mappingLine(line) {
+  const match =
+    /^( *)(?:"([^"]*)"|'([^']*)'|([^\s"'#?:-][^:#]*?|-[^\s:#][^:#]*?))\s*:(?:\s+(.*?))?\s*$/.exec(
+      line,
+    );
+  if (!match) return null;
+  let value = (match[5] ?? '').trim();
+  if (/^["']/.test(value)) {
+    const quoted = /^(["'])(.*)\1(\s+#.*)?$/.exec(value);
+    value = quoted ? quoted[2] : value;
+  } else {
+    value = value.replace(/\s+#.*$/, '').replace(/^#.*$/, '');
+  }
+  return { indent: match[1].length, key: (match[2] ?? match[3] ?? match[4]).trim(), value };
+}
+
+/**
+ * The parts of a workflow file this guard needs: whether it runs on every pull
+ * request, and each job's id, display name and whether it has a job-level `if:`.
+ * Line-based on purpose (no YAML dependency). It fails closed: a form it does
+ * not understand (flow mappings, merge keys `<<`, complex keys `?`, anchors on
+ * a job, job keys GitHub does not define, any key under `pull_request:`) is
+ * reported, never guessed.
+ */
+export function parseWorkflow(text) {
+  const jobs = [];
+  let pullRequest = { present: false, filtered: false, unparsed: false };
+  let section = null;
+  let eventIndent = null;
+  let inPullRequest = false;
+  let jobIndent = null;
+  let keyIndent = null;
+  let job = null;
+  for (const line of text.split('\n')) {
+    if (/^\s*(#.*)?$/.test(line)) continue;
+    const indent = /^ */.exec(line)[0].length;
+    const entry = mappingLine(line);
+    if (indent === 0) {
+      section = entry?.key ?? null;
+      eventIndent = null;
+      inPullRequest = false;
+      jobIndent = null;
+      job = null;
+      if (section === 'on' && entry.value !== '') {
+        // Inline forms: `on: pull_request` or `on: [push, pull_request]`.
+        if (/^[[\w]/.test(entry.value) && !/[{}&*]/.test(entry.value)) {
+          const events = entry.value.replace(/[[\]\s]/g, '').split(',');
+          if (events.includes('pull_request')) pullRequest = { ...pullRequest, present: true };
+        } else {
+          pullRequest = { ...pullRequest, unparsed: true };
+        }
+      }
+      continue;
+    }
+    if (section === 'on') {
+      eventIndent ??= indent;
+      if (indent === eventIndent) {
+        inPullRequest = entry?.key === 'pull_request';
+        if (!entry) pullRequest = { ...pullRequest, unparsed: true };
+        else if (inPullRequest) {
+          pullRequest = { ...pullRequest, present: true };
+          if (entry.value !== '' && entry.value !== 'null' && entry.value !== '{}')
+            pullRequest = { ...pullRequest, unparsed: true };
+        }
+      } else if (inPullRequest && indent > eventIndent) {
+        // Every key pull_request accepts (branches, branches-ignore, paths,
+        // paths-ignore, types) narrows it; anything else is not understood.
+        if (entry && /^(branches|branches-ignore|paths|paths-ignore|types)$/.test(entry.key))
+          pullRequest = { ...pullRequest, filtered: true };
+        else pullRequest = { ...pullRequest, unparsed: true };
+      }
+      continue;
+    }
+    if (section !== 'jobs') continue;
+    jobIndent ??= indent;
+    if (indent === jobIndent) {
+      job = { id: entry?.key ?? line.trim(), name: null, conditional: false, unparsed: !entry };
+      if (entry && entry.value !== '') job.unparsed = true;
+      jobs.push(job);
+      keyIndent = null;
+      continue;
+    }
+    if (!job || indent < jobIndent) continue;
+    keyIndent ??= indent;
+    if (indent !== keyIndent) continue;
+    if (!entry || !JOB_KEYS.has(entry.key)) {
+      job.unparsed = true;
+      continue;
+    }
+    if (entry.key === 'name') job.name = entry.value === '' ? null : entry.value;
+    if (entry.key === 'if') job.conditional = true;
+  }
+  return { pullRequest, jobs };
+}
+
 /** Job display names (`name:` directly under a job) in a workflow file. */
 export function jobNames(text) {
-  const names = [];
-  let inJobs = false;
-  let inJob = false;
-  for (const line of text.split('\n')) {
-    if (/^\S/.test(line)) {
-      inJobs = /^jobs:\s*$/.test(line);
-      inJob = false;
-      continue;
+  return parseWorkflow(text)
+    .jobs.map((job) => job.name)
+    .filter((name) => name !== null);
+}
+
+/** Problems that would let a required check be skipped, renamed or never run. */
+export function checkWorkflows(workflows) {
+  const problems = [];
+  for (const { file, text } of workflows) {
+    const { pullRequest, jobs } = parseWorkflow(text);
+    for (const job of jobs) {
+      if (job.unparsed) {
+        problems.push(`${file}: job "${job.id}" could not be read; use plain block mappings`);
+        continue;
+      }
+      if (job.name === null) {
+        problems.push(`${file}: job "${job.id}" has no explicit name:`);
+        continue;
+      }
+      if (OPTIONAL_JOBS.includes(job.name)) continue;
+      if (!pullRequest.present)
+        problems.push(
+          `${file}: required job "${job.name}" is in a workflow without a pull_request trigger`,
+        );
+      if (pullRequest.filtered)
+        problems.push(
+          `${file}: the pull_request trigger has branch, path or type filters, so required job "${job.name}" may never report`,
+        );
+      if (pullRequest.unparsed)
+        problems.push(
+          `${file}: the pull_request trigger could not be read; use the plain block form`,
+        );
+      if (job.conditional)
+        problems.push(
+          `${file}: required job "${job.name}" has a job-level if: (a skipped required check counts as passing)`,
+        );
     }
-    if (!inJobs) continue;
-    if (/^ {2}[A-Za-z0-9_-]+:\s*$/.test(line)) {
-      inJob = true;
-      continue;
-    }
-    const match = inJob ? /^ {4}name:\s*['"]?(.+?)['"]?\s*$/.exec(line) : null;
-    if (match) names.push(match[1]);
   }
-  return names;
+  return problems;
 }
 
 export function checkRuleset(ruleset, availableJobs) {
   const problems = [];
   const rule = (type) => ruleset.rules?.find((r) => r.type === type);
+  const TOP_LEVEL = ['name', 'target', 'enforcement', 'bypass_actors', 'conditions', 'rules'];
+  for (const key of Object.keys(ruleset)) {
+    if (!TOP_LEVEL.includes(key)) problems.push(`unsupported top-level property "${key}"`);
+  }
+  if (typeof ruleset.name !== 'string' || ruleset.name === '') problems.push('name is required');
   if (ruleset.enforcement !== 'active') problems.push('enforcement must be "active"');
   if (ruleset.target !== 'branch') problems.push('target must be "branch"');
-  if (JSON.stringify(ruleset.conditions?.ref_name?.include) !== '["~DEFAULT_BRANCH"]')
-    problems.push('the ruleset must target ~DEFAULT_BRANCH');
+  if (JSON.stringify(ruleset.conditions?.ref_name?.include) !== '["refs/heads/main"]')
+    problems.push('the ruleset must target exactly refs/heads/main');
   if ((ruleset.conditions?.ref_name?.exclude ?? []).length > 0)
     problems.push('ref_name.exclude must be empty');
   const types = (ruleset.rules ?? []).map((r) => r.type);
@@ -68,8 +226,21 @@ export function checkRuleset(ruleset, availableJobs) {
       problems.push('pull_request.required_review_thread_resolution must be true');
     if (JSON.stringify(pr.allowed_merge_methods) !== '["squash"]')
       problems.push('pull_request.allowed_merge_methods must be ["squash"]');
-    if (!Number.isInteger(pr.required_approving_review_count))
-      problems.push('pull_request.required_approving_review_count must be an integer');
+    if (
+      !Number.isInteger(pr.required_approving_review_count) ||
+      pr.required_approving_review_count < 0 ||
+      pr.required_approving_review_count > 10
+    )
+      problems.push('pull_request.required_approving_review_count must be an integer from 0 to 10');
+    for (const flag of ['require_code_owner_review', 'require_last_push_approval']) {
+      if (typeof pr[flag] !== 'boolean') problems.push(`pull_request.${flag} must be a boolean`);
+    }
+    if (pr.dismiss_stale_reviews_on_push !== true)
+      problems.push('pull_request.dismiss_stale_reviews_on_push must be true');
+    if (pr.required_approving_review_count >= 1 && pr.require_last_push_approval !== true)
+      problems.push(
+        'pull_request.require_last_push_approval must be true when approvals are required',
+      );
   }
   const checks = rule('required_status_checks')?.parameters;
   if (!checks) problems.push('missing rule "required_status_checks"');
@@ -81,6 +252,9 @@ export function checkRuleset(ruleset, availableJobs) {
     const contexts = checks.required_status_checks ?? [];
     if (contexts.length === 0) problems.push('no required status checks');
     const listed = contexts.map((check) => check.context);
+    const doubled = listed.filter((context, index) => listed.indexOf(context) !== index);
+    if (doubled.length > 0)
+      problems.push(`duplicate required check(s): ${[...new Set(doubled)].join(', ')}`);
     for (const job of availableJobs) {
       if (!OPTIONAL_JOBS.includes(job) && !listed.includes(job))
         problems.push(
@@ -106,14 +280,17 @@ function main() {
   })
     .split('\0')
     .filter((file) => /\.ya?ml$/.test(file));
-  const jobs = workflows.flatMap((file) => jobNames(readFileSync(`${root}/${file}`, 'utf8')));
+  const texts = workflows.map((file) => ({ file, text: readFileSync(`${root}/${file}`, 'utf8') }));
+  const jobs = texts.flatMap(({ text }) => jobNames(text));
   const ruleset = JSON.parse(readFileSync(`${root}/.github/rulesets/main.json`, 'utf8'));
-  const problems = checkRuleset(ruleset, jobs);
+  const problems = [...checkWorkflows(texts), ...checkRuleset(ruleset, jobs)];
   if (problems.length > 0) {
     console.error(`Ruleset check failed:\n${problems.map((p) => `  - ${p}`).join('\n')}`);
     process.exit(1);
   }
-  console.log(`Ruleset OK (${String(jobs.length)} workflow jobs).`);
+  console.log(
+    `Ruleset OK (${String(jobs.length)} workflow jobs in ${String(texts.length)} workflow files).`,
+  );
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) main();
