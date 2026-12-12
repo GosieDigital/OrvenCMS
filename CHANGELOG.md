@@ -144,6 +144,11 @@ All notable changes to this project are documented here. The format follows
   top-level properties and missing `pull_request` parameters. The runbook documents every rule,
   the four required checks, the import steps and what GitHub cannot enforce. The ruleset is not
   active until the owner imports it.
+- **P3-00 final verification**: the owner's new ruleset `main protection` (id `29368260`) replaces
+  `29363877` with an identical configuration and equals `.github/rulesets/main.json`. Merge
+  settings and D2 are still not applied, and Dependabot alerts and Actions permissions are not
+  readable from the session. `PHASE3_CONTINUATION.md` section 17 has the 23-point matrix. P3-00
+  stays partially complete.
 - **P3-00 hardening attempt**: the session's GitHub proxy refused every settings write (merge
   settings, secret scanning, Dependabot, Actions permissions), so no GitHub setting changed. The
   ruleset file now keeps `require_extra_approval_for_unattributed_changes: true` (owner decision),
