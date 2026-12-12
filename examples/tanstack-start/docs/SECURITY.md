@@ -53,6 +53,9 @@ Authentication details are in `AUTHENTICATION.md`.
 
 ## Open risks
 
+The prioritized list, with proposed solutions, is [`SECURITY-BACKLOG.md`](SECURITY-BACKLOG.md).
+What must hold before a public deployment is [`PRODUCTION-READINESS.md`](PRODUCTION-READINESS.md).
+
 - **The OrvenCMS session token sits in the showcase cookie.** It is HttpOnly and bound to the
   origin, but whoever controls the showcase server could replay a token until OrvenCMS expires
   or revokes it (idle 2 hours, at most 7 days).
@@ -60,7 +63,8 @@ Authentication details are in `AUTHENTICATION.md`.
   refunded since #26). It sees each visitor's address only in one setup, see
   [the deployment matrix](#login-rate-limits-deployment-matrix). In every other setup the
   visitors share one bucket, so one person guessing passwords blocks sign-in for everyone until
-  the window passes. The showcase adds no limits of its own.
+  the window passes. Since Phase 3A.2 the showcase adds its own per-visitor pre-limit (S2, below),
+  which keeps one visitor from spending that bucket alone.
 - **Account lockout and known devices (F2, F9).** Fixed in Phase 3A.2
   ([ADR-0002](ADR-0002-KNOWN-DEVICE.md), accepted). OrvenCMS locks an account for 15 minutes
   after 10 failures from any address; a browser that signed in before (a "known device") is

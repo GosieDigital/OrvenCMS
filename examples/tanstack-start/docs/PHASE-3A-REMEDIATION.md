@@ -13,8 +13,8 @@ approval before implementation.
 | ---------------------------- | -------- | ---------------------------------------------- | ------------------------------------------------ |
 | Shared login budget (F1)     | High     | S2 pre-limit, showcase allowlist (**done**)    | U1 (#48), D10 store (#49): open PRs              |
 | Targeted lockout (F2, F9)    | Medium   | S1 keep the known-device cookie (**done**)     | none needed beyond #26                           |
-| Token replay                 | Medium   | none that changes who can replay               | U2 user-visible session list and revoke          |
-| Lost edits on expiry (F5)    | Medium   | S4 in-place re-sign-in (**done**); S3 declined | U3 idle deadline in the session response         |
+| Token replay                 | Medium   | none that changes who can replay               | U2 session list and revoke (ADR 0020, proposed)  |
+| Lost edits on expiry (F5)    | Medium   | S4 in-place re-sign-in (**done**); S3 declined | U3 session deadlines (ADR 0021, proposed)        |
 | Cookie integrity / tabs (F7) | Medium   | S5 per-tab organization, S6 (**done**)         | none                                             |
 | Stale cache across tabs (F8) | Low      | S7 tab user check and broadcast (**done**)     | none                                             |
 | CSRF default fragility       | Low      | S8 explicit middleware and E2E (**done**)      | none                                             |
@@ -156,18 +156,25 @@ for `ORVEN_SHOWCASE_TRUSTED_PROXIES` (S2). The shared limiter store (ARC-08, D10
 
 Topologies: [`DEPLOYMENT.md`](DEPLOYMENT.md).
 
-### U2. Session list and revoke for users
+### U2. Session list and revoke for users. Proposed as core ADR 0020
 
-`GET /auth/sessions` and `DELETE /auth/sessions/{id}` for the signed-in user, with user agent,
-created and last-seen times. It limits the window of a replayed token to "until the user notices"
-instead of "until it expires". There is no fix that stops replay by whoever controls the BFF
-server: that server holds the credential by design.
+`GET /v1/auth/sessions`, `DELETE /v1/auth/sessions/{id}` and `DELETE /v1/auth/sessions` for the
+signed-in user's own sessions, never returning tokens. It limits the window of a replayed token to
+"until the user notices" instead of "until it expires". There is no fix that stops replay by
+whoever controls the BFF server: that server holds the credential by design. Proposal:
+`docs/architecture/decisions/0020-user-session-list-and-revoke.md` in the repository root
+(GosieDigital/OrvenCMS#52, not approved, not implemented). Backlog: B1, B6 in
+[`SECURITY-BACKLOG.md`](SECURITY-BACKLOG.md).
 
-### U3. Idle deadline in the session response
+### U3. Session deadlines in the API. Proposed as core ADR 0021
 
-`GET /auth/session` already returns the absolute deadline (`expiresAt`). The sliding idle
-deadline (`idleExpiresAt`, 2 hours by default) is kept on the server only. Returning it lets the
-showcase warn before expiry, so S3/S4 trigger less often. Additive change.
+Correction: `GET /auth/session` returns `expiresAt` = the earlier of the absolute and idle
+deadlines, not the absolute deadline alone. What is missing is which one it is, the server time,
+and a read that does not slide the idle timeout (a warning that polls the session endpoint would
+keep the session alive). Proposal: additive `idleExpiresAt`, `absoluteExpiresAt`, `serverTime`
+and a non-sliding deadlines read:
+`docs/architecture/decisions/0021-session-deadlines-in-the-api.md` (GosieDigital/OrvenCMS#52,
+not approved, not implemented). Backlog: B5.
 
 ### U4. OIDC authorization-code flow for BFF clients. ADR
 

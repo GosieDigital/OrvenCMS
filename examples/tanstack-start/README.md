@@ -111,6 +111,8 @@ Shortcuts are shown next to the actions they trigger and are listed in Settings:
   and its tests.
 - [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md): OrvenCMS auth and what this example uses.
 - [docs/SECURITY.md](docs/SECURITY.md): security review and dependency audit.
+- [docs/SECURITY-BACKLOG.md](docs/SECURITY-BACKLOG.md): open security items with priorities.
+- [docs/PRODUCTION-READINESS.md](docs/PRODUCTION-READINESS.md): what must hold before a public deployment.
 
 ## Stack
 
