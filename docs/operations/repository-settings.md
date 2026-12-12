@@ -170,6 +170,16 @@ rule already refuses direct pushes.
 When the file changes later, edit the existing ruleset to match it, or delete it and import the file
 again. Do not keep two rulesets with different lists.
 
+**Order for the two TanStack Start checks.** The live ruleset requires four checks until the pull
+request that adds the `TanStack Start example (demo mode)` and `(connected mode)` jobs to `ci.yml`
+is merged. Add both to the live ruleset right after that merge, not before: a required check that
+no workflow on the branch produces never reports, and GitHub then blocks every pull request,
+including the one that adds it. Removing a check from the live ruleset to get a merge through is
+weakening it; do not. All six jobs run on every `pull_request` without `paths` filters or
+job-level `if:`, so each reports on every pull request once it is on `main`. Branches cut before
+that merge report only four; `strict` already makes them merge `main` first, which brings the
+jobs in.
+
 ## 3. Repository and security settings (D1, D2)
 
 Settings → General → Pull Requests:
