@@ -3,6 +3,7 @@ import {
   FRAME_PROTECTION_HEADERS,
   applyFrameProtection,
   csrfMiddleware,
+  frameProtectionMiddleware,
   startInstance,
   tabContextMiddleware,
 } from './start';
@@ -14,11 +15,13 @@ import {
  * `e2e/security.spec.ts`.
  */
 describe('start instance', () => {
-  it('runs the CSRF middleware first, then frame protection', async () => {
+  it('runs frame protection around the CSRF middleware', async () => {
     const options = await startInstance.getOptions();
     const middleware = options.requestMiddleware ?? [];
     expect(middleware).toHaveLength(2);
-    expect(middleware[0]).toBe(csrfMiddleware);
+    // Frame protection wraps the CSRF middleware, so its 403 carries the headers too.
+    expect(middleware[0]).toBe(frameProtectionMiddleware);
+    expect(middleware[1]).toBe(csrfMiddleware);
     // TanStack Start recognises its CSRF middleware by this marker (outside production).
     expect(Symbol.for('tanstack-start:csrf-middleware') in csrfMiddleware).toBe(true);
   });
