@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { LOCAL_ISSUER, type AccountSession, type InitialSetupRecord } from '@orven/accounts';
+import {
+  LOCAL_ISSUER,
+  type AccountSession,
+  type InitialSetupRecord,
+  type KnownDevice,
+} from '@orven/accounts';
 import { ConflictError, generateId } from '@orven/core';
 import { sql } from 'kysely';
 import {
@@ -389,5 +394,123 @@ describe('sessions', () => {
     expect(await repos.sessions.deleteExpired(reference)).toBe(3);
     expect(await repos.sessions.findByTokenHash(active.tokenHash)).toEqual(active);
     expect(await repos.sessions.deleteExpired(reference)).toBe(0);
+  });
+});
+
+describe('known devices (P3-09)', () => {
+  async function user(email: string) {
+    return repos.accounts.createLocalUser({ id: generateId(), email, displayName: email }, 'hash');
+  }
+
+  function device(userId: string, createdAt: Date, overrides: Partial<KnownDevice> = {}) {
+    return {
+      id: generateId(),
+      userId,
+      tokenHash: `device-${generateId()}`,
+      failedCount: 0,
+      createdAt,
+      lastUsedAt: createdAt,
+      expiresAt: new Date(createdAt.getTime() + 30 * 24 * 60 * 60_000),
+      ...overrides,
+    };
+  }
+
+  it('creates, finds and touches devices and keeps only the newest per user', async () => {
+    const owner = await user('d@example.com');
+    const other = await user('o@example.com');
+    const base = Date.now();
+    const created = [0, 1, 2, 3].map((index) => device(owner.id, new Date(base + index * 1000)));
+    for (const entry of created) await repos.sessions.createDevice(entry, 3);
+    const foreign = device(other.id, new Date(base));
+    await repos.sessions.createDevice(foreign, 3);
+    // The oldest of the owner's devices was pruned; the other user is untouched.
+    expect(await repos.sessions.findDeviceByTokenHash(created[0]?.tokenHash ?? '')).toBeNull();
+    expect(await repos.sessions.findDeviceByTokenHash(created[3]?.tokenHash ?? '')).toEqual(
+      created[3],
+    );
+    expect(await repos.sessions.findDeviceByTokenHash(foreign.tokenHash)).toEqual(foreign);
+    expect(await count('known_devices')).toBe(4);
+    await expect(
+      repos.sessions.createDevice(
+        { ...device(owner.id, new Date()), tokenHash: foreign.tokenHash },
+        3,
+      ),
+    ).rejects.toBeInstanceOf(ConflictError);
+
+    const target = created[3];
+    if (!target) throw new Error('device missing');
+    expect(await repos.sessions.reserveDeviceAttempt(target.id, 5)).toBe(1);
+    const lastUsedAt = new Date(base + 60_000);
+    await repos.sessions.touchDevice(target.id, lastUsedAt);
+    expect(await repos.sessions.findDeviceByTokenHash(target.tokenHash)).toEqual({
+      ...target,
+      lastUsedAt,
+      failedCount: 0,
+    });
+  });
+
+  it('grants at most the attempt budget to concurrent reservations of one device', async () => {
+    const owner = await user('c@example.com');
+    const entry = device(owner.id, new Date());
+    await repos.sessions.createDevice(entry, 10);
+    const results = await Promise.all(
+      Array.from({ length: 12 }, () => repos.sessions.reserveDeviceAttempt(entry.id, 5)),
+    );
+    expect(results.filter((value) => value !== null).sort()).toEqual([1, 2, 3, 4, 5]);
+    expect(await repos.sessions.reserveDeviceAttempt(entry.id, 5)).toBeNull();
+    // A success resets the budget; revoking removes the device.
+    await repos.sessions.touchDevice(entry.id, new Date());
+    expect(await repos.sessions.reserveDeviceAttempt(entry.id, 5)).toBe(1);
+    await repos.sessions.deleteDevice(entry.id);
+    expect(await repos.sessions.findDeviceByTokenHash(entry.tokenHash)).toBeNull();
+    expect(await repos.sessions.reserveDeviceAttempt(entry.id, 5)).toBeNull();
+    expect(await repos.sessions.reserveDeviceAttempt('not-a-uuid', 5)).toBeNull();
+  });
+
+  it('lets at most maxFailures concurrent login attempts through per lock window (SEC-05)', async () => {
+    const owner = await user('burst@example.com');
+    const now = new Date();
+    const policy = { now, maxFailures: 10, lockMs: 60_000 };
+    const results = await Promise.all(
+      Array.from({ length: 30 }, () => repos.accounts.reserveLoginAttempt(owner.id, policy)),
+    );
+    expect(results.filter(Boolean)).toHaveLength(10);
+    expect(await repos.accounts.findLocalAccountByUserId(owner.id)).toMatchObject({
+      failedLoginCount: 10,
+      lockedUntil: new Date(now.getTime() + 60_000),
+    });
+    // After the lock expires the count restarts; a success resets it.
+    const later = { ...policy, now: new Date(now.getTime() + 60_001) };
+    expect(await repos.accounts.reserveLoginAttempt(owner.id, later)).toBe(true);
+    expect(await repos.accounts.findLocalAccountByUserId(owner.id)).toMatchObject({
+      failedLoginCount: 1,
+      lockedUntil: null,
+    });
+    await repos.accounts.recordLoginSuccess(owner.id);
+    expect(await repos.accounts.findLocalAccountByUserId(owner.id)).toMatchObject({
+      failedLoginCount: 0,
+    });
+    // Unknown ids change nothing.
+    expect(await repos.accounts.reserveLoginAttempt(generateId(), policy)).toBe(false);
+    expect(await repos.accounts.reserveLoginAttempt('not-a-uuid', policy)).toBe(false);
+  });
+
+  it('deletes devices per user, on expiry and with the user', async () => {
+    const owner = await user('x@example.com');
+    const other = await user('y@example.com');
+    const reference = new Date(Date.now() + 10_000);
+    const expired = device(owner.id, new Date(), { expiresAt: reference });
+    const active = device(owner.id, new Date());
+    const foreign = device(other.id, new Date());
+    for (const entry of [expired, active, foreign]) await repos.sessions.createDevice(entry, 10);
+    await repos.sessions.deleteExpired(reference);
+    expect(await repos.sessions.findDeviceByTokenHash(expired.tokenHash)).toBeNull();
+    expect(await repos.sessions.findDeviceByTokenHash(active.tokenHash)).not.toBeNull();
+    await repos.sessions.deleteDevicesForUser(owner.id);
+    expect(await repos.sessions.findDeviceByTokenHash(active.tokenHash)).toBeNull();
+    expect(await repos.sessions.findDeviceByTokenHash(foreign.tokenHash)).not.toBeNull();
+    // ON DELETE CASCADE with the user.
+    await database.db.deleteFrom('users').where('id', '=', other.id).execute();
+    expect(await count('known_devices')).toBe(0);
   });
 });
