@@ -29,4 +29,24 @@ describe('rate limiter', () => {
     for (let index = 0; index < 50; index += 1) limiter.hit(`login-ip:10.0.0.${String(index)}`);
     expect(() => limiter.hit('login-email:victim@example.com')).toThrow(RateLimitError);
   });
+
+  it('refunds a hit of the current window only', () => {
+    let time = 0;
+    const limiter = createRateLimiter({ limit: 2, windowMs: 1000, now: () => time });
+    limiter.hit('login-ip:a');
+    limiter.refund('login-ip:a');
+    limiter.hit('login-ip:a');
+    limiter.hit('login-ip:a');
+    expect(() => limiter.hit('login-ip:a')).toThrow(RateLimitError);
+    // Refunding never goes below zero or into another window.
+    limiter.refund('login-ip:b');
+    limiter.hit('login-ip:b');
+    limiter.hit('login-ip:b');
+    expect(() => limiter.hit('login-ip:b')).toThrow(RateLimitError);
+    time = 1000;
+    limiter.refund('login-ip:a');
+    limiter.hit('login-ip:a');
+    limiter.hit('login-ip:a');
+    expect(() => limiter.hit('login-ip:a')).toThrow(RateLimitError);
+  });
 });

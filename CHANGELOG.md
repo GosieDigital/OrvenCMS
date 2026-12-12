@@ -14,6 +14,27 @@ All notable changes to this project are documented here. The format follows
   organization. A later release will refuse it (dishes `428`, content `400`); stale revisions are
   already refused (`412` / `409`). **SDK breaking change (types)**: `dishes.publish` and
   `content.entries.publish` now require `{ revision }`.
+- **SEC-05, SEC-10, login abuse (P3-09)**: someone who knows an address can no longer keep its
+  owner out by failing on purpose.
+  - A successful password sign-in sets a known-device cookie (`__Host-orven_device`, or
+    `orven_device` on local HTTP; HttpOnly, `SameSite=Strict`, 30 days). Only its SHA-256 hash is
+    stored (new table `known_devices`, migration `0008`).
+  - Attempts with a valid device cookie for that account skip the account lock and the per-IP
+    limit; such a sign-in does not lift the lock for other clients. Five wrong passwords from a device revoke it; a password change or operator reset
+    revokes all devices of the user; at most 10 devices per user are kept.
+  - Every other client keeps the full protection: 10 failed attempts per 15 minutes per IP, and the
+    15-minute lock after 10 failures. **Behaviour change**: the per-IP limit now counts failures
+    only, and the per-email limit is removed (the account lock bounds guessing).
+  - Every attempt is counted before its password is checked (per IP, per account and per device),
+    and successes are refunded, so concurrent bursts get no more password checks than serial ones.
+  - Unknown and locked addresses perform the same write as an unlocked one, and the dummy password
+    hash is computed at start-up, removing the timing differences of SEC-10.
+- **GAS-03, CNT-08, referenced deletes (P3-06, decision D7)**: deleting a dish or content entry
+  that the draft or published data of any content entry references now fails with **409** and
+  deletes nothing; remove the reference first. The check is atomic in PostgreSQL: a delete locks
+  the row before looking for references, and content saves lock the dishes and entries they
+  reference and fail with 409 if one was deleted meanwhile. **Behaviour change** for API clients
+  that deleted referenced dishes or entries.
 - **SEC-07, SEC-11, identity hardening (P3-08)**:
   - OIDC: when a token carries an `email` that is not verified, the address stored for that user
     is now cleared (it was kept before), so a stale address no longer identifies the member when

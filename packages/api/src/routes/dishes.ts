@@ -127,7 +127,8 @@ const deleteDish = createRoute({
   summary: 'Delete a dish',
   description:
     'Deletes the dish and its published snapshots. A dish that has been published also ' +
-    'requires `dish:publish`.',
+    'requires `dish:publish`. Returns 409 while the draft or published data of any content ' +
+    'entry references the dish; remove it from that content first (nothing is cascaded).',
   request: { params: DishParams, headers: DishWriteHeaders },
   responses: {
     204: { description: 'Deleted' },

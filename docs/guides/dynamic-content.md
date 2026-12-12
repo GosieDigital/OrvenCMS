@@ -116,6 +116,11 @@ page.unavailableBlocks; // blocks skipped because their type no longer exists
 A frontend renders `data` and looks up referenced records in `included`. A reference missing from
 `included` (deleted, unpublished, not visible) should be skipped, not treated as an error.
 
+Referenced dishes and entries cannot be deleted: `DELETE` answers **409** while the draft or
+published data of any entry still references them (nothing is cascaded). Remove the reference, or
+delete the referencing entry, first. Unpublishing a dish is still possible and removes it from
+delivery.
+
 See [PREVIEW_ARCHITECTURE.md](../architecture/content-engine/PREVIEW_ARCHITECTURE.md) for the
 differences between preview and delivery and the planned preview tokens.
 

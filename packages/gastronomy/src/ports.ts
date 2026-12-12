@@ -95,6 +95,13 @@ export interface DishRepository {
   update(dish: Dish, expectedRevision: number): Promise<Dish>;
   /** Saves the working copy and inserts its snapshot atomically. */
   publish(dish: Dish, version: DishVersion, expectedRevision: number): Promise<Dish>;
+  /**
+   * Deletes the dish with its snapshots when the stored revision equals
+   * `expectedRevision` (else `ConflictError`). Throws `ConflictError` while
+   * the draft or published data of any content entry references the dish (D7:
+   * no cascade); the check and the delete must be atomic against a concurrent
+   * content write that adds a reference.
+   */
   delete(organizationId: string, dishId: string, expectedRevision: number): Promise<void>;
   /** Snapshots of a dish, newest first. */
   listVersions(organizationId: string, dishId: string): Promise<DishVersion[]>;

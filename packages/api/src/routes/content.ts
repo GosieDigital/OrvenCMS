@@ -309,8 +309,11 @@ export function contentRoutes(options: ContentRouteOptions) {
         method: 'delete',
         path: '/organizations/{organizationId}/content/entries/{entryId}',
         summary: 'Delete an entry and its versions',
+        description:
+          'Returns 409 while the draft or published data of another entry references this ' +
+          'entry; remove it from that content first (nothing is cascaded).',
         request: { params: EntryParams },
-        responses: { 204: { description: 'Deleted' }, ...errorResponses },
+        responses: { 204: { description: 'Deleted' }, ...errorResponses, ...conflictResponse },
       }),
       async (c) => {
         const { entryId } = c.req.valid('param');
