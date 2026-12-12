@@ -23,13 +23,14 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check:graph": "node scripts/check-package-graph.mjs",
-    "check": "pnpm check:graph && pnpm check:images && pnpm check:actions && pnpm format:check && turbo run lint typecheck test build",
+    "check": "pnpm check:graph && pnpm check:images && pnpm check:actions && pnpm check:ruleset && pnpm format:check && turbo run lint typecheck test build",
     "db:migrate": "pnpm --filter @orven/server db:migrate",
     "db:seed": "pnpm --filter @orven/server db:seed",
     "infra:up": "docker compose -f infrastructure/development/docker-compose.yml up -d",
     "infra:down": "docker compose -f infrastructure/development/docker-compose.yml down",
     "check:images": "node --test scripts/check-image-references.test.mjs && node scripts/check-image-references.mjs",
-    "check:actions": "node --test scripts/check-actions-pinned.test.mjs && node scripts/check-actions-pinned.mjs"
+    "check:actions": "node --test scripts/check-actions-pinned.test.mjs && node scripts/check-actions-pinned.mjs",
+    "check:ruleset": "node --test scripts/check-ruleset.test.mjs && node scripts/check-ruleset.mjs"
   },
   "devDependencies": {
     "@orven/config": "workspace:*",

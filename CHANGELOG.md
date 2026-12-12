@@ -8,6 +8,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Security and reliability (production hardening Phase 3)
 
+- **D1/D2, repository protection (P3-00)**: `.github/rulesets/main.json` is the reviewed ruleset for
+  `main` (no direct or force pushes, no deletion, linear history, pull requests with resolved
+  conversations, squash only, required CI checks bound to GitHub Actions, empty bypass list).
+  `pnpm check:ruleset` (also in CI) keeps it consistent with the workflow job names and fails if a
+  protection is removed. The owner applies it and the D2 security features in GitHub settings
+  (`docs/operations/repository-settings.md`); the automation cannot write repository settings.
 - **Hono 5**: `@orven/api` now uses `hono` 5.0.1 (was 4.13.24; Hono 4 receives security fixes
   only until April 2027). The three `createMiddleware` calls, deprecated in Hono 5, are now plain
   `MiddlewareHandler` functions. Hono 5 requires Node.js 22.12 or later, which matches `engines`. No
