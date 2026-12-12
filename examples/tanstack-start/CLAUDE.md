@@ -24,8 +24,9 @@ pnpm test:e2e:connected  # opt-in: ORVEN_E2E_API_URL, ORVEN_E2E_EMAIL, ORVEN_E2E
 
 ## Rules
 
-- Two modes, chosen only by `ORVEN_SHOWCASE_MODE` on the server. Demo code paths call
-  `assertDemoMode()`. Connected code lives in `src/server/orven` and `/orven/*` routes, and goes
+- Two modes, chosen only by `ORVEN_SHOWCASE_MODE` on the server. Production refuses to start
+  without it (never default to the demo there). Demo code paths call `assertDemoMode()` first,
+  before any side effect. Connected code lives in `src/server/orven` and `/orven/*` routes, and goes
   through the per-request SDK client in `client.server.ts` (`getRequestOrvenClient()`, carrying
   the visitor's own OrvenCMS session). Never add a second HTTP client, a shared or cached
   client, or a service token. Never send the session token or CSRF token to the browser, and
