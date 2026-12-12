@@ -37,6 +37,9 @@ test('fails on expiry, missing fields, open-ended or malformed entries', () => {
     [{ ...entry(), expires: undefined }, /"expires" is required/],
     [entry({ id: 'NOT-AN-ID' }), /CVE or GHSA/],
     [entry({ purl: 'brace-expansion' }), /package URL/],
+    [entry({ purl: 'pkg:' }), /package URL/],
+    [entry({ purl: 'pkg:npm/brace-expansion' }), /versioned package URL/],
+    [entry({ purl: 'pkg:npm/brace-expansion@' }), /versioned package URL/],
     [{ ...entry(), permanent: true }, /unknown field/],
   ];
   for (const [value, expected] of cases) {

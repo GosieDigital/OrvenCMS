@@ -56,6 +56,10 @@ policy). Finding: OPS-02.
    - The job **fails on fixable HIGH and CRITICAL findings** that no exception covers.
    - A scanner error (for example the vulnerability database cannot be downloaded) also fails the
      job.
+   - So does a scan that detects too few packages (fewer than 10 Alpine or 25 Node.js packages; on
+     2026-12-12 there were 19 and 38). A broken detector would otherwise report "0
+     vulnerabilities". Raise the floors when the image grows, and lower them only in a reviewed
+     change that explains why.
    - A full JSON report covering all severities, unfixed findings and suppressed findings is
      archived.
 6. **Artifacts** (`docker-image-evidence`, kept 30 days), uploaded even when an earlier step fails:
@@ -123,8 +127,8 @@ The vulnerabilities of the Node base image as a whole (with npm) are a separate 
 Each entry needs:
 
 - `id`: the CVE or GHSA identifier;
-- `purl`: the affected package URL. The exception applies only to that package, not to the same id
-  elsewhere;
+- `purl`: the affected package URL with its version (`pkg:type/name@version`). The exception applies
+  only to that package version, not to the same id elsewhere or in a later version;
 - `image`;
 - `reason`;
 - `owner`: who is responsible;

@@ -104,7 +104,19 @@ jobs:
             --ignorefile /work/evidence/trivyignore.yaml)
           # Full report for the record: all severities, fixed and unfixed, and the
           # findings suppressed by an exception (listed separately).
-          trivy "${common[@]}" --show-suppressed --format json --output /work/evidence/trivy-report.json
+          trivy "${common[@]}" --show-suppressed --list-all-pkgs --format json \
+            --output /work/evidence/trivy-report.json
+          # Fail closed if detection breaks: a scan that finds no packages would
+          # otherwise report 0 vulnerabilities. Floors sit well below today's
+          # counts (2026-12-12: 19 Alpine packages, 38 Node.js packages).
+          report="$RUNNER_TEMP/evidence/trivy-report.json"
+          os_pkgs=$(jq '[.Results[]? | select(.Class == "os-pkgs") | .Packages // [] | length] | add // 0' "$report")
+          node_pkgs=$(jq '[.Results[]? | select(.Type == "node-pkg") | .Packages // [] | length] | add // 0' "$report")
+          echo "Trivy detected $os_pkgs OS packages and $node_pkgs Node.js packages."
+          if [ "$os_pkgs" -lt 10 ] || [ "$node_pkgs" -lt 25 ]; then
+            echo "::error::Trivy detected too few packages (OS $os_pkgs < 10 or Node.js $node_pkgs < 25); the scan cannot be trusted."
+            exit 1
+          fi
           # The gate: fails on fixable HIGH/CRITICAL not covered by an exception.
           trivy "${common[@]}" --skip-db-update --severity HIGH,CRITICAL --ignore-unfixed \
             --exit-code 1 --format table

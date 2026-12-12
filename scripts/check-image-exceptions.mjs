@@ -39,8 +39,12 @@ export function validate(document, now = new Date()) {
     if (extra.length > 0) problems.push(`${at}: unknown field(s) ${extra.join(', ')}`);
     if (typeof entry?.id === 'string' && !ID.test(entry.id))
       problems.push(`${at}: "id" must be a CVE or GHSA identifier`);
-    if (typeof entry?.purl === 'string' && !entry.purl.startsWith('pkg:'))
-      problems.push(`${at}: "purl" must be a package URL (pkg:…)`);
+    // type/name@version: an exception names one package version, never every version.
+    if (
+      typeof entry?.purl === 'string' &&
+      !/^pkg:[a-z][a-z0-9.+-]*\/[^@\s]+@[^@\s]+$/.test(entry.purl)
+    )
+      problems.push(`${at}: "purl" must be a versioned package URL (pkg:type/name@version)`);
     if (typeof entry?.expires === 'string') {
       const valid =
         /^\d{4}-\d{2}-\d{2}$/.test(entry.expires) &&
@@ -64,8 +68,8 @@ export function validate(document, now = new Date()) {
 export function toTrivyIgnore(document) {
   const quote = (value) => JSON.stringify(value);
   const lines = ['# Generated from infrastructure/docker/image-exceptions.json. Do not edit.'];
-  lines.push('vulnerabilities:');
   if (document.exceptions.length === 0) return 'vulnerabilities: []\n';
+  lines.push('vulnerabilities:');
   for (const entry of document.exceptions) {
     lines.push(`  - id: ${quote(entry.id)}`);
     lines.push('    purls:', `      - ${quote(entry.purl)}`);
