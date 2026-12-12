@@ -548,7 +548,8 @@ flip with timeouts (P3-11, D10). OrvenCMS is **not** production-ready until thos
 - **After**: a successful sign-in sets a known-device cookie (token hashed in `known_devices`,
   migration `0008`, 30 days, at most 10 per user). Attempts with a valid device of that account skip
   the account lock and the per-IP limiter; 5 wrong passwords revoke the device; password change and
-  operator reset revoke all devices. All other clients keep the per-IP limit (failures only) and
+  operator reset revoke all devices. All other clients keep the per-IP limit (reserve and refund: only failures use
+  up the budget) and
   the 10-failure / 15-minute lock. The per-email limiter is removed.
 - **Concurrency** (review finding H1): each budget is reserved before the password check in one
   atomic step (per IP: an in-process counter with a refund on success; account and device: an

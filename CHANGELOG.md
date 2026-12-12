@@ -33,8 +33,9 @@ All notable changes to this project are documented here. The format follows
     limit; such a sign-in does not lift the lock for other clients. Five wrong passwords from a device revoke it; a password change or operator reset
     revokes all devices of the user; at most 10 devices per user are kept.
   - Every other client keeps the full protection: 10 failed attempts per 15 minutes per IP, and the
-    15-minute lock after 10 failures. **Behaviour change**: the per-IP limit now counts failures
-    only, and the per-email limit is removed (the account lock bounds guessing).
+    15-minute lock after 10 failures. **Behaviour change**: a successful sign-in now gives its
+    per-IP attempt back, so only failures use up the per-IP budget (every attempt counts while it
+    is in flight), and the per-email limit is removed (the account lock bounds guessing).
   - Every attempt is counted before its password is checked (per IP, per account and per device),
     and successes are refunded, so concurrent bursts get no more password checks than serial ones.
   - Unknown and locked addresses perform the same write as an unlocked one, and the dummy password
