@@ -129,8 +129,8 @@ rule already refuses direct pushes.
   merging.
 - **The human-approval rule for a second maintainer.** It is not automatic: someone has to change
   the count in the file (section 1).
-- **Bypass by the repository owner.** The bypass list is empty, but an organization owner can still
-  edit or disable the ruleset in Settings.
+- **Ruleset edits by admins.** The bypass list is empty, but repository admins and organization
+  owners can still edit or disable the ruleset in Settings.
 
 **Import (owner action; the automation cannot write settings):**
 
@@ -192,7 +192,7 @@ Expected:
 - `rulesets` lists `main protection` with enforcement `active`.
 - `rules/branches/main` lists `deletion`, `non_fast_forward`, `required_linear_history`,
   `pull_request` and `required_status_checks`.
-- The ruleset's details (second command below) show the target `refs/heads/main`, no bypass actors,
+- The ruleset's details (the `rulesets/$ID` command above) show the target `refs/heads/main`, no bypass actors,
   and exactly the four contexts of section 2.
 - `default_workflow_permissions` is `read` and `can_approve_pull_request_reviews` is `false`.
 

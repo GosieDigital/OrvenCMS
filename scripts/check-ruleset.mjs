@@ -228,9 +228,10 @@ export function checkRuleset(ruleset, availableJobs) {
       problems.push('pull_request.allowed_merge_methods must be ["squash"]');
     if (
       !Number.isInteger(pr.required_approving_review_count) ||
-      pr.required_approving_review_count < 0
+      pr.required_approving_review_count < 0 ||
+      pr.required_approving_review_count > 10
     )
-      problems.push('pull_request.required_approving_review_count must be an integer >= 0');
+      problems.push('pull_request.required_approving_review_count must be an integer from 0 to 10');
     for (const flag of ['require_code_owner_review', 'require_last_push_approval']) {
       if (typeof pr[flag] !== 'boolean') problems.push(`pull_request.${flag} must be a boolean`);
     }

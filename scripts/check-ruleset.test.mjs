@@ -127,6 +127,14 @@ test('weakening the ruleset fails', () => {
       /required_approving_review_count/,
     ],
     [
+      (r) => {
+        const pr = r.rules.find((x) => x.type === 'pull_request').parameters;
+        pr.required_approving_review_count = 11;
+        pr.require_last_push_approval = true;
+      },
+      /required_approving_review_count/,
+    ],
+    [
       (r) =>
         (r.rules.find((x) => x.type === 'pull_request').parameters.required_approving_review_count =
           1),
