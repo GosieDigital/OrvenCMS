@@ -123,6 +123,10 @@ All notable changes to this project are documented here. The format follows
   read-only view instead of a button that the server answers with 403. The server's checks are
   unchanged. A failed access request now shows an error with Retry instead of loading forever, and
   the media upload hint no longer lists SVG, which the server refuses.
+- **Field-access regression tests (D6 follow-up)**: `field-access.test.ts` pins where field-level
+  `access` is enforced (top-level content-type and block fields on create, update and version
+  restore; publish ships the checked draft) and where it is not (inside groups, arrays and block
+  groups). Tests only; no behaviour change.
 - **Owner decision briefs**: `docs/audits/PHASE3_CONTINUATION.md` section 3 adds briefs for the
   open decisions D6, D8, D9, D10, D13 and D14 (question, current behaviour, alternatives,
   security, compatibility, effort, what is blocked). Documentation only; no decision is taken.
