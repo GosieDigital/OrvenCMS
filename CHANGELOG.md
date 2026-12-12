@@ -123,6 +123,10 @@ All notable changes to this project are documented here. The format follows
   read-only view instead of a button that the server answers with 403. The server's checks are
   unchanged. A failed access request now shows an error with Retry instead of loading forever, and
   the media upload hint no longer lists SVG, which the server refuses.
+- **Decision package**: `docs/audits/DECISION_PACKAGE.md` puts D13, D9, D10, D6, CNT-05, D14 and D8
+  in priority order by release impact, with code paths, migration risks, cost of delay and
+  acceptance criteria, and records why D12 stage 2 cannot start (stage 1 is not released).
+  Documentation only; nothing is decided.
 - **Owner decision briefs**: `docs/audits/PHASE3_CONTINUATION.md` section 3 adds briefs for the
   open decisions D6, D8, D9, D10, D13 and D14 (question, current behaviour, alternatives,
   security, compatibility, effort, what is blocked). Documentation only; no decision is taken.
