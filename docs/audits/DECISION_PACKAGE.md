@@ -15,15 +15,15 @@
 The order follows two things: what blocks a production release (execution plan section 8), and what
 other work depends on. Decision numbers do not set the order.
 
-| Priority | Decision | Blocks (release criterion)                                                                  | Recommended option (not decided)                                   | If it stays open                                                                     | Effort       |
-| -------- | -------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------ | ------------ |
-| 1        | D13      | P3-10a (criterion 6), P3-10b, P3-17                                                         | (a) two-phase tombstone                                            | A failed file delete leaves a publicly served orphan, and no release is possible     | Medium       |
-| 2        | D9       | P3-12 (criterion 7)                                                                         | (a) RPO ≤ 24 h, RTO ≤ 4 h baseline; (b) PITR as optional guidance  | No restore drill can be judged, and no release is possible                           | Small–medium |
-| 3        | D10      | P3-11 (criterion 8, through OPS-08), P3-15                                                  | (a) document proxy limits now; PostgreSQL store later              | Multi-replica per-IP limits multiply, public delivery is unthrottled, and no release | Small (a)    |
-| 4        | D6       | P3-13 (no criterion; CNT-06 becomes a blocker before any schema with nested `access` ships) | (a) reject nested `access` at registration                         | A silent authorization gap for third-party schemas                                   | Small        |
-| 5        | CNT-05   | nothing formal; allergen and price pages                                                    | Fail for `required` references, warn for optional ones (section 8) | Published pages silently miss dishes                                                 | Small–medium |
-| 6        | D14      | P3-10b apply mode (not release-blocking)                                                    | (a) report-only default, `--apply` with a grace period             | Orphans are reported but removed by hand                                             | Medium       |
-| 7        | D8       | P3-15 (not release-blocking for a single node)                                              | (a) OpenTelemetry, off by default, plus an error hook              | Logs and probes only; a blocker for hosted or cloud use                              | Medium       |
+| Priority | Decision | Blocks (release criterion)                                                                                               | Recommended option (not decided)                                   | If it stays open                                                                     | Effort       |
+| -------- | -------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------ | ------------ |
+| 1        | D13      | P3-10a (criterion 6), P3-10b, P3-17                                                                                      | (a) two-phase tombstone                                            | A failed file delete leaves a publicly served orphan, and no release is possible     | Medium       |
+| 2        | D9       | P3-12 (criterion 7)                                                                                                      | (a) RPO ≤ 24 h, RTO ≤ 4 h baseline; (b) PITR as optional guidance  | No restore drill can be judged, and no release is possible                           | Small–medium |
+| 3        | D10      | P3-11 (criterion 8, through OPS-08), P3-15                                                                               | (a) document proxy limits now; PostgreSQL store later              | Multi-replica per-IP limits multiply, public delivery is unthrottled, and no release | Small (a)    |
+| 4        | D6       | P3-13 (no criterion; in this package's assessment CNT-06 becomes a blocker before any schema with nested `access` ships) | (a) reject nested `access` at registration                         | A silent authorization gap for third-party schemas                                   | Small        |
+| 5        | CNT-05   | nothing formal; allergen and price pages                                                                                 | Fail for `required` references, warn for optional ones (section 8) | Published pages silently miss dishes                                                 | Small–medium |
+| 6        | D14      | P3-10b apply mode (not release-blocking)                                                                                 | (a) report-only default, `--apply` with a grace period             | Orphans are reported but removed by hand                                             | Medium       |
+| 7        | D8       | P3-15 (not release-blocking for a single node)                                                                           | (a) OpenTelemetry, off by default, plus an error hook              | Logs and probes only; a blocker for hosted or cloud use                              | Medium       |
 
 **Dependencies:**
 
@@ -38,7 +38,7 @@ rate-limit decision. If the owner wants it sooner, it can be split from P3-11 an
 ## 2. D13: media delete as a two-phase tombstone
 
 - **Problem:** media delete removes the database row first and the file second. If removing the file
-  fails, the client gets a 500, the row is gone, and the file is still served publicly. `/media/*`
+  fails, the client gets a 5xx error, the row is gone, and the file is still served publicly. `/media/*`
   never consults the database (MED-01).
 - **Components and code paths:**
   - `packages/content/src/service/service.ts` `media.delete` (about line 1183: `repository.delete`,
@@ -281,19 +281,21 @@ rate-limit decision. If the owner wants it sooner, it can be split from P3-11 an
   - every package is at version `0.0.1`;
   - the CHANGELOG has only an `[Unreleased]` section.
   - **Stage 1 has not been released**, so the migration window has not started.
-- **Rule (binding D12; the window length is a proposal):** stage 2 is merged no earlier than 30 days
-  after the **release** that contains stage 1, and not in the same release. Days since the merge
-  do not count.
-- **Evidence that would justify starting stage 2:**
+- **Rule:** D12 (binding) requires two stages, with stage 2 only after a migration period. The
+  period itself is a **proposal** that the owner may change (continuation section 12): no earlier
+  than 30 days after the release that contains stage 1, and not in the same release. Under that
+  proposal, days since the merge do not count.
+- **Evidence that would justify starting stage 2** (items 3 and 5 are proposed by this package):
   1. A tagged release containing stage 1, with its date, and the CHANGELOG entry naming the
      deprecation and pointing at `docs/guides/publish-revision-migration.md`.
   2. The window has elapsed since that release.
-  3. Operators' logs show no `publish without a revision is deprecated (D12)` warnings for at least
+  3. (Proposed) Operators' logs show no `publish without a revision is deprecated (D12)` warnings for at least
      the final week of the window. Alternatively, the owner accepts the remaining callers by name.
   4. The bundled admin and the SDK send the revision. Both do today, and the API and SDK tests
      cover it.
-  5. A stage 2 PR that:
+  5. (Proposed) A stage 2 PR that:
      - changes only the missing-revision case (content 400, dish 428);
      - updates the OpenAPI snapshot and the migration guide;
      - is announced in the CHANGELOG.
-- **Today:** none of 1–3 holds, so **stage 2 must not start**.
+- **Today:** under that proposal, none of items 1–3 holds, so **stage 2 should not start**. Starting
+  it earlier would need the owner to change the proposed period.
