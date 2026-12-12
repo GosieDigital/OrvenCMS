@@ -126,6 +126,11 @@ All notable changes to this project are documented here. The format follows
 - **Owner decision briefs**: `docs/audits/PHASE3_CONTINUATION.md` section 3 adds briefs for the
   open decisions D6, D8, D9, D10, D13 and D14 (question, current behaviour, alternatives,
   security, compatibility, effort, what is blocked). Documentation only; no decision is taken.
+- **PR ledger and audit reconciliation**: `PHASE3_CONTINUATION.md` section 2 lists PRs #22–#34
+  in merge order (approved head, squash commit and CI, all read from GitHub), including the
+  cancelled `main` runs. It records that no PR has a GitHub review. The register records OPS-15 as
+  not yet addressed and the P3-03b squash commit. The roadmap no longer says the Docker image is
+  untested in CI, and it lists the field-access, media-delete and D12 limits.
 
 ### Security and reliability (production hardening Phase 2)
 
