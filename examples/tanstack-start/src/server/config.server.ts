@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { parseTrustedProxies, TrustedProxyConfigError } from './client-ip.server';
+import type { TrustedProxies } from './client-ip.server';
 
 /**
  * Trusted server configuration. The data source is chosen here, from the process environment,
@@ -26,10 +28,13 @@ export type ShowcaseConfig =
        */
       cookieSecure: boolean;
       /**
-       * The showcase runs behind one trusted reverse proxy: take the client address from the
-       * right-most `X-Forwarded-For` entry (the proxy's), as OrvenCMS does.
+       * Reverse proxies whose `X-Forwarded-For` the showcase reads (`ORVEN_SHOWCASE_TRUSTED_PROXIES`,
+       * IP addresses and CIDR ranges). Empty: the visitor is the socket peer and the header is
+       * ignored. See `client-ip.server.ts`.
        */
-      trustProxy: boolean;
+      trustedProxies: TrustedProxies;
+      /** The per-visitor sign-in pre-limit (S2): failed attempts allowed per window. */
+      signInLimit: { limit: number; windowMs: number };
       /** Organization to open when the visitor has not chosen one. */
       defaultOrganizationId: string | undefined;
       /** Content locale. Defaults to the organization's default locale. */
@@ -69,11 +74,36 @@ const connectedSchema = z.object({
       .enum(['true', 'false'], { error: 'ORVEN_SHOWCASE_COOKIE_SECURE must be true or false.' })
       .default('true'),
   ),
+  // Replaced by the explicit allowlist. `false` (the old default) is still accepted; `true`
+  // trusted any peer's header and is refused rather than silently reinterpreted.
   ORVEN_SHOWCASE_TRUST_PROXY: z.preprocess(
     blankToUndefined,
     z
-      .enum(['true', 'false'], { error: 'ORVEN_SHOWCASE_TRUST_PROXY must be true or false.' })
-      .default('false'),
+      .literal('false', {
+        error:
+          'ORVEN_SHOWCASE_TRUST_PROXY is no longer supported. List your reverse proxies in ' +
+          'ORVEN_SHOWCASE_TRUSTED_PROXIES (IP addresses or CIDR ranges) instead.',
+      })
+      .optional(),
+  ),
+  ORVEN_SHOWCASE_TRUSTED_PROXIES: z.preprocess(blankToUndefined, z.string().max(4096).optional()),
+  ORVEN_SHOWCASE_SIGNIN_LIMIT: z.preprocess(
+    blankToUndefined,
+    z.coerce
+      .number({ error: 'ORVEN_SHOWCASE_SIGNIN_LIMIT must be a whole number from 1 to 1000.' })
+      .int({ error: 'ORVEN_SHOWCASE_SIGNIN_LIMIT must be a whole number from 1 to 1000.' })
+      .min(1, { error: 'ORVEN_SHOWCASE_SIGNIN_LIMIT must be a whole number from 1 to 1000.' })
+      .max(1000, { error: 'ORVEN_SHOWCASE_SIGNIN_LIMIT must be a whole number from 1 to 1000.' })
+      .default(5),
+  ),
+  ORVEN_SHOWCASE_SIGNIN_WINDOW_SECONDS: z.preprocess(
+    blankToUndefined,
+    z.coerce
+      .number({ error: 'ORVEN_SHOWCASE_SIGNIN_WINDOW_SECONDS must be 60 to 86400 seconds.' })
+      .int({ error: 'ORVEN_SHOWCASE_SIGNIN_WINDOW_SECONDS must be 60 to 86400 seconds.' })
+      .min(60, { error: 'ORVEN_SHOWCASE_SIGNIN_WINDOW_SECONDS must be 60 to 86400 seconds.' })
+      .max(86_400, { error: 'ORVEN_SHOWCASE_SIGNIN_WINDOW_SECONDS must be 60 to 86400 seconds.' })
+      .default(900),
   ),
   ORVEN_ORGANIZATION_ID: z.preprocess(
     blankToUndefined,
@@ -107,11 +137,27 @@ export function loadShowcaseConfig(env: Record<string, string | undefined>): Sho
       'ORVEN_SHOWCASE_COOKIE_SECURE must not be false in production (HTTPS is required).',
     ]);
   }
+  let trustedProxies: TrustedProxies;
+  try {
+    trustedProxies = parseTrustedProxies(
+      (parsed.data.ORVEN_SHOWCASE_TRUSTED_PROXIES ?? '')
+        .split(',')
+        .map((entry) => entry.trim())
+        .filter((entry) => entry !== ''),
+    );
+  } catch (error) {
+    if (!(error instanceof TrustedProxyConfigError)) throw error;
+    throw new ConfigurationError([`ORVEN_SHOWCASE_TRUSTED_PROXIES: ${error.message}`]);
+  }
   return {
     mode: 'connected',
     apiUrl: parsed.data.ORVEN_API_URL.replace(/\/+$/, ''),
     cookieSecure,
-    trustProxy: parsed.data.ORVEN_SHOWCASE_TRUST_PROXY === 'true',
+    trustedProxies,
+    signInLimit: {
+      limit: parsed.data.ORVEN_SHOWCASE_SIGNIN_LIMIT,
+      windowMs: parsed.data.ORVEN_SHOWCASE_SIGNIN_WINDOW_SECONDS * 1000,
+    },
     defaultOrganizationId: parsed.data.ORVEN_ORGANIZATION_ID,
     locale: parsed.data.ORVEN_LOCALE,
   };

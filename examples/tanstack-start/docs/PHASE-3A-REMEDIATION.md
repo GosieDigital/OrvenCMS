@@ -9,17 +9,17 @@ approval before implementation.
 
 ## Summary
 
-| Risk                         | Severity | Showcase fix                                     | Upstream fix                                     |
-| ---------------------------- | -------- | ------------------------------------------------ | ------------------------------------------------ |
-| Shared login budget (F1)     | High     | S2 per-visitor pre-limit; deployment docs (done) | U1 trusted-proxy list                            |
-| Targeted lockout (F2, F9)    | Medium   | S1 keep the known-device cookie (**done**)       | none needed beyond #26                           |
-| Token replay                 | Medium   | none that changes who can replay                 | U2 user-visible session list and revoke          |
-| Lost edits on expiry (F5)    | Medium   | S4 in-place re-sign-in (**done**); S3 declined   | U3 idle deadline in the session response         |
-| Cookie integrity / tabs (F7) | Medium   | S5 per-tab organization, S6 (**done**)           | none                                             |
-| Stale cache across tabs (F8) | Low      | S7 tab user check and broadcast (**done**)       | none                                             |
-| CSRF default fragility       | Low      | S8 explicit middleware and E2E (**done**)        | none                                             |
-| Framing                      | Low      | S9 `frame-ancestors 'none'` (**done**)           | none                                             |
-| Cloud mode / OIDC            | Gap      | S10 after U4 only                                | U4 authorization-code flow for BFF clients (ADR) |
+| Risk                         | Severity | Showcase fix                                   | Upstream fix                                     |
+| ---------------------------- | -------- | ---------------------------------------------- | ------------------------------------------------ |
+| Shared login budget (F1)     | High     | S2 pre-limit, showcase allowlist (**done**)    | U1 (#48), D10 store (#49): open PRs              |
+| Targeted lockout (F2, F9)    | Medium   | S1 keep the known-device cookie (**done**)     | none needed beyond #26                           |
+| Token replay                 | Medium   | none that changes who can replay               | U2 user-visible session list and revoke          |
+| Lost edits on expiry (F5)    | Medium   | S4 in-place re-sign-in (**done**); S3 declined | U3 idle deadline in the session response         |
+| Cookie integrity / tabs (F7) | Medium   | S5 per-tab organization, S6 (**done**)         | none                                             |
+| Stale cache across tabs (F8) | Low      | S7 tab user check and broadcast (**done**)     | none                                             |
+| CSRF default fragility       | Low      | S8 explicit middleware and E2E (**done**)      | none                                             |
+| Framing                      | Low      | S9 `frame-ancestors 'none'` (**done**)         | none                                             |
+| Cloud mode / OIDC            | Gap      | S10 after U4 only                              | U4 authorization-code flow for BFF clients (ADR) |
 
 Suggested order: S8, S9 (small, protective); S5, S3 (data loss and wrong-target writes);
 U1 with S2; S1 after its ADR; S4, S7; U2, U3; U4 as its own phase.
@@ -51,15 +51,21 @@ not a session, but it widens what the showcase stores, so the ADR has to say so.
 
 ADR: [`ADR-0002-KNOWN-DEVICE.md`](ADR-0002-KNOWN-DEVICE.md) (accepted in Phase 3A.2).
 
-### S2. Per-visitor pre-limit in the showcase (F1)
+### S2. Per-visitor pre-limit in the showcase (F1). Done in Phase 3A.2
 
-Behind its own proxy the showcase knows the visitor's address even when OrvenCMS does not. A
-small in-memory limiter (failures per visitor address, for example 20 in 15 minutes) in the
-sign-in server function stops one visitor from exhausting the shared OrvenCMS bucket. It is per
-process, like the OrvenCMS limiter, so it is a mitigation, not a guarantee. Off unless
-`ORVEN_SHOWCASE_TRUST_PROXY=true` (otherwise every visitor has the same address).
+The sign-in server function reserves one attempt per visitor address before calling OrvenCMS
+and gives it back on success (`src/server/orven/signin-limit.server.ts`). Default: 5 failures
+per 15 minutes (`ORVEN_SHOWCASE_SIGNIN_LIMIT`, `ORVEN_SHOWCASE_SIGNIN_WINDOW_SECONDS`). The
+address comes from the showcase's own trusted-proxy allowlist
+(`ORVEN_SHOWCASE_TRUSTED_PROXIES`, `src/server/client-ip.server.ts`, the U1 rule), which
+replaced `ORVEN_SHOWCASE_TRUST_PROXY` (`true` is now refused). It is keyed by address, never by
+a cookie, so deleting cookies or restarting the browser does not reset it. Unknown addresses
+share one bucket; a full table sends new visitors to one overflow bucket. Refusals are logged
+without the address. It is per process, an extra layer in front of OrvenCMS's limits, not a
+replacement. Tests: unit (resolver, limiter, config), connected E2E on React and Redact, and
+mutation checks.
 
-Supported topologies and per-process limits: [`DEPLOYMENT.md`](DEPLOYMENT.md).
+Layers and topologies: [`DEPLOYMENT.md`](DEPLOYMENT.md#sign-in-limits-the-layers).
 
 ### S3. Rescue unsaved drafts (F5). Declined in Phase 3A.1
 
@@ -140,16 +146,15 @@ OrvenCMS).
 
 ## Upstream work (OrvenCMS)
 
-### U1. Trusted proxy list (F1)
+### U1. Trusted proxy list (F1). Implemented upstream in an open PR
 
-Replace the boolean `ORVEN_TRUST_PROXY` with a list of trusted proxy CIDRs
-(`ORVEN_TRUSTED_PROXIES`), and walk `X-Forwarded-For` from the right, skipping trusted hops.
-That handles CDN plus proxy, and refuses forged entries from untrusted peers. Keep the boolean as
-a deprecated alias for one release. The showcase would then use the same rule for its own
-`ORVEN_SHOWCASE_TRUST_PROXY`. A shared limiter store (ARC-08) is separate work.
+Accepted by the owner in Phase 3A.2 and implemented in OrvenCMS as `ORVEN_TRUSTED_PROXIES`
+(core ADR 0018, GosieDigital/OrvenCMS#48, **not merged**). There is no deprecated alias:
+`ORVEN_TRUST_PROXY=true` is refused, because it trusts any peer. The showcase uses the same rule
+for `ORVEN_SHOWCASE_TRUSTED_PROXIES` (S2). The shared limiter store (ARC-08, D10) is core ADR
+0019, GosieDigital/OrvenCMS#49, also **not merged**.
 
-Why it matters for the showcase's topologies:
-[`DEPLOYMENT.md`](DEPLOYMENT.md#upstream-proposal-u1-trusted-proxy-list).
+Topologies: [`DEPLOYMENT.md`](DEPLOYMENT.md).
 
 ### U2. Session list and revoke for users
 

@@ -98,11 +98,14 @@ itself all fall back to `/`.
 
 ### Configuration
 
-| Variable                       | Default   | Meaning                                                                                                                    |
-| ------------------------------ | --------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `ORVEN_SHOWCASE_COOKIE_SECURE` | `true`    | `false` drops `Secure` and the `__Host-` prefix, for plain HTTP on a host other than localhost. Refused in production.     |
-| `ORVEN_SHOWCASE_TRUST_PROXY`   | `false`   | `true` takes the visitor's address from the right-most `X-Forwarded-For` entry. Only behind a proxy that sets that header. |
-| `ORVEN_TOKEN`                  | (removed) | Setting it is a configuration error. Connected mode has no shared identity.                                                |
+| Variable                               | Default   | Meaning                                                                                                                                   |
+| -------------------------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `ORVEN_SHOWCASE_COOKIE_SECURE`         | `true`    | `false` drops `Secure` and the `__Host-` prefix, for plain HTTP on a host other than localhost. Refused in production.                    |
+| `ORVEN_SHOWCASE_TRUSTED_PROXIES`       | empty     | Reverse proxies (IP addresses, CIDR ranges) whose `X-Forwarded-For` is read, walked from the right. `/0` and invalid entries are refused. |
+| `ORVEN_SHOWCASE_TRUST_PROXY`           | (removed) | `true` is refused: list the proxies in `ORVEN_SHOWCASE_TRUSTED_PROXIES`. `false` is accepted and does nothing.                            |
+| `ORVEN_SHOWCASE_SIGNIN_LIMIT`          | `5`       | Failed sign-ins per visitor address and window before the showcase stops calling OrvenCMS (1 to 1000).                                    |
+| `ORVEN_SHOWCASE_SIGNIN_WINDOW_SECONDS` | `900`     | The pre-limit window (60 to 86400 seconds).                                                                                               |
+| `ORVEN_TOKEN`                          | (removed) | Setting it is a configuration error. Connected mode has no shared identity.                                                               |
 
 Browsers treat `http://localhost` as a secure context, so the default `Secure` cookie works in
 local development without HTTPS.

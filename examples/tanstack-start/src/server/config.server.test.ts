@@ -31,20 +31,22 @@ describe('loadShowcaseConfig', () => {
   });
 
   it('parses a connected configuration with secure cookies by default', () => {
-    expect(
-      connected({
-        ORVEN_API_URL: 'https://cms.example.com/',
-        ORVEN_ORGANIZATION_ID: '01a26785-a149-7410-bb02-cf760e78d3a2',
-        ORVEN_LOCALE: 'en-GB',
-      }),
-    ).toEqual({
+    const config = connected({
+      ORVEN_API_URL: 'https://cms.example.com/',
+      ORVEN_ORGANIZATION_ID: '01a26785-a149-7410-bb02-cf760e78d3a2',
+      ORVEN_LOCALE: 'en-GB',
+    });
+    expect(config).toMatchObject({
       mode: 'connected',
       apiUrl: 'https://cms.example.com',
       cookieSecure: true,
-      trustProxy: false,
+      signInLimit: { limit: 5, windowMs: 900_000 },
       defaultOrganizationId: '01a26785-a149-7410-bb02-cf760e78d3a2',
       locale: 'en-GB',
     });
+    // No proxy is trusted unless listed.
+    if (config.mode !== 'connected') throw new Error('expected connected mode');
+    expect(config.trustedProxies.entries).toEqual([]);
   });
 
   it('treats blank optional values as absent', () => {
@@ -90,10 +92,62 @@ describe('loadShowcaseConfig', () => {
     ).toEqual(['ORVEN_SHOWCASE_COOKIE_SECURE must be true or false.']);
   });
 
-  it('parses the trusted proxy flag', () => {
+  it('parses the trusted proxy allowlist', () => {
+    const config = connected({
+      ORVEN_API_URL: 'https://x.test',
+      ORVEN_SHOWCASE_TRUSTED_PROXIES: ' 127.0.0.1, ::1 ,10.0.0.0/8',
+    });
+    if (config.mode !== 'connected') throw new Error('expected connected mode');
+    expect(config.trustedProxies.entries).toEqual(['127.0.0.1/32', '::1/128', '10.0.0.0/8']);
+  });
+
+  it('refuses invalid or trust-everything proxy entries, naming the variable', () => {
+    for (const value of ['10.0.0.0/0', 'proxy.internal', '10.0.0.1:80', '10.0.0.0/33']) {
+      const problems = problemsOf(() =>
+        connected({ ORVEN_API_URL: 'https://x.test', ORVEN_SHOWCASE_TRUSTED_PROXIES: value }),
+      );
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toMatch(/^ORVEN_SHOWCASE_TRUSTED_PROXIES: invalid trusted proxy/);
+    }
+  });
+
+  it('refuses ORVEN_SHOWCASE_TRUST_PROXY=true instead of trusting every peer', () => {
     expect(
-      connected({ ORVEN_API_URL: 'https://x.test', ORVEN_SHOWCASE_TRUST_PROXY: 'true' }),
-    ).toMatchObject({ trustProxy: true });
+      problemsOf(() =>
+        connected({ ORVEN_API_URL: 'https://x.test', ORVEN_SHOWCASE_TRUST_PROXY: 'true' }),
+      ),
+    ).toEqual([
+      'ORVEN_SHOWCASE_TRUST_PROXY is no longer supported. List your reverse proxies in ' +
+        'ORVEN_SHOWCASE_TRUSTED_PROXIES (IP addresses or CIDR ranges) instead.',
+    ]);
+    // The old default stays harmless.
+    expect(
+      connected({ ORVEN_API_URL: 'https://x.test', ORVEN_SHOWCASE_TRUST_PROXY: 'false' }),
+    ).toMatchObject({ mode: 'connected' });
+  });
+
+  it('parses the sign-in pre-limit and refuses values outside the bounds', () => {
+    expect(
+      connected({
+        ORVEN_API_URL: 'https://x.test',
+        ORVEN_SHOWCASE_SIGNIN_LIMIT: '20',
+        ORVEN_SHOWCASE_SIGNIN_WINDOW_SECONDS: '60',
+      }),
+    ).toMatchObject({ signInLimit: { limit: 20, windowMs: 60_000 } });
+    for (const [name, value] of [
+      ['ORVEN_SHOWCASE_SIGNIN_LIMIT', '0'],
+      ['ORVEN_SHOWCASE_SIGNIN_LIMIT', '1001'],
+      ['ORVEN_SHOWCASE_SIGNIN_LIMIT', '2.5'],
+      ['ORVEN_SHOWCASE_SIGNIN_LIMIT', 'unlimited'],
+      ['ORVEN_SHOWCASE_SIGNIN_WINDOW_SECONDS', '59'],
+      ['ORVEN_SHOWCASE_SIGNIN_WINDOW_SECONDS', '86401'],
+    ] as const) {
+      const problems = problemsOf(() =>
+        connected({ ORVEN_API_URL: 'https://x.test', [name]: value }),
+      );
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toContain(name);
+    }
   });
 
   it('reports every problem and refuses an API URL that ends in /v1', () => {
