@@ -80,9 +80,7 @@ function SignInPage() {
           <CardTitle>
             <h1>Sign in to OrvenCMS</h1>
           </CardTitle>
-          <CardDescription>
-            Use your OrvenCMS account on <span className="font-mono">{status.apiHost}</span>.
-          </CardDescription>
+          <CardDescription>Use your OrvenCMS account.</CardDescription>
         </CardHeader>
         <form
           noValidate

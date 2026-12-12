@@ -170,7 +170,6 @@ export const signInSearchSchema = z.object({
 
 /** What the sign-in page needs to know about the OrvenCMS server. */
 export interface SignInStatus {
-  apiHost: string;
   /** False on cloud deployments (OIDC only) and when setup is still open. */
   passwordLogin: boolean;
   setupAvailable: boolean;
