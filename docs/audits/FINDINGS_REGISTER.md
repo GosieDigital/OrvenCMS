@@ -912,8 +912,11 @@ over HTTP`); `tests/integration/src/tenancy.test.ts` (`GAS-02: …`, real server
   repository locks the dish (`FOR UPDATE`) before looking for references, and every content write
   locks the dishes it references (`FOR KEY SHARE`) and fails with 409 if one is gone, so a reference
   added concurrently is never lost. Verified by `referenced-delete.integration.test.ts` (held-lock
-  interleavings both ways, 25-round save/delete races, lock removal makes 4 tests fail), the API
-  test and the real-server `tenancy.test.ts` (409 until the page is deleted). Not covered: stored
+  interleavings both ways, 25-round save/delete races; removing any one of the three locks fails at
+  least one test, as the independent review re-checked), the content service test that every write
+  path (create, save, publish, restore, shared-field sync) passes its references to the repository
+  (dropping them at any of the five call sites fails it), the API test and the real-server
+  `tenancy.test.ts` (409 until the page is deleted). Not covered: stored
   versions of entries are not searched (restoring such a version fails validation instead), and
   unpublishing a referenced dish still drops it from delivery (CNT-05, P3-16).
 

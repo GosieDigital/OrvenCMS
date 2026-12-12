@@ -11,6 +11,9 @@ All notable changes to this project are documented here. The format follows
 - **Owner decision briefs**: `docs/audits/PHASE3_CONTINUATION.md` section 3 adds briefs for the
   open decisions D6, D8, D9, D10, D13 and D14 (question, current behaviour, alternatives,
   security, compatibility, effort, what is blocked). Documentation only; no decision is taken.
+- **P3-06 follow-up (tests only)**: a content service test now fails if any entry write path
+  stops passing the references of its data to the repository, which would silently disable the
+  D7 locks. The in-memory content repository records its writes (`writes`) for such checks.
 - **CNT-10, publishing names the reviewed revision (D12, stage 1)**: publishing a dish without
   `If-Match`, or a content entry without `revision` in the body, still works but is **deprecated**:
   the response carries a `Deprecation` header (RFC 9745) and the server logs one warning per
