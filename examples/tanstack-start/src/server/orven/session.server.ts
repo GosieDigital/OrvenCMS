@@ -133,3 +133,130 @@ export function readOrganizationPreference(policy: CookiePolicy): string | undef
 export function writeOrganizationPreference(policy: CookiePolicy, organizationId: string): void {
   setCookie(organizationCookieName(policy), organizationId, cookieAttributes(policy));
 }
+
+/*
+ * Known device (ADR-0002, accepted). OrvenCMS marks a browser that signed in successfully as a
+ * known device: its sign-ins skip the account lock and the per-IP limit, and the password is
+ * still checked. The showcase keeps the API's device token in its own cookie and forwards it on
+ * sign-in only. OrvenCMS issues, validates, expires and revokes it; the showcase decides nothing.
+ */
+
+/** The OrvenCMS device cookie names (`packages/api`): secure and local-HTTP variants. */
+export const API_DEVICE_COOKIES = ['__Host-orven_device', 'orven_device'] as const;
+export type ApiDeviceCookie = (typeof API_DEVICE_COOKIES)[number];
+
+/** The showcase's device cookie; `__Host-` binds it to this origin over HTTPS. */
+export const DEVICE_COOKIE = {
+  secure: '__Host-orven_showcase_device',
+  insecure: 'orven_showcase_device',
+};
+
+/**
+ * Upper bound on how long the showcase keeps a device token, whatever the API says. OrvenCMS
+ * devices live 30 days (`DEVICE_POLICY.ttlMs`); a longer expiry would be a parsing error.
+ */
+export const MAX_DEVICE_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
+
+export interface StoredDevice {
+  /** Which OrvenCMS cookie name the API issued, so it is forwarded under that name. */
+  apiCookie: ApiDeviceCookie;
+  /** The OrvenCMS device token. A credential: never logged, never sent to the browser's JS. */
+  token: string;
+}
+
+/** `v1.<h|p>.<token>`: no account, no user id, nothing but the opaque token. */
+const DEVICE_VALUE = new RegExp(`^v1\\.(h|p)\\.(${TOKEN})$`);
+
+export function encodeDevice(device: StoredDevice): string {
+  return `v1.${device.apiCookie === '__Host-orven_device' ? 'h' : 'p'}.${device.token}`;
+}
+
+/** Parses the cookie value; anything malformed counts as "no device". */
+export function decodeDevice(value: string | undefined): StoredDevice | undefined {
+  const match = value === undefined ? null : DEVICE_VALUE.exec(value);
+  const token = match?.[2];
+  if (!match || token === undefined) return undefined;
+  return { apiCookie: match[1] === 'h' ? '__Host-orven_device' : 'orven_device', token };
+}
+
+/**
+ * Finds the device cookie in the login response's `Set-Cookie` headers and its expiry. Only a
+ * value with a valid token and a future expiry no later than {@link MAX_DEVICE_LIFETIME_MS} is
+ * accepted: without a known end, the showcase could outlive the API's device.
+ */
+export function extractApiDevice(
+  setCookies: readonly string[],
+  now: Date = new Date(),
+): { device: StoredDevice; expiresAt: Date } | undefined {
+  for (const header of setCookies) {
+    const [pair, ...attributes] = header.split(';');
+    const separator = pair?.indexOf('=') ?? -1;
+    if (pair === undefined || separator < 1) continue;
+    const name = pair.slice(0, separator).trim();
+    const value = pair.slice(separator + 1).trim();
+    const apiCookie = API_DEVICE_COOKIES.find((candidate) => candidate === name);
+    if (!apiCookie || !new RegExp(`^${TOKEN}$`).test(value)) continue;
+    const expiresAt = cookieExpiry(attributes, now);
+    if (
+      expiresAt === undefined ||
+      expiresAt.getTime() <= now.getTime() ||
+      expiresAt.getTime() > now.getTime() + MAX_DEVICE_LIFETIME_MS
+    ) {
+      continue;
+    }
+    return { device: { apiCookie, token: value }, expiresAt };
+  }
+  return undefined;
+}
+
+/** The earlier of `Max-Age` and `Expires` (RFC 6265: `Max-Age` wins; the earlier is stricter). */
+function cookieExpiry(attributes: readonly string[], now: Date): Date | undefined {
+  let expires: Date | undefined;
+  let maxAge: Date | undefined;
+  for (const attribute of attributes) {
+    const separator = attribute.indexOf('=');
+    if (separator < 0) continue;
+    const key = attribute.slice(0, separator).trim().toLowerCase();
+    const value = attribute.slice(separator + 1).trim();
+    if (key === 'expires') {
+      const parsed = new Date(value);
+      if (!Number.isNaN(parsed.getTime())) expires = parsed;
+    } else if (key === 'max-age' && /^-?\d{1,10}$/.test(value)) {
+      maxAge = new Date(now.getTime() + Number(value) * 1000);
+    }
+  }
+  if (expires && maxAge) return expires < maxAge ? expires : maxAge;
+  return maxAge ?? expires;
+}
+
+export const deviceCookieName = (policy: CookiePolicy) =>
+  policy.cookieSecure ? DEVICE_COOKIE.secure : DEVICE_COOKIE.insecure;
+
+/**
+ * `SameSite=Strict`: only the sign-in server function reads it, always a same-origin POST.
+ * `Expires` is the API's: the cookie never outlives the OrvenCMS device.
+ */
+export const deviceCookieAttributes = (policy: CookiePolicy, expiresAt?: Date) =>
+  ({
+    httpOnly: true,
+    secure: policy.cookieSecure,
+    sameSite: 'strict',
+    path: '/',
+    ...(expiresAt && { expires: expiresAt }),
+  }) as const;
+
+export function readDevice(policy: CookiePolicy): StoredDevice | undefined {
+  return decodeDevice(getCookie(deviceCookieName(policy)));
+}
+
+export function writeDevice(policy: CookiePolicy, device: StoredDevice, expiresAt: Date): void {
+  setCookie(
+    deviceCookieName(policy),
+    encodeDevice(device),
+    deviceCookieAttributes(policy, expiresAt),
+  );
+}
+
+export function clearDevice(policy: CookiePolicy): void {
+  deleteCookie(deviceCookieName(policy), deviceCookieAttributes(policy));
+}

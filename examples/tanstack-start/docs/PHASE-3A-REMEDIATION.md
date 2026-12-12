@@ -12,7 +12,7 @@ approval before implementation.
 | Risk                         | Severity | Showcase fix                                     | Upstream fix                                     |
 | ---------------------------- | -------- | ------------------------------------------------ | ------------------------------------------------ |
 | Shared login budget (F1)     | High     | S2 per-visitor pre-limit; deployment docs (done) | U1 trusted-proxy list                            |
-| Targeted lockout (F2, F9)    | Medium   | S1 keep the known-device cookie (**ADR**)        | none needed beyond #26                           |
+| Targeted lockout (F2, F9)    | Medium   | S1 keep the known-device cookie (**done**)       | none needed beyond #26                           |
 | Token replay                 | Medium   | none that changes who can replay                 | U2 user-visible session list and revoke          |
 | Lost edits on expiry (F5)    | Medium   | S4 in-place re-sign-in (**done**); S3 declined   | U3 idle deadline in the session response         |
 | Cookie integrity / tabs (F7) | Medium   | S5 per-tab organization, S6 (**done**)           | none                                             |
@@ -26,7 +26,12 @@ U1 with S2; S1 after its ADR; S4, S7; U2, U3; U4 as its own phase.
 
 ## Showcase fixes
 
-### S1. Keep the OrvenCMS known-device cookie (F2, F9). ADR
+### S1. Keep the OrvenCMS known-device cookie (F2, F9). Done in Phase 3A.2
+
+Implemented as decided in [`ADR-0002-KNOWN-DEVICE.md`](ADR-0002-KNOWN-DEVICE.md) (accepted, with
+binding properties). Differences from the plan below: `SameSite=Strict` (not Lax), and the
+cookie is deleted when a successful sign-in returns no device (OrvenCMS never signals a
+revocation). The original plan:
 
 Since #26, OrvenCMS exempts a browser that signed in before from the account lock and the per-IP
 limit. The showcase discards the device cookie from the login response, so its users are always
@@ -44,7 +49,7 @@ limit. The showcase discards the device cookie from the login response, so its u
 ADR: it adds a second long-lived credential in the browser. It is per account and per browser,
 not a session, but it widens what the showcase stores, so the ADR has to say so.
 
-Proposed ADR: [`ADR-0002-KNOWN-DEVICE.md`](ADR-0002-KNOWN-DEVICE.md) (needs owner approval).
+ADR: [`ADR-0002-KNOWN-DEVICE.md`](ADR-0002-KNOWN-DEVICE.md) (accepted in Phase 3A.2).
 
 ### S2. Per-visitor pre-limit in the showcase (F1)
 

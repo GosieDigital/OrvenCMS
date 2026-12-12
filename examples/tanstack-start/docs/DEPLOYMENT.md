@@ -82,7 +82,9 @@ as secure, so the default `Secure` cookie works without HTTPS.
 | Several OrvenCMS processes                                         | per-IP budget multiplies by the number of processes                          |
 
 A shared bucket means one person guessing passwords blocks sign-in for every showcase user
-until the window passes (F1). A spoofable bucket means a guesser rotates addresses and is
+until the window passes (F1). Since Phase 3A.2 the showcase forwards the OrvenCMS known-device
+cookie (ADR-0002), so users signing in again from a browser they used before are exempt from the
+per-IP limit and the account lock, in every topology. New browsers are not. A spoofable bucket means a guesser rotates addresses and is
 limited only by the account lock. In both cases the account lock (10 failures, 15 minutes per
 account) still applies, because it lives in PostgreSQL.
 

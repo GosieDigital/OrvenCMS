@@ -1,7 +1,7 @@
 # ADR (showcase) 0002: keep and forward the OrvenCMS known-device cookie
 
-- **Status:** Proposed. Not implemented. Needs owner approval before any code changes
-  (remediation S1 in `PHASE-3A-REMEDIATION.md`).
+- **Status:** Accepted. Explicitly approved by the owner in Phase 3A.2 (2026-12-12), with
+  the binding properties below. Implemented (remediation S1 in `PHASE-3A-REMEDIATION.md`).
 - **Amends:** `PHASE-3A-ADR.md` (option D, "Custody"): the showcase would store a second
   credential next to the session cookie.
 - **Sources:** OrvenCMS `main` after #26 (P3-09, SEC-05) and #33. File references below are to
@@ -137,7 +137,7 @@ store it in its own showcase cookie. Forward it only to `POST /v1/auth/login`.
 - **A device-revoke endpoint** for users ("forget this browser") would help both the admin and the
   showcase. Listed as an open question, not a precondition.
 
-## Decision (proposed)
+## Decision
 
 Option (b). The showcase stores the OrvenCMS device token in `__Host-orven_showcase_device`
 (`HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`, the API's expiry) and forwards it only on
@@ -152,6 +152,23 @@ Guard rails, which the implementation must keep:
    only the one token it holds.
 5. **Not a trusted-device bypass:** the showcase never uses the device to skip sign-in, extend a
    session, or authorize anything.
+
+### Binding properties (owner approval, Phase 3A.2)
+
+The approval makes these mandatory. Each one, and how it is held:
+
+| #   | Property                                              | How the implementation holds it                                                                                                                                                                | Evidence                                                                                                                    |
+| --- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Never outlive the API expiry                          | `Expires` is the API cookie's (earlier of `Expires` and `Max-Age`); a cookie without an expiry, already expired, or more than 30 days ahead is not stored; a later sign-in never extends it    | `session.server.test.ts` (expiry parsing, refusal); `auth.server.test.ts` and live (same expiry on re-use); E2E (≤ 30 days) |
+| 2   | Only OrvenCMS can revoke                              | The showcase keeps no device state and never decides validity; a revoked token is ignored by the API and replaced on the next success                                                          | `auth.server.test.ts` and live (revoked after 5 failures, expired)                                                          |
+| 3   | Never replaces password authentication                | The device is only an extra cookie on `POST /v1/auth/login`; the password is always sent and checked by the API                                                                                | `auth.server.test.ts` and live (known device + wrong password refused)                                                      |
+| 4   | Never authorizes another account                      | The API ignores a device of another account; the showcase forwards only the one it holds                                                                                                       | `auth.server.test.ts` and live (wrong account)                                                                              |
+| 5   | Never skips sign-in                                   | No code path reads the device except the sign-in server function                                                                                                                               | E2E (device present, session gone → sign-in page)                                                                           |
+| 6   | Never extends or restores a session                   | Never sent on session, organization, content, media or logout calls                                                                                                                            | `auth.server.test.ts` (fetch spy on later calls); E2E                                                                       |
+| 7   | Not an authorization credential                       | Not part of `StoredSession`; the per-request client never sees it                                                                                                                              | Code structure (`signIn` is the only reader); unit forwarding test                                                          |
+| 8   | No sensitive account information exposed              | Value `v1.<h\|p>.<token>`: an opaque token, no user id, email or account data; HttpOnly, never in responses, storage or logs                                                                   | `session.server.test.ts` (format); E2E (not in `document.cookie`, storage, HTML); log spy                                   |
+| 9   | Not accepted from untrusted client-controlled sources | Read only from the showcase's own HttpOnly, `__Host-`, SameSite=Strict cookie and parsed strictly; never from headers, query, body or JavaScript; the server function refuses cross-site calls | `session.server.test.ts` (malformed, tampered); E2E (tampered, malformed, cross-site replay 403)                            |
+| 10  | Must not weaken lockout                               | Exemptions are exactly OrvenCMS's (#26), unchanged; the showcase forwards what a browser talking to the API directly would                                                                     | Live (fresh browser still locked; device revoked after 5 failures)                                                          |
 
 ## Consequences
 
@@ -180,12 +197,12 @@ Guard rails, which the implementation must keep:
 - **E2E:** cookie flags (`HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`, `__Host-` prefix,
   expiry about 30 days); the value never appears in `document.cookie`, storage or responses.
 
-## Open questions for the owner
+## Owner decisions on the former open questions
 
-1. Approve option (b) and the extra long-lived credential on the showcase origin?
-2. `SameSite=Strict` (proposed) or `Lax` like the session cookie?
-3. Offer "Sign out and forget this browser", which also deletes the device cookie? Without an API
-   endpoint it forgets only locally; the row stays valid until expiry.
-4. Ask upstream for a user-facing device list and revoke endpoint (alongside U2)?
-5. Keep one device cookie per browser (proposed), or one per account for shared machines? One per
-   account would store several credentials and is not proposed.
+1. Option (b) and the extra long-lived credential: **approved**.
+2. `SameSite`: **Strict** (as approved).
+3. "Sign out and forget this browser": **not implemented**. It would forget only locally; the row
+   stays valid in OrvenCMS. Tracked with the upstream proposal U2 (session and device list with
+   revoke).
+4. Upstream device list and revoke: part of the U2 proposal (`PHASE-3A-REMEDIATION.md`).
+5. One device cookie per browser: **kept** (as OrvenCMS does).

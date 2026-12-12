@@ -3,9 +3,9 @@
  * These prove the showcase's handling of OrvenCMS's responses, not a live server.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { ALICE, createFakeOrven } from '../../test/fake-orven';
+import { ALICE, FAKE_LOCKOUT, VICTOR, createFakeOrven } from '../../test/fake-orven';
 import { buildOrvenClient } from './client.server';
-import { isSessionEnded, signIn, signOut } from './auth.server';
+import { isSessionEnded, signIn, signOut, syncDeviceAfterSignIn } from './auth.server';
 
 const API = 'https://cms.example.test';
 const credentials = { email: ALICE.email, password: ALICE.password };
@@ -189,5 +189,200 @@ describe('signOut', () => {
       outcome: 'unconfirmed',
     });
     expect(fake.sessions.has(result.session.token)).toBe(true);
+  });
+});
+
+describe('known device (ADR-0002)', () => {
+  const wrong = { ...credentials, password: 'wrong password!!' };
+  const victor = { email: VICTOR.email, password: VICTOR.password };
+
+  async function lock(fake: ReturnType<typeof createFakeOrven>, email = ALICE.email) {
+    for (let index = 0; index < FAKE_LOCKOUT.maxFailures; index += 1) {
+      await signIn({ apiUrl: API }, { email, password: 'wrong password!!' }, { fetch: fake.fetch });
+    }
+  }
+
+  async function knownDevice(fake: ReturnType<typeof createFakeOrven>) {
+    const first = await signIn({ apiUrl: API }, credentials, { fetch: fake.fetch });
+    if (!first.ok || !first.device) throw new Error('no device issued');
+    return first.device;
+  }
+
+  it('keeps the device OrvenCMS issues on the first sign-in, with its expiry', async () => {
+    for (const secureCookies of [false, true]) {
+      const fake = createFakeOrven({ secureCookies });
+      const issued = await knownDevice(fake);
+      expect(issued.device.apiCookie).toBe(fake.deviceCookieName);
+      expect(fake.devices.get(issued.device.token)?.userId).toBe(ALICE.id);
+      const days = (issued.expiresAt.getTime() - Date.now()) / 86_400_000;
+      expect(days).toBeGreaterThan(29.9);
+      expect(days).toBeLessThanOrEqual(30);
+    }
+  });
+
+  it('sends the device only on the sign-in request, under the API cookie name', async () => {
+    const fake = createFakeOrven();
+    const { device } = await knownDevice(fake);
+    fake.calls.length = 0;
+    const second = await signIn({ apiUrl: API }, credentials, { fetch: fake.fetch, device });
+    if (!second.ok) throw new Error(second.message);
+    expect(fake.calls).toHaveLength(1);
+    expect(fake.calls[0]).toMatchObject({
+      path: '/v1/auth/login',
+      cookie: `orven_device=${device.token}`,
+    });
+    // Every later request carries the session only.
+    const client = buildOrvenClient(
+      { apiUrl: API },
+      { session: second.session, fetch: fake.fetch },
+    );
+    await client.auth.session();
+    await client.organizations.list();
+    await signOut({ apiUrl: API }, second.session, { fetch: fake.fetch });
+    for (const call of fake.calls.slice(1)) {
+      expect(call.cookie).toBe(`orven_session=${second.session.token}`);
+      expect(call.cookie).not.toContain(device.token);
+    }
+  });
+
+  it('signs in from the known device while the account is locked for everyone else', async () => {
+    const fake = createFakeOrven();
+    const { device } = await knownDevice(fake);
+    await lock(fake);
+    expect(await signIn({ apiUrl: API }, credentials, { fetch: fake.fetch })).toMatchObject({
+      ok: false,
+      code: 'unauthorized',
+    });
+    const known = await signIn({ apiUrl: API }, credentials, { fetch: fake.fetch, device });
+    expect(known.ok).toBe(true);
+  });
+
+  it('never skips the password: a known device with a wrong password is refused', async () => {
+    const fake = createFakeOrven();
+    const { device } = await knownDevice(fake);
+    expect(await signIn({ apiUrl: API }, wrong, { fetch: fake.fetch, device })).toMatchObject({
+      ok: false,
+      code: 'unauthorized',
+    });
+  });
+
+  it('keeps the expiry: a later sign-in returns the same device, not a longer one', async () => {
+    const fake = createFakeOrven();
+    const first = await knownDevice(fake);
+    const again = await signIn({ apiUrl: API }, credentials, {
+      fetch: fake.fetch,
+      device: first.device,
+    });
+    expect(again.ok && again.device).toEqual(first);
+  });
+
+  it('does not help another account (wrong account)', async () => {
+    const fake = createFakeOrven();
+    const { device } = await knownDevice(fake);
+    await lock(fake, VICTOR.email);
+    const result = await signIn({ apiUrl: API }, victor, { fetch: fake.fetch, device });
+    expect(result).toMatchObject({ ok: false, code: 'unauthorized' });
+  });
+
+  it('gives a tampered or unknown device nothing', async () => {
+    const fake = createFakeOrven();
+    const { device } = await knownDevice(fake);
+    await lock(fake);
+    const tampered = { ...device, token: `${device.token.slice(0, -2)}xx` };
+    const result = await signIn({ apiUrl: API }, credentials, {
+      fetch: fake.fetch,
+      device: tampered,
+    });
+    expect(result).toMatchObject({ ok: false, code: 'unauthorized' });
+  });
+
+  it('stops working once OrvenCMS revoked it (5 wrong passwords from the device)', async () => {
+    const fake = createFakeOrven();
+    const { device } = await knownDevice(fake);
+    for (let index = 0; index < FAKE_LOCKOUT.deviceMaxFailures; index += 1) {
+      await signIn({ apiUrl: API }, wrong, { fetch: fake.fetch, device });
+    }
+    expect(fake.devices.has(device.token)).toBe(false);
+    await lock(fake);
+    expect(await signIn({ apiUrl: API }, credentials, { fetch: fake.fetch, device })).toMatchObject(
+      { ok: false, code: 'unauthorized' },
+    );
+  });
+
+  it('stops working once it expired on the server', async () => {
+    const fake = createFakeOrven();
+    const { device } = await knownDevice(fake);
+    const stored = fake.devices.get(device.token);
+    if (stored) stored.expiresAt = new Date(Date.now() - 1000);
+    await lock(fake);
+    expect(await signIn({ apiUrl: API }, credentials, { fetch: fake.fetch, device })).toMatchObject(
+      { ok: false, code: 'unauthorized' },
+    );
+  });
+
+  it('reports no device when OrvenCMS sets none', async () => {
+    const fake = createFakeOrven({ deviceCookies: false });
+    const result = await signIn({ apiUrl: API }, credentials, { fetch: fake.fetch });
+    expect(result.ok && result.device).toBeNull();
+  });
+
+  it('never logs the device token', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const fake = createFakeOrven();
+    const { device } = await knownDevice(fake);
+    await signIn({ apiUrl: API }, wrong, { fetch: fake.fetch, device });
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(device.token);
+    warn.mockRestore();
+  });
+});
+
+describe('device cookie lifecycle (ADR-0002)', () => {
+  function recorder() {
+    const actions: string[] = [];
+    return {
+      actions,
+      cookie: {
+        write: (device: { token: string }, expiresAt: Date) =>
+          actions.push(`write:${device.token}:${expiresAt.toISOString()}`),
+        clear: () => actions.push('clear'),
+      },
+    };
+  }
+
+  it('stores a new device, replaces an old one, and keeps the API expiry', async () => {
+    const fake = createFakeOrven();
+    const { actions, cookie } = recorder();
+    const result = await signIn({ apiUrl: API }, credentials, { fetch: fake.fetch });
+    syncDeviceAfterSignIn(result, cookie);
+    if (!result.ok || !result.device) throw new Error('no device');
+    expect(actions).toEqual([
+      `write:${result.device.device.token}:${result.device.expiresAt.toISOString()}`,
+    ]);
+  });
+
+  it('forgets the stored device when a successful sign-in sets none', async () => {
+    const fake = createFakeOrven({ deviceCookies: false });
+    const { actions, cookie } = recorder();
+    syncDeviceAfterSignIn(
+      await signIn({ apiUrl: API }, credentials, { fetch: fake.fetch }),
+      cookie,
+    );
+    expect(actions).toEqual(['clear']);
+  });
+
+  it('leaves the device alone after a failed sign-in', async () => {
+    const fake = createFakeOrven();
+    const { actions, cookie } = recorder();
+    syncDeviceAfterSignIn(
+      await signIn({ apiUrl: API }, { ...credentials, password: 'nope' }, { fetch: fake.fetch }),
+      cookie,
+    );
+    syncDeviceAfterSignIn(
+      await signIn({ apiUrl: API }, credentials, {
+        fetch: createFakeOrven({ offline: true }).fetch,
+      }),
+      cookie,
+    );
+    expect(actions).toEqual([]);
   });
 });
