@@ -101,10 +101,15 @@ local development without HTTPS.
   that password sign-in is not available. OIDC sign-in needs OrvenCMS to offer an
   authorization-code flow first. Building one in the showcase would make it a second
   authentication system, which the ADR rejects.
-- **Rate limits by address.** OrvenCMS limits logins per client IP. It sees each visitor's
-  address only when `ORVEN_TRUST_PROXY=true` is set on OrvenCMS, because the showcase forwards
-  that address in `X-Forwarded-For`. Without it, every visitor shares the showcase server's
-  login budget.
+- **Rate limits by address.** OrvenCMS counts failed logins per client IP. It sees each
+  visitor's address in exactly one setup (see the deployment matrix in `SECURITY.md`). In
+  every other setup all visitors share one budget.
+- **No known-device exemption.** Since OrvenCMS #26, a browser that signed in before keeps a
+  device cookie that exempts it from the account lock. The showcase neither stores nor forwards
+  that cookie, so a locked account stays locked for showcase users. Fix planned in
+  `PHASE-3A-REMEDIATION.md` (S1).
+- **Sign-out can be unconfirmed.** If OrvenCMS cannot be reached, the showcase clears its
+  cookie and tells the user that the OrvenCMS session stays valid until it expires.
 - **The OrvenCMS token is inside the showcase cookie.** The cookie is HttpOnly and bound to the
   origin by `__Host-`. Anyone who controls the showcase server could still replay a token until
   OrvenCMS expires or revokes it. The token is not encrypted: that would add key management

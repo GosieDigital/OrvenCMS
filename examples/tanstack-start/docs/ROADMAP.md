@@ -61,7 +61,9 @@ removed); the SDK README's `entries.create` example fixed.
 
 1. **Phase 3B: connected editor depth.** Version history and restore (`versions`, `restore`), draft
    preview through `previewToken` and `delivery.preview`, fields of `page` and `event`, and
-   abortable requests (`AbortSignal` through server functions).
+   abortable requests (`AbortSignal` through server functions), and axe-core checks. Plan:
+   `PHASE-3B-PLAN.md`. Before the editors grow, the save-related fixes from
+   `PHASE-3A-REMEDIATION.md` (expected-organization guard, draft rescue).
 2. **Scheduled publishing as a job.** Replace lazy promotion with a job runner, so publishing
    triggers webhooks and cache purges on time.
 3. **Production serving.** The Nitro plugin for a Node or container build, health checks, and
