@@ -29,9 +29,9 @@ Nothing on this page has been applied until the read-back in section 4 confirms 
 The full read-back and the 23-point matrix are in section 17 of
 `docs/audits/PHASE3_CONTINUATION.md`. Sections 15 and 16 there keep the earlier reads.
 
-- **Active:** ruleset `main protection` (id `29368260`, created 2026-12-12T15:32:59Z by the owner)
-  targets `refs/heads/main`, has no bypass actors, and enforces the five rules and four required
-  checks of section 2. `main` reports `protected: true`.
+- **Active:** ruleset `main protection` (id `29368260`, created 2026-12-12T15:32:59Z; by the
+  owner, per the owner's report) targets `refs/heads/main`, has no bypass actors, and enforces the
+  five rules and four required checks of section 2. `main` reports `protected: true`.
   - It replaces ruleset `29363877`, which now answers 404. The two configurations are identical.
   - It is the only ruleset on the repository, so nothing overlaps.
   - It equals `.github/rulesets/main.json`, including

@@ -929,8 +929,9 @@ allowed verification and documentation only.
 
 ### Ruleset: replaced, identical configuration
 
-- **Live ruleset:** exactly one, `main protection`, id **`29368260`**, `active`, `source_type:
-Repository`. The owner created it at 2026-12-12T15:32:59.072Z. No organization ruleset applies,
+- **Live ruleset:** exactly one, `main protection`, id **`29368260`**, `active`, source type
+  `Repository`. It was created at 2026-12-12T15:32:59.072Z (`created_at`), by the owner per the
+  owner's report; the API does not name the creator. No organization ruleset applies,
   so nothing overlaps or conflicts.
 - **Previous ruleset `29363877`:** `GET rulesets/29363877` answers 404, so it was removed. The new
   ruleset's name, target, enforcement, bypass list and rules are identical to the last read of
