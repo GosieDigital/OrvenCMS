@@ -412,8 +412,10 @@ export function createFakeOrven(options: FakeOrvenOptions = {}) {
         action === '/publish'
           ? {
               ...entry,
+              // Publishing is a write: it advances the revision, like the real API (DB-01).
+              revision: entry.revision + 1,
               status: 'published' as const,
-              publishedRevision: entry.revision,
+              publishedRevision: entry.revision + 1,
               publishedAt: new Date().toISOString(),
               hasUnpublishedChanges: false,
             }

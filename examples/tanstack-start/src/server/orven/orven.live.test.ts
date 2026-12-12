@@ -76,10 +76,10 @@ describe.skipIf(!enabled)('live OrvenCMS sign-in', () => {
 
     // Unsafe requests need the session's CSRF token: a forged one cannot even log out.
     const forged = { ...result.session, csrfToken: 'x'.repeat(43) };
-    expect(await signOut(config, forged)).toEqual({ revoked: false });
+    expect(await signOut(config, forged)).toEqual({ outcome: 'unconfirmed' });
     expect((await client.auth.session()).user.id).toBe(result.user.id);
 
-    expect(await signOut(config, result.session)).toEqual({ revoked: true });
+    expect(await signOut(config, result.session)).toEqual({ outcome: 'revoked' });
     const after = await client.auth.session().catch((caught: unknown) => caught);
     expect(isSessionEnded(after)).toBe(true);
   });
@@ -174,7 +174,18 @@ describe.skipIf(!enabled)('live OrvenCMS content', () => {
       draft: { title: 'Live suite post (edited)', slug },
     });
     if (!published.ok) throw new Error(`${published.code}: ${published.message}`);
-    expect(published.entry.entry).toMatchObject({ status: 'published', revision: 2 });
+    // The save makes revision 2; publishing is a write too and makes revision 3 (DB-01).
+    expect(published.entry.entry).toMatchObject({
+      status: 'published',
+      revision: 3,
+      publishedRevision: 3,
+    });
+    // Publishing from the list names the revision the user saw; an older one is refused.
+    expect(await changeEntry(ctx, { id: entryId, action: 'publish', revision: 2 })).toMatchObject({
+      ok: false,
+      code: 'conflict',
+      message: expect.stringContaining('Someone else changed'),
+    });
 
     // The body survived the basics save, and round-trips to the same Markdown.
     const reloaded = await getEntry(ctx, entryId);

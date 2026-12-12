@@ -200,7 +200,13 @@ describe('content', () => {
     });
     expect(result.ok).toBe(true);
     const saved = fake.entries.get(created.entry.id);
-    expect(saved).toMatchObject({ title: 'Spring menu 2026', revision: 2, status: 'published' });
+    // Save → revision 2; publish of revision 2 → revision 3 (the API's DB-01 behaviour).
+    expect(saved).toMatchObject({
+      title: 'Spring menu 2026',
+      revision: 3,
+      publishedRevision: 3,
+      status: 'published',
+    });
     expect(saved?.data.related).toEqual([{ id: 'other' }]);
     expect(saved?.data.seo).toEqual({ metaTitle: 'Spring' });
     const publish = fake.calls.find((call) => call.path.endsWith('/publish'));
