@@ -12,6 +12,15 @@ All notable changes to this project are documented here. The format follows
   references it adds, and publishing only those that are not live yet. A brand or location editor
   can now edit an entry that an owner linked to media or entries outside their scope; references
   they add are still checked against what they can read.
+- **P3-06 follow-up (tests only)**: a content service test now fails if any entry write path
+  stops passing the references of its data to the repository, which would silently disable the
+  D7 locks. The in-memory content repository records its writes (`writes`) for such checks.
+- **CNT-10, publishing names the reviewed revision (D12, stage 1)**: publishing a dish without
+  `If-Match`, or a content entry without `revision` in the body, still works but is **deprecated**:
+  the response carries a `Deprecation` header (RFC 9745) and the server logs one warning per
+  organization. A later release will refuse it (dishes `428`, content `400`); stale revisions are
+  already refused (`412` / `409`). **SDK breaking change (types)**: `dishes.publish` and
+  `content.entries.publish` now require `{ revision }`.
 - **SEC-05, SEC-10, login abuse (P3-09)**: someone who knows an address can no longer keep its
   owner out by failing on purpose.
   - A successful password sign-in sets a known-device cookie (`__Host-orven_device`, or

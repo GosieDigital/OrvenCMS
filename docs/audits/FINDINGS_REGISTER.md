@@ -92,8 +92,9 @@ test shows that the original behaviour is no longer possible; each record has th
 | ARC-07 | Partially fixed (P3-14: committed OpenAPI snapshot)             | `f550fd5` |
 | OPS-02 | Partially resolved (P3-03b: Docker CI job; not yet required)    | P3-03b    |
 | DOC-03 | Partially resolved (P3-03b: evidence generated in CI)           | P3-03b    |
-| SEC-05 | Mitigated (P3-09: known-device exemption, failures-only IP)     | P3-09     |
-| SEC-10 | Mitigated (P3-09: equal failure writes, dummy hash at start-up) | P3-09     |
+| CNT-10 | Partially resolved (D12 stage 1: deprecation signal, SDK)       | D12-1     |
+| SEC-05 | Mitigated (P3-09: known-device exemption, failures-only IP)     | `2f3800c` |
+| SEC-10 | Mitigated (P3-09: equal failure writes, dummy hash at start-up) | `2f3800c` |
 | GAS-03 | Resolved (P3-06, D7: referenced dish delete refused, 409)       | `0f890e3` |
 | CNT-08 | Partially resolved (P3-06, D7: referenced entry delete refused) | `0f890e3` |
 | CNT-04 | Partially resolved (P3-16a: only new references checked)        | P3-16a    |
@@ -798,6 +799,12 @@ FROM`. FK-side indexes remain open.
   currently is, bypassing the stale-draft check. The admin always sends it.
 - **Evidence**: R (`probe.mts` step 9).
 - **Remediation**: require it on the API. **Blocker**: No. · **Prior**: L12 (part).
+- **Status (D12 stage 1)**: Partially resolved. Publishing without a revision (content body
+  `revision`, dish `If-Match`) still works but is deprecated: the response carries a `Deprecation`
+  header (RFC 9745) and the server logs one warning per organization and kind; the SDK requires the
+  revision; the admin already sends it. A stale revision is refused (content 409, dish 412),
+  including under concurrent publishes (API and real-server tests). Stage 2 (content 400, dish
+  428 when missing) follows after the migration window (`PHASE3_CONTINUATION.md` section 12).
 
 #### CNT-11 · Informational · content
 
@@ -914,8 +921,11 @@ over HTTP`); `tests/integration/src/tenancy.test.ts` (`GAS-02: …`, real server
   repository locks the dish (`FOR UPDATE`) before looking for references, and every content write
   locks the dishes it references (`FOR KEY SHARE`) and fails with 409 if one is gone, so a reference
   added concurrently is never lost. Verified by `referenced-delete.integration.test.ts` (held-lock
-  interleavings both ways, 25-round save/delete races, lock removal makes 4 tests fail), the API
-  test and the real-server `tenancy.test.ts` (409 until the page is deleted). Not covered: stored
+  interleavings both ways, 25-round save/delete races; removing any one of the three locks fails at
+  least one test, as the independent review re-checked), the content service test that every write
+  path (create, save, publish, restore, shared-field sync) passes its references to the repository
+  (dropping them at any of the five call sites fails it), the API test and the real-server
+  `tenancy.test.ts` (409 until the page is deleted). Not covered: stored
   versions of entries are not searched (restoring such a version fails validation instead), and
   unpublishing a referenced dish still drops it from delivery (CNT-05, P3-16).
 
