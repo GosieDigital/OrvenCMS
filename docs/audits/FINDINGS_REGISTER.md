@@ -720,12 +720,15 @@ FROM`. FK-side indexes remain open.
 - **Blocker**: No (significant UX blocker; fix before onboarding brand roles). · **Prior**: M9.
 - **Status (P3-16a)**: Partially resolved. A save or restore checks only references that the
   stored draft does not already contain, and a publish only those that are not live yet; a
-  reference counts as known only with the same target, id and allowed content types. A brand
+  reference counts as known only with the same target, id and allowed content types, and known entry
+  references are still held to their field's current content-type rule. A brand
   editor can therefore edit an entry an owner linked to organization-wide media, while every
   reference they add is still checked against their read scope (`service.test.ts`, "unchanged
   references (CNT-04)"; each test fails without the change). Still open: the first publication by a
   scoped publisher checks all its references against the publisher's read scope, and publish does
-  not check references in published mode (CNT-05, owner decision on fail versus warn).
+  not check references in published mode (CNT-05, owner decision on fail versus warn). A media
+  reference left dangling by the non-transactional media delete (DB-04, D13) is no longer reported
+  by the next save.
 
 #### CNT-05 · Medium · content / gastronomy
 

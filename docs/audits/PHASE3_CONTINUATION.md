@@ -40,7 +40,7 @@ register); those are different decisions.
 | P3-03b | OPS-02, DOC-03                                          | Completed (`78350dc`); a required check once the owner imports the ruleset                                                                                           | P3-02      | D3, D4, D15 (decided) |
 | P3-04  | OPS-09                                                  | Completed (`856792c`)                                                                                                                                                | —          | —                     |
 | P3-05a | DB-01                                                   | Completed (`43ca2fc`)                                                                                                                                                | —          | —                     |
-| P3-05b | CNT-10                                                  | Stage 1 in review (deprecation signal, SDK, docs, tests; section 12); stage 2 after the migration window                                                             | P3-05a     | D12                   |
+| P3-05b | CNT-10                                                  | Stage 1 completed (`29f6094`: deprecation signal, SDK, docs, tests; section 12); stage 2 after the migration window                                                  | P3-05a     | D12                   |
 | P3-06  | GAS-03, CNT-08 (CNT-04, CNT-05 later)                   | Completed (`0f890e3`): referenced dish/entry delete → 409, no cascade, row-lock protocol (see section 11)                                                            | —          | D7 (decided)          |
 | P3-07  | ADM-04, ADM-05, ADM-06                                  | Completed (`985d094`); residual gap (section 6) closed by server-computed dish capabilities (P3-07b, `621456e`)                                                      | —          | —                     |
 | P3-08  | SEC-07, SEC-11, SEC-16 (part)                           | Completed (`ad2e1bb`): unverified IdP email cleared, reserved issuer refused, local tokens capped at 7 days                                                          | —          | —                     |
@@ -439,10 +439,16 @@ flip with timeouts (P3-11, D10). OrvenCMS is **not** production-ready until thos
   checks the references that the published data does not contain. A reference is known when target,
   id and allowed content types match, so moving an id into a field with a stricter content-type rule
   is checked again.
+- **Content-type rules** (review L1 on PR #32): known entry references are still checked against
+  their field's current `contentTypes`, reading the referenced entries organization-wide, so a schema
+  release that narrows a field is enforced on the next save or publish.
 - **Why skipping known references is safe**: each was checked when it was added, in the scope of
   whoever added it. Existence is still guaranteed: deleting a referenced dish or entry is refused,
   and a write whose referenced dish or entry is gone fails with 409 (D7 locks); media delete refuses
-  referenced assets.
+  referenced assets. Media is the exception: its delete checks references outside a transaction
+  (DB-04, decision D13), so a reference added during a media delete can leave a dangling media
+  reference. Before this change the next save reported it; now it stays until the data changes, and
+  delivery omits the missing asset.
 - **Not changed**: create checks every reference. The first publication checks every reference
   against the publisher's read scope, so a brand manager cannot be the first to publish an entry
   that an owner linked to organization-wide media. Shared-field sync copies values without a
@@ -453,7 +459,8 @@ flip with timeouts (P3-11, D10). OrvenCMS is **not** production-ready until thos
 - **Tests**: `service.test.ts` "unchanged references (CNT-04)": editor saves around an unreadable
   reference; an added, swapped or re-added reference is still refused; republish after the first
   publication; restore with and without the reference in the draft; an id moved into a stricter
-  field is refused. Each fails without the change.
+  field is refused; a stored reference that a narrowed schema no longer allows is refused. Each
+  fails without the change.
 - **Compatibility**: no API, schema or migration change; some requests that failed with 400
   (validation failed) now succeed.
 - **Rollback**: revert the PR.

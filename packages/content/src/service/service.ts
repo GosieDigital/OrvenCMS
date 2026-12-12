@@ -547,6 +547,47 @@ export function createContentService(deps: ContentServiceDependencies) {
     if (issues.length > 0) throw new ValidationError('Invalid references', issues);
   };
 
+  /**
+   * Checks the references that `stored` does not contain like new ones (CNT-04). Known entry
+   * references are still held to their field's current content-type rule, which a schema change
+   * may have narrowed; that check reads the referenced entries in the whole organization, so it
+   * reveals nothing about records outside the editor's scope beyond "not allowed here".
+   */
+  const assertChangedReferences = async (
+    tenant: TenantContext,
+    references: readonly ContentReference[],
+    stored: readonly ContentReference[],
+    locale: string,
+  ) => {
+    const added = newReferences(references, stored);
+    await assertReferencesExist(tenant, added, locale);
+    const addedSet = new Set(added);
+    const typed = references.filter(
+      (reference) =>
+        !addedSet.has(reference) && reference.target === 'entry' && reference.contentTypes,
+    );
+    if (typed.length === 0) return;
+    const records = new Map(
+      (
+        await entries.findByIds(tenant.organizationId, [
+          ...new Set(typed.map((reference) => reference.id)),
+        ])
+      ).map((record) => [record.id, record]),
+    );
+    const issues: ValidationIssue[] = [];
+    for (const reference of typed) {
+      const record = records.get(reference.id);
+      // A deleted entry is refused by the repository's locks (D7), not here.
+      if (record && !reference.contentTypes?.includes(record.contentType)) {
+        issues.push({
+          path: reference.path,
+          message: 'Referenced entry has a content type that is not allowed',
+        });
+      }
+    }
+    if (issues.length > 0) throw new ValidationError('Invalid references', issues);
+  };
+
   const collectReferences = (contentType: string, data: JsonObject, template: string | null) =>
     registry.validateEntry(contentType, data, { mode: 'draft', template }).references;
 
@@ -780,12 +821,10 @@ export function createContentService(deps: ContentServiceDependencies) {
         template,
       });
       checkFineGrainedAccess(tenant, entry.contentType, scope, entry.data, result.data);
-      await assertReferencesExist(
+      await assertChangedReferences(
         tenant,
-        newReferences(
-          result.references,
-          collectReferences(entry.contentType, entry.data, entry.template),
-        ),
+        result.references,
+        collectReferences(entry.contentType, entry.data, entry.template),
         entry.locale,
       );
       const updated = await entries.update(
@@ -828,14 +867,12 @@ export function createContentService(deps: ContentServiceDependencies) {
       });
       // Only references that are not live yet are checked: the publisher is not blocked by what
       // already is (CNT-04).
-      await assertReferencesExist(
+      await assertChangedReferences(
         tenant,
-        newReferences(
-          result.references,
-          entry.publishedData === null
-            ? []
-            : collectReferences(entry.contentType, entry.publishedData, entry.publishedTemplate),
-        ),
+        result.references,
+        entry.publishedData === null
+          ? []
+          : collectReferences(entry.contentType, entry.publishedData, entry.publishedTemplate),
         entry.locale,
       );
       const timestamp = now();
@@ -939,12 +976,10 @@ export function createContentService(deps: ContentServiceDependencies) {
         template: version.template,
       });
       checkFineGrainedAccess(tenant, entry.contentType, scope, entry.data, result.data);
-      await assertReferencesExist(
+      await assertChangedReferences(
         tenant,
-        newReferences(
-          result.references,
-          collectReferences(entry.contentType, entry.data, entry.template),
-        ),
+        result.references,
+        collectReferences(entry.contentType, entry.data, entry.template),
         entry.locale,
       );
       return entries.update(

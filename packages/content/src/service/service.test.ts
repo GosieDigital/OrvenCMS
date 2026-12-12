@@ -79,7 +79,14 @@ async function seededMedia() {
   };
 }
 
-function setup() {
+function setup(
+  options: {
+    /** Share the stored entries with another setup (for schema-change tests). */
+    entries?: ReturnType<typeof createInMemoryContentEntryRepository>;
+    /** Content types allowed in `readingList.posts`. */
+    postTypes?: string[];
+  } = {},
+) {
   const builder = createSchemaRegistry()
     .registerReferenceTarget({ name: 'dish', label: 'Dish' })
     .use(coreContentModule)
@@ -161,13 +168,13 @@ function setup() {
           name: 'posts',
           type: 'relationship',
           target: 'entry',
-          contentTypes: ['blogPost'],
+          contentTypes: options.postTypes ?? ['blogPost'],
           multiple: true,
         },
       ],
     });
   const registry = builder.seal();
-  const entries = createInMemoryContentEntryRepository();
+  const entries = options.entries ?? createInMemoryContentEntryRepository();
   const media = { repository: createInMemoryMediaRepository(), store: createInMemoryMediaStore() };
   const service = createContentService({
     registry,
@@ -961,6 +968,30 @@ describe('media', () => {
           revision: list.revision,
           data: { anything: [{ id: page.id }], posts: [{ id: page.id }] },
         })
+        .catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(ValidationError);
+      expect((error as ValidationError).issues).toContainEqual(
+        expect.objectContaining({
+          message: 'Referenced entry has a content type that is not allowed',
+        }),
+      );
+    });
+
+    it('holds known entry references to a content-type rule that a schema change narrowed', async () => {
+      const before = setup({ postTypes: ['blogPost', 'page'] });
+      const owner = tenant('owner', organizationScope(ORG_A));
+      const page = await before.service.entries.create(owner, pageInput({ slug: 'about' }));
+      const list = await before.service.entries.create(owner, {
+        contentType: 'readingList',
+        locale: 'en',
+        title: 'Reading',
+        slug: 'reading',
+        data: { posts: [{ id: page.id }] },
+      });
+      // A release narrows the field to blog posts; the stored reference is now invalid.
+      const after = setup({ entries: before.entries });
+      const error = await after.service.entries
+        .update(owner, list.id, { revision: list.revision, title: 'Renamed' })
         .catch((caught: unknown) => caught);
       expect(error).toBeInstanceOf(ValidationError);
       expect((error as ValidationError).issues).toContainEqual(
