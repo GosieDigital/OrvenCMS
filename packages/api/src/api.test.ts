@@ -65,6 +65,7 @@ function setup(
     .use(gastronomyContentModule)
     .seal();
   const entries = createInMemoryContentEntryRepository();
+  store.useContentReferences((organizationId, id) => entries.referencesId(organizationId, id));
   const mediaStore = createInMemoryMediaStore();
   const media = { repository: createInMemoryMediaRepository(), store: mediaStore };
   const content = createContentService({
@@ -713,6 +714,45 @@ describe('content over HTTP', () => {
     ).json()) as DishDto;
     return { ...context, organization, base, brand, location, dish, draftDish };
   }
+
+  it('answers 409 when deleting a dish or entry that content references (D7)', async () => {
+    const { request, base, brand, draftDish } = await installedWithDish();
+    const created = await request('POST', `${base}/content/entries`, 'alice', {
+      contentType: 'page',
+      locale: 'en',
+      title: 'Menu',
+      slug: 'menu',
+      brandId: brand.id,
+      data: {
+        layout: [
+          {
+            id: 'dishes-1',
+            type: 'featured-dishes',
+            version: 1,
+            data: { dishes: [{ id: draftDish.id }] },
+          },
+        ],
+      },
+    });
+    expect(created.status).toBe(201);
+    const entry = (await created.json()) as { id: string; revision: number };
+    const refused = await request('DELETE', `${base}/dishes/${draftDish.id}`, 'alice', undefined, {
+      'if-match': `"${String(draftDish.revision)}"`,
+    });
+    expect(refused.status).toBe(409);
+    expect(((await refused.json()) as Problem).detail).toBe(
+      'This dish is used by content; remove it from the content first',
+    );
+    expect((await request('GET', `${base}/dishes/${draftDish.id}`, 'alice')).status).toBe(200);
+    // Deleting the page removes the reference; then the dish can go.
+    expect((await request('DELETE', `${base}/content/entries/${entry.id}`, 'alice')).status).toBe(
+      204,
+    );
+    const deleted = await request('DELETE', `${base}/dishes/${draftDish.id}`, 'alice', undefined, {
+      'if-match': `"${String(draftDish.revision)}"`,
+    });
+    expect(deleted.status).toBe(204);
+  });
 
   it('builds, previews, publishes and delivers a dynamic page with resolved references', async () => {
     const { request, organization, base, brand, location, dish, draftDish, app } =

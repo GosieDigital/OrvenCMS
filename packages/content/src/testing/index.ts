@@ -6,10 +6,15 @@ import type {
   ContentEntryVersion,
   ContentPage,
   ContentPageRequest,
+  EntryReference,
   MediaAsset,
   MediaRepository,
   MediaStore,
 } from '../service/ports.js';
+
+/** Same wording as the PostgreSQL repository. */
+const ENTRY_IN_USE = 'This entry is used by other content; remove it from that content first';
+const REFERENCE_GONE = 'A referenced record was deleted; reload and retry';
 
 /**
  * In-memory implementations of the content ports for unit tests. They enforce
@@ -67,6 +72,19 @@ export function createInMemoryContentEntryRepository(): ContentEntryRepository &
       }
     }
   };
+  /** Entry references must still exist (the PostgreSQL repository locks them). */
+  const assertEntryReferences = (
+    organizationId: string,
+    references: readonly EntryReference[] | undefined,
+  ) => {
+    for (const reference of references ?? []) {
+      if (reference.target !== 'entry') continue;
+      if (rows.get(reference.id)?.organizationId !== organizationId) {
+        throw new ConflictError(REFERENCE_GONE);
+      }
+    }
+  };
+
   const save = (entry: ContentEntry, expectedRevision: number) => {
     const current = rows.get(entry.id);
     if (current?.organizationId !== entry.organizationId || current.revision !== expectedRevision) {
@@ -79,7 +97,8 @@ export function createInMemoryContentEntryRepository(): ContentEntryRepository &
 
   return {
     rows,
-    async create(entry) {
+    async create(entry, references) {
+      assertEntryReferences(entry.organizationId, references);
       assertUnique(entry);
       rows.set(entry.id, structuredClone(entry));
       return structuredClone(entry);
@@ -111,10 +130,12 @@ export function createInMemoryContentEntryRepository(): ContentEntryRepository &
       );
       return paginate(items, page);
     },
-    async update(entry, expectedRevision) {
+    async update(entry, expectedRevision, references) {
+      assertEntryReferences(entry.organizationId, references);
       return save(entry, expectedRevision);
     },
-    async publish(entry, version, expectedRevision) {
+    async publish(entry, version, expectedRevision, references) {
+      assertEntryReferences(entry.organizationId, references);
       if (
         versions.some(
           (other) => other.entryId === version.entryId && other.revision === version.revision,
@@ -135,7 +156,16 @@ export function createInMemoryContentEntryRepository(): ContentEntryRepository &
       );
     },
     async delete(organizationId, id) {
-      if (rows.get(id)?.organizationId === organizationId) rows.delete(id);
+      if (rows.get(id)?.organizationId !== organizationId) return;
+      const referenced = [...rows.values()].some(
+        (row) =>
+          row.id !== id &&
+          row.organizationId === organizationId &&
+          (JSON.stringify(row.data).includes(id) ||
+            JSON.stringify(row.publishedData ?? {}).includes(id)),
+      );
+      if (referenced) throw new ConflictError(ENTRY_IN_USE);
+      rows.delete(id);
       for (let index = versions.length - 1; index >= 0; index -= 1) {
         if (versions[index]?.entryId === id) versions.splice(index, 1);
       }

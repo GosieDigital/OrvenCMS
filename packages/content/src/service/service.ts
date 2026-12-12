@@ -454,6 +454,7 @@ export function createContentService(deps: ContentServiceDependencies) {
           updatedAt: now(),
         },
         sibling.revision,
+        result.references,
       );
     }
   };
@@ -660,32 +661,35 @@ export function createContentService(deps: ContentServiceDependencies) {
       await assertReferencesExist(tenant, result.references, parsed.locale);
 
       const timestamp = now();
-      return entries.create({
-        id: generateId(),
-        organizationId: tenant.organizationId,
-        brandId: parsed.brandId ?? null,
-        locationId: parsed.locationId ?? null,
-        contentType: contentType.name,
-        documentId,
-        locale: parsed.locale,
-        template,
-        title: parsed.title,
-        slug: parsed.slug ?? null,
-        data: result.data,
-        schemaVersion: contentType.version,
-        revision: 1,
-        status: 'draft',
-        publishedData: null,
-        publishedTitle: null,
-        publishedSlug: null,
-        publishedTemplate: null,
-        publishedRevision: null,
-        publishedAt: null,
-        createdBy: tenant.userId,
-        updatedBy: tenant.userId,
-        createdAt: timestamp,
-        updatedAt: timestamp,
-      });
+      return entries.create(
+        {
+          id: generateId(),
+          organizationId: tenant.organizationId,
+          brandId: parsed.brandId ?? null,
+          locationId: parsed.locationId ?? null,
+          contentType: contentType.name,
+          documentId,
+          locale: parsed.locale,
+          template,
+          title: parsed.title,
+          slug: parsed.slug ?? null,
+          data: result.data,
+          schemaVersion: contentType.version,
+          revision: 1,
+          status: 'draft',
+          publishedData: null,
+          publishedTitle: null,
+          publishedSlug: null,
+          publishedTemplate: null,
+          publishedRevision: null,
+          publishedAt: null,
+          createdBy: tenant.userId,
+          updatedBy: tenant.userId,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        },
+        result.references,
+      );
     },
 
     async list(tenant: TenantContext, query: EntryListQuery): Promise<ContentPage<ContentEntry>> {
@@ -769,6 +773,7 @@ export function createContentService(deps: ContentServiceDependencies) {
           updatedAt: now(),
         },
         entry.revision,
+        result.references,
       );
       await syncSharedFields(tenant, updated, entry.data);
       return updated;
@@ -830,6 +835,7 @@ export function createContentService(deps: ContentServiceDependencies) {
         },
         version,
         entry.revision,
+        result.references,
       );
     },
 
@@ -862,6 +868,8 @@ export function createContentService(deps: ContentServiceDependencies) {
       tenant.require('content:delete', scopeOfEntry(entry));
       // Deleting a published entry takes it offline, which is a publishing decision.
       if (entry.publishedData !== null) tenant.require('content:publish', scopeOfEntry(entry));
+      // D7: refused with 409 while other entries reference it (no cascade);
+      // the repository checks and deletes atomically.
       await entries.delete(tenant.organizationId, entry.id);
     },
 
@@ -906,6 +914,7 @@ export function createContentService(deps: ContentServiceDependencies) {
           updatedAt: now(),
         },
         entry.revision,
+        result.references,
       );
     },
 
