@@ -1,3 +1,4 @@
+import { hkdfSync } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { serve } from '@hono/node-server';
 import { getConnInfo } from '@hono/node-server/conninfo';
@@ -194,8 +195,17 @@ export function createOrvenApplication(
 
   // D10: sign-in limits are counted in PostgreSQL, shared by every instance.
   // A store failure fails the attempt closed (503); see ADR 0019.
+  // Stored keys are HMACs under a key derived from the preview secret (always required), with
+  // its own label, so a database dump alone cannot reverse them. Rotating that secret only
+  // resets the counters.
   const rateLimitStore =
-    config.rateLimit.store === 'postgres' ? createPostgresRateLimitStore(database.db) : undefined;
+    config.rateLimit.store === 'postgres'
+      ? createPostgresRateLimitStore(database.db, {
+          keySecret: new Uint8Array(
+            hkdfSync('sha256', config.preview.secret, '', 'orven/rate-limit-keys/v1', 32),
+          ),
+        })
+      : undefined;
   const rateLimitLogger = logger.child({ component: 'rate-limit' });
   const onRateLimitEvent = (event: RateLimitEvent) => {
     if (event.type === 'limited') {

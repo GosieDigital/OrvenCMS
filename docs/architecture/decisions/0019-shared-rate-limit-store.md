@@ -70,10 +70,21 @@ The store sits behind a port, so Redis stays possible without touching the polic
   - No read-modify-write happens in the application.
 - **One clock.** Windows use the database's `now()`, so app servers with skewed clocks agree on
   when a window ends.
-- **Privacy.** Stored keys are `<class>:<sha256 of the full key>`: client IPs and user ids are not
-  kept in clear text. The class (`login-ip`, `setup`, `password`) stays readable for operators.
+- **Privacy.** Stored keys are `<class>:<HMAC-SHA-256 of the full key>`, keyed with a secret
+  derived from `ORVEN_PREVIEW_SECRET` (HKDF, label `orven/rate-limit-keys/v1`): client IPs and
+  user ids are not kept in clear text. The class (`login-ip`, `setup`, `password`) stays
+  readable for operators. This is pseudonymisation: a plain SHA-256 (the first version) could be
+  reversed from a dump by trying all 2^32 IPv4 addresses or every user id; the HMAC cannot be
+  recomputed without the secret, but whoever holds both the dump and the secret can still test
+  candidates. Rotating the preview secret resets the counters.
 - **TTL.** Windows end by time. Rows of ended windows are deleted in batches every 15 minutes by
-  the server's maintenance task (`prune`). An ended window is never counted, pruned or not.
+  the server's maintenance task (`prune`, batches of 10 000 until one comes back short, at most
+  20 per run). An ended window is never counted, pruned or not. The delete re-checks the window's
+  end on the row itself, so a window that an increment restarts while prune runs is kept (a
+  Phase 3A.3 review found and a test now reproduces the race).
+- **Refunds near a boundary.** A refund (`decrement`) applies to the current window only. A hit
+  counted in one window and refunded after the next began takes one hit off the new window:
+  at most one extra attempt per window boundary. Accepted and documented.
 - **Keys** are unchanged:
   - `login-ip:<ip>` (per source IP);
   - `setup:<ip>`;
@@ -120,15 +131,15 @@ the rest works.
 
 ## Threat model
 
-| Threat                                                  | Handling                                                     |
-| ------------------------------------------------------- | ------------------------------------------------------------ |
-| Spreading attempts over replicas to multiply the budget | One shared counter per key                                   |
-| Restarting or crashing an instance to reset windows     | Counters are in PostgreSQL                                   |
-| Concurrent burst racing a check                         | Atomic upsert; counted before the password check             |
-| Making the store fail to bypass limits                  | Fail closed (503); no fallback                               |
-| Spoofing the source IP                                  | ADR 0018 (trusted proxies)                                   |
-| Reading IPs from a database dump                        | Keys are SHA-256 hashed                                      |
-| Filling the table with rotating IPs                     | Small rows, batched pruning, proxy limits; no lockout effect |
+| Threat                                                  | Handling                                                           |
+| ------------------------------------------------------- | ------------------------------------------------------------------ |
+| Spreading attempts over replicas to multiply the budget | One shared counter per key                                         |
+| Restarting or crashing an instance to reset windows     | Counters are in PostgreSQL                                         |
+| Concurrent burst racing a check                         | Atomic upsert; counted before the password check                   |
+| Making the store fail to bypass limits                  | Fail closed (503); no fallback                                     |
+| Spoofing the source IP                                  | ADR 0018 (trusted proxies)                                         |
+| Reading IPs from a database dump                        | Keys are HMACs under a server secret (pseudonymous, not anonymous) |
+| Filling the table with rotating IPs                     | Small rows, batched pruning, proxy limits; no lockout effect       |
 
 ## Verification
 

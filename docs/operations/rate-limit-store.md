@@ -33,9 +33,12 @@ SELECT split_part(key, ':', 1) AS class, count(*), max(hits)
 SELECT pg_size_pretty(pg_total_relation_size('rate_limit_counters'));
 ```
 
-Keys are hashed, so a client IP cannot be read back. To check whether an address is limited,
-compute the stored key. It is the class, a colon, and the base64url SHA-256 of the full key, for
-example of `login-ip:203.0.113.7`. Use `storedRateLimitKey` from `@orven/database`.
+Keys are HMACs, so a client IP cannot be read back from the table alone. To check whether an
+address is limited, compute the stored key: the class, a colon, and the base64url
+HMAC-SHA-256 of the full key (for example `login-ip:203.0.113.7`) under the key the server
+derives from `ORVEN_PREVIEW_SECRET` (`storedRateLimitKey` in `@orven/database`, with the HKDF
+derivation in `apps/server/src/application.ts`). Treat the table as personal data all the same:
+anyone holding the dump and the preview secret can test candidate addresses.
 
 ## Unlocking a client
 
