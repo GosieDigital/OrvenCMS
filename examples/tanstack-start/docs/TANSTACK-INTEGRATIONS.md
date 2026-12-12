@@ -20,6 +20,10 @@ overview tab reads them from there.
 | Devtools  | One shell with Query, Router, Form, Pacer and Hotkeys panels (dev only) | Fully implemented     |
 | Redact    | Opt-in alternative runtime; full e2e suite passes on it                 | Prepared (evaluation) |
 
+Connected mode (`ORVEN_SHOWCASE_MODE=connected`, see `SDK-INTEGRATION.md`) uses the same
+libraries against OrvenCMS through `@orven/sdk`. The notes marked **Connected** below describe
+what changes when the data is remote.
+
 ## TanStack Start
 
 - **Server functions:** all data access goes through `createServerFn` in
@@ -69,6 +73,13 @@ overview tab reads them from there.
     `onSettled` invalidates.
 - **Infinite query:** the activity log pages with a cursor, and the virtualizer asks for the
   next page as you approach the end.
+- **Connected:** keys live under `['orven', organizationId]` (`qk.orven.*`). Entry lists and
+  media are `infiniteQueryOptions` over OrvenCMS cursors (`nextCursor`). Saves `setQueryData`
+  the entry and invalidate lists and the overview. Reads use `retry: 1`, because 401, 403 and
+  404 do not fix themselves. There are no optimistic updates, because the server owns
+  revisions, slugs and publication state. Query drops results of abandoned fetches, but the
+  query functions do not pass an `AbortSignal` to the server functions yet, so the request to
+  OrvenCMS still completes.
 - **Developer Tools → Query:** subscribes to the `QueryCache` (throttled with Pacer) and lists
   every query's key, status, observers and data age, with invalidate and refetch buttons.
 
@@ -81,6 +92,9 @@ rowSelectionFeature, columnVisibilityFeature, columnSizingFeature, columnResizin
   - Selection drives the bulk actions: publish, unpublish, archive, delete, all
     workspace-checked on the server.
   - Column visibility is persisted in `localStorage`; columns resize by dragging the header edge.
+- **Connected list** (`components/orven/entries-table.tsx`): only `columnSizingFeature`. The
+  API has no sort parameter and no totals, so there is no sorting or page-number pagination.
+  Rows arrive in creation order, one cursor page at a time.
 - **Client tables** (`components/app/client-table.tsx`): one component for authors, users,
   categories and tags. It uses `createSortedRowModel`/`createFilteredRowModel` with
   `globalFilterFn: 'includesString'`, `aria-sort` and sort buttons in headers.
@@ -111,6 +125,11 @@ rowSelectionFeature, columnVisibilityFeature, columnSizingFeature, columnResizin
   Pressing `Mod+S` right after typing a title hit this. The editor waits for
   `isFieldsValidating` to clear before calling `handleSubmit`
   (`components/editor/content-editor.tsx`), and an e2e test covers it.
+- **Connected editor** (`components/orven/connected-editor.tsx`): the same kit and the same
+  `Mod+S` behaviour, now shared as `hooks/use-settled-submit.ts` (waits up to 5 s for pending
+  validation, ignores repeats). OrvenCMS 422 `issues` and duplicate-slug 409s become field
+  errors through `setFieldMeta`. Stale revisions show a conflict alert. The connected e2e
+  suite presses `Mod+S` right after typing and on the Redact build too.
 - **Gotcha 2:** form-level schema errors for an array row added after the last change are
   not distributed to that row's field meta. The playground reads them from `form.state.errors`
   by path instead.
@@ -122,6 +141,9 @@ rowSelectionFeature, columnVisibilityFeature, columnSizingFeature, columnResizin
 - **Activity log:** a flattened list of day headers and records feeds one virtualizer, and
   reaching the end loads the next infinite-query page. About 25 rows are in the DOM whatever
   the number loaded.
+- **Connected list:** the virtualizer's last visible index drives `fetchNextPage()` five rows
+  before the end of what is loaded, so cursor pagination and virtualization combine without a
+  total count.
 - **Developer Tools → Table:** 1k / 10k / 100k generated rows with Table + Virtual, plus a
   rendered-row counter.
 
@@ -130,6 +152,7 @@ rowSelectionFeature, columnVisibilityFeature, columnSizingFeature, columnResizin
 | Where                                        | Utility                                          | Why                                                      |
 | -------------------------------------------- | ------------------------------------------------ | -------------------------------------------------------- |
 | Content, media, activity search              | `useDebouncer`                                   | Write the query to the URL 250–300 ms after typing stops |
+| Connected content filter                     | `useDebouncer`                                   | Same, but it filters loaded rows (the API has no search) |
 | Command palette, pickers, add-entries dialog | `useDebouncedValue`                              | Debounce the server search input                         |
 | Markdown split/preview                       | `useDebouncedValue`                              | Re-render the preview at most every ~150 ms              |
 | Editor recovery copy                         | `useThrottledCallback`                           | Persist to `localStorage` at most once a second          |
@@ -219,6 +242,10 @@ Measured on this app (Vite production build):
 | Entry chunk          | 702 kB (232 kB gzip) | 537 kB (185 kB gzip) |
 | All client JS, gzip  | 475 kB               | 426 kB               |
 | e2e suite (11 tests) | pass                 | pass                 |
+
+Re-measured with connected mode included (2026-12-12): all client JS is 479 KiB gzip on React
+and 430 KiB on Redact. The demo e2e suite (11 tests) and the connected e2e suite (3 tests,
+against a live local OrvenCMS) pass on both runtimes.
 
 **What we hit:** with only the Vite plugin, SSR failed with a hook-dispatcher error. Server
 dependencies, including `react-dom/server`, were external and loaded real React, while app

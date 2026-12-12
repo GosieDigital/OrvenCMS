@@ -96,3 +96,36 @@ jobs:
           name: playwright-report
           path: tests/e2e/playwright-report
           retention-days: 7
+
+  example-tanstack-start:
+    name: TanStack Start example (demo mode)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: examples/tanstack-start
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            examples/tanstack-start/pnpm-lock.yaml
+      # The example links @orven/sdk from the workspace, whose sources need the root install.
+      - run: pnpm install --frozen-lockfile
+        working-directory: .
+      - run: pnpm install --frozen-lockfile
+      # format:check, lint, typecheck, unit + mocked SDK tests, build. The live suite skips
+      # itself without ORVEN_LIVE_* variables; the connected e2e suite needs a running server.
+      - run: pnpm check
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: example-tanstack-start-playwright-report
+          path: examples/tanstack-start/playwright-report
+          retention-days: 7

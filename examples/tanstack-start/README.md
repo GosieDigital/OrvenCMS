@@ -1,13 +1,17 @@
 # OrvenCMS · TanStack Start showcase
 
 A content workspace for an editorial team, built to show how the TanStack libraries fit
-together in one product-shaped app. It covers content, media, collections, taxonomy, people,
-activity, settings and an interactive developer-tools section. Every screen runs on real data
-from a local SQLite database.
+together in one product-shaped app. It runs in one of two modes, chosen on the server:
 
-> **Local demo.** This example has no sign-in, and every request acts as one seeded owner
-> account. It is a standalone example: the OrvenCMS server in this repository does not use it,
-> and it does not use the OrvenCMS packages. Treat it as a reference UI, not a deployment.
+- **Demo** (default): content, media, collections, taxonomy, people, activity, settings and an
+  interactive developer-tools section, on real data from a local SQLite database. No
+  credentials needed.
+- **Connected:** content and media of a real OrvenCMS server, through the workspace
+  `@orven/sdk` package. See [docs/SDK-INTEGRATION.md](docs/SDK-INTEGRATION.md).
+
+> **No sign-in.** In demo mode every request acts as one seeded owner account. In connected
+> mode every request acts with the server's `ORVEN_TOKEN`. Run it on localhost or a trusted
+> network. Treat it as a reference UI, not a deployment.
 
 ## Quick start
 
@@ -25,20 +29,37 @@ Open http://localhost:3000. The first request creates `data/orven.db` and seeds 
 workspaces, about 1,350 entries, 53 media files, 9 collections and about 3,900 activity records.
 The seed is deterministic.
 
-| Command                                 | What it does                                                                 |
-| --------------------------------------- | ---------------------------------------------------------------------------- |
-| `pnpm dev`                              | Dev server with the TanStack devtools                                        |
-| `pnpm build` then `pnpm start`          | Production build, served with `vite preview` on port 3000                    |
-| `pnpm db:seed` / `pnpm db:reset`        | Seed the database, or delete it and the uploads, then seed again             |
-| `pnpm lint` · `pnpm typecheck`          | ESLint (type-aware) and `tsc --noEmit`                                       |
-| `pnpm test`                             | Vitest: domain, services, repository and React Testing Library tests         |
-| `pnpm test:e2e`                         | Playwright against a production build with a throwaway database (`data/e2e`) |
-| `pnpm dev:redact` · `pnpm build:redact` | The same app on TanStack Redact instead of React (see below)                 |
-| `pnpm test:e2e:redact`                  | The e2e suite against the Redact build                                       |
-| `pnpm check`                            | Format check, lint, typecheck, unit tests and build                          |
+| Command                                 | What it does                                                                         |
+| --------------------------------------- | ------------------------------------------------------------------------------------ |
+| `pnpm dev`                              | Dev server with the TanStack devtools                                                |
+| `pnpm build` then `pnpm start`          | Production build, served with `vite preview` on port 3000                            |
+| `pnpm db:seed` / `pnpm db:reset`        | Seed the database, or delete it and the uploads, then seed again                     |
+| `pnpm lint` · `pnpm typecheck`          | ESLint (type-aware) and `tsc --noEmit`                                               |
+| `pnpm test`                             | Vitest: domain, services, repository and React Testing Library tests                 |
+| `pnpm test:e2e`                         | Playwright against a production build with a throwaway database (`data/e2e`)         |
+| `pnpm dev:redact` · `pnpm build:redact` | The same app on TanStack Redact instead of React (see below)                         |
+| `pnpm test:e2e:redact`                  | The e2e suite against the Redact build                                               |
+| `pnpm check`                            | Format check, lint, typecheck, unit tests and build                                  |
+| `pnpm test:live`                        | Opt-in: services against a local OrvenCMS (`ORVEN_LIVE_API_URL`, `ORVEN_LIVE_TOKEN`) |
+| `pnpm test:e2e:connected` (`:redact`)   | Opt-in: Playwright in connected mode (`ORVEN_E2E_API_URL`, `ORVEN_E2E_TOKEN`)        |
 
 Environment variables are optional. `ORVEN_SHOWCASE_DB` sets the SQLite file path and
 `ORVEN_SHOWCASE_STORAGE` sets the upload directory. `ORVEN_RUNTIME=redact` switches the runtime.
+
+### Connected mode
+
+The example depends on `@orven/sdk` from this repository (`link:../../packages/sdk`), so run
+`pnpm install` at the repository root once as well. Then, with an OrvenCMS server on port 4000:
+
+```bash
+ORVEN_SHOWCASE_MODE=connected ORVEN_API_URL=http://localhost:4000 ORVEN_TOKEN=<token> pnpm dev
+```
+
+The token stays on the server. Connected mode offers what the OrvenCMS API offers: organizations
+as workspaces, entries of every content type (blog posts with all their fields; other types title
+and slug), publishing, and the media library. Collections, taxonomy, authors, users and the
+activity log are demo-only, because OrvenCMS has no such resources. Details, variables and
+limits: [docs/SDK-INTEGRATION.md](docs/SDK-INTEGRATION.md).
 
 ## What's inside
 
@@ -80,10 +101,16 @@ Shortcuts are shown next to the actions they trigger and are listed in Settings:
   library is used, what we learned, and the Redact evaluation.
 - [docs/DESIGN-SYSTEM.md](docs/DESIGN-SYSTEM.md): tokens, type, components and accessibility.
 - [docs/ROADMAP.md](docs/ROADMAP.md): known limitations and what comes next.
+- [docs/SDK-DISCOVERY.md](docs/SDK-DISCOVERY.md): what `@orven/sdk` and the API support, with
+  evidence.
+- [docs/SDK-INTEGRATION.md](docs/SDK-INTEGRATION.md): connected mode, the architecture decision,
+  and its tests.
+- [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md): OrvenCMS auth and what this example uses.
+- [docs/SECURITY.md](docs/SECURITY.md): security review and dependency audit.
 
 ## Stack
 
-TanStack Start, Router, Query, Table, Form, Virtual, Pacer, Hotkeys, Highlight, Markdown,
+`@orven/sdk` (connected mode). TanStack Start, Router, Query, Table, Form, Virtual, Pacer, Hotkeys, Highlight, Markdown,
 Devtools and Redact. React 19, TypeScript (strict), Vite 8, Tailwind CSS 4, shadcn/ui on the
 UI SDK base (`ui-sdk-rhea` style), Lucide icons, Zod 4, Drizzle ORM with better-sqlite3,
 Vitest, React Testing Library and Playwright.

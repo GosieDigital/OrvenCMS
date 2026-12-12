@@ -4,7 +4,22 @@ The showcase is a single TanStack Start application. Code runs in two places:
 
 - **Browser:** React (or Redact), Router, Query, Table, Form, Virtual, Pacer and Hotkeys.
 - **Server:** server functions, services, a repository, and a storage adapter, backed by
-  SQLite.
+  SQLite (demo mode), or server functions and services over `@orven/sdk` (connected mode).
+
+## Modes
+
+`ORVEN_SHOWCASE_MODE` (server environment, parsed once in `src/server/config.server.ts`)
+selects the data source. Nothing the browser sends can change it.
+
+| Mode             | Data                           | Routes                                                 | Server code                              |
+| ---------------- | ------------------------------ | ------------------------------------------------------ | ---------------------------------------- |
+| `demo` (default) | SQLite + local disk            | `/content`, `/media`, `/collections`, …                | `server/services`, `server/repositories` |
+| `connected`      | An OrvenCMS server via the SDK | `/orven/content`, `/orven/content/$id`, `/orven/media` | `server/orven/*`                         |
+
+Overview (`/`), Developer Tools and Settings exist in both modes and branch on `shell.mode`. The
+`_app` layout redirects routes of the other mode. Demo services and the database connection
+call `assertDemoMode()`. Connected mode is described in `SDK-INTEGRATION.md`; the rest of this
+page describes the demo stack, which connected mode mirrors at a smaller scale.
 
 It is deliberately layered like a real product, so each layer can be replaced without touching
 the others.
@@ -138,19 +153,23 @@ This is scoping for a demo. There is no authentication, and every request is the
 
 ## Testing
 
-| Layer          | Tool                                   | Where                                                   |
-| -------------- | -------------------------------------- | ------------------------------------------------------- |
-| Domain/helpers | Vitest                                 | `src/lib/*.test.ts`, `src/integrations/hotkeys.test.ts` |
-| Services + SQL | Vitest, in-memory SQLite               | `src/server/services/services.test.ts`                  |
-| Components     | Vitest + React Testing Library (jsdom) | `src/components/app/*.test.tsx`                         |
-| End to end     | Playwright (production build)          | `e2e/*.spec.ts`; any browser console error fails a test |
+| Layer          | Tool                                   | Where                                                            |
+| -------------- | -------------------------------------- | ---------------------------------------------------------------- |
+| Domain/helpers | Vitest                                 | `src/lib/*.test.ts`, `src/integrations/hotkeys.test.ts`          |
+| Services + SQL | Vitest, in-memory SQLite               | `src/server/services/services.test.ts`                           |
+| Connected mode | Vitest, real SDK over a fake API       | `src/server/orven/*.test.ts`, `src/server/config.server.test.ts` |
+| Live (opt-in)  | Vitest against a local OrvenCMS        | `src/server/orven/orven.live.test.ts`                            |
+| Components     | Vitest + React Testing Library (jsdom) | `src/components/app/*.test.tsx`                                  |
+| End to end     | Playwright (production build)          | `e2e/*.spec.ts`; any browser console error fails a test          |
+| E2E connected  | Playwright against a local OrvenCMS    | `e2e/connected/*.spec.ts` (opt-in)                               |
 
 ## Security notes
 
-- No secrets are needed or stored. `.env*` and `data/` are git-ignored.
+- See `SECURITY.md` for the full review. Demo mode needs no secrets; connected mode reads
+  `ORVEN_TOKEN` on the server only. `.env*` and `data/` are git-ignored.
 - All writes are server functions with Zod-validated input. The server decides the workspace
   and the acting user.
 - Upload size and type are enforced on the server, and storage keys are validated.
 - Markdown is rendered by `@tanstack/markdown` without raw HTML passthrough.
-- There is no authentication and no CSRF protection beyond Start's defaults: do not expose
-  this demo on a network.
+- There is no visitor authentication. Server functions rely on Start's default CSRF
+  middleware (same-origin checks). Do not expose the app on a network.
