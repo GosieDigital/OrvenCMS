@@ -89,6 +89,8 @@ test shows that the original behaviour is no longer possible; each record has th
 | ADM-05 | Fixed (P3-07: access error with retry)                         | `985d094` |
 | ADM-06 | Fixed (P3-07: upload hint matches the server)                  | `985d094` |
 | ARC-07 | Partially fixed (P3-14: committed OpenAPI snapshot)            | `f550fd5` |
+| OPS-02 | Partially resolved (P3-03b: Docker CI job; not yet required)   | P3-03b    |
+| DOC-03 | Partially resolved (P3-03b: evidence generated in CI)          | P3-03b    |
 
 Owner decisions D1, D2 and D6 are recorded as ADR 0014, 0015 and 0016.
 
@@ -1192,6 +1194,15 @@ over HTTP`); `tests/integration/src/tenancy.test.ts` (`GAS-02: …`, real server
 - **Blocker**: **Owner decision** (recommended: Yes). The owner earlier accepted "Docker is not
   built in CI" as a known limitation. Making it a blocker overrides that acceptance, so it is
   recorded as decision D6 in Phase 0, not upgraded silently. · **Prior**: — (also DOC-03).
+- **Status (Phase 3, P3-03b, decisions D3/D4/D15)**: **Partially resolved**. The `Docker` workflow
+  (`.github/workflows/docker.yml`) builds the image with BuildKit from digest-pinned mirror images,
+  runs the compose stack with generated secrets (`infrastructure/docker/smoke-test.mjs`: compose
+  config, migrations twice, hardening, readiness, setup, login, organization, media upload, database
+  outage and restart, persistence, clean stop, no secrets in logs), attaches an SPDX SBOM and SLSA
+  provenance, scans the image with Trivy (fails on fixable High/Critical; exceptions in
+  `infrastructure/docker/image-exceptions.json` must expire) and keeps the evidence for 30 days.
+  Still open: the job becomes a required check only when the owner applies the ruleset (D1 runbook);
+  no release workflow exists yet to block; arm64 is not built.
 
 #### OPS-03 · Medium · CI supply chain
 
@@ -1273,6 +1284,9 @@ CONCURRENTLY` or retry strategy.
   report them), the CycloneDX SBOM lists only `/app` packages, and the non-root, read-only and
   no-build-secret checks pass (`docs/development/docker-validation-report.md`). Still open: SBOM,
   scan, provenance and signing in CI (P3-03b).
+- **Status (Phase 3, P3-03b)**: **Partially resolved**. CI now produces an SBOM and provenance
+  attestation for every build and gates on a Trivy image scan (see OPS-02). Image signing is not
+  done, because nothing is published (D4).
 
 #### OPS-08 · Low · server
 
@@ -1420,6 +1434,10 @@ CONCURRENTLY` or retry strategy.
 
 - `docs/development/docker-validation-report.md` covers migrations 0001–0002 only and is cited as
   evidence for "Fully implemented". Re-run or generate in CI (OPS-02). **Blocker**: Yes (with OPS-02).
+- **Status (Phase 3, P3-03b)**: **Partially resolved**. Every Docker workflow run regenerates the
+  evidence against the current schema (all migrations, smoke test, SBOM, scan) and keeps it as the
+  `docker-image-evidence` artifact; `docker-validation-report.md` points there. The roadmap keeps
+  Docker at _Foundation created_ until the check is required.
 
 ## Traceability of previously deferred items (PR #1 review)
 

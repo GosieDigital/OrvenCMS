@@ -10,9 +10,15 @@
     }
   },
   "rules": [
-    { "type": "deletion" },
-    { "type": "non_fast_forward" },
-    { "type": "required_linear_history" },
+    {
+      "type": "deletion"
+    },
+    {
+      "type": "non_fast_forward"
+    },
+    {
+      "type": "required_linear_history"
+    },
     {
       "type": "pull_request",
       "parameters": {
@@ -30,9 +36,22 @@
         "strict_required_status_checks_policy": true,
         "do_not_enforce_on_create": false,
         "required_status_checks": [
-          { "context": "Lint, typecheck, unit tests, build", "integration_id": 15368 },
-          { "context": "Integration tests (PostgreSQL)", "integration_id": 15368 },
-          { "context": "End-to-end tests (Playwright)", "integration_id": 15368 }
+          {
+            "context": "Lint, typecheck, unit tests, build",
+            "integration_id": 15368
+          },
+          {
+            "context": "Integration tests (PostgreSQL)",
+            "integration_id": 15368
+          },
+          {
+            "context": "End-to-end tests (Playwright)",
+            "integration_id": 15368
+          },
+          {
+            "context": "Docker image (build, smoke, scan)",
+            "integration_id": 15368
+          }
         ]
       }
     }

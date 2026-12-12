@@ -1,0 +1,119 @@
+# Production image gate (OPS-02, P3-03b; owner decisions D3, D4, D15).
+# Builds the image from infrastructure/docker/Dockerfile, runs it with the
+# self-hosted compose template, scans it, and keeps SBOM, provenance and scan
+# results as artifacts. Nothing is pushed to any registry (ADR 0016).
+# Policy and maintenance: docs/development/docker-ci.md
+name: Docker
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Weekly on main: new advisories and expiring exceptions fail without a PR.
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: Docker image (build, smoke, scan)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # D4: third-party images come from Google's Docker Hub mirror, pinned by the
+      # same digest as the canonical references (Dockerfile, compose template).
+      # No registry credential is needed or stored. The step "Verify mirror
+      # digests" fails if these drift from the canonical pins.
+      NODE_IMAGE: mirror.gcr.io/library/node:22.23.5-alpine3.25@sha256:4e5e4d771c83a7427bf92fa7706b43a3bb0e0374ff2583319a4af2e46e05e694
+      POSTGRES_IMAGE: mirror.gcr.io/library/postgres:16.16-alpine3.25@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+      DOCKERFILE_FRONTEND_IMAGE: mirror.gcr.io/docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
+      BUILDKIT_IMAGE: mirror.gcr.io/moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+      TRIVY_IMAGE: mirror.gcr.io/aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+      IMAGE_TAG: orven-server:ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Verify mirror digests
+        run: |
+          set -euo pipefail
+          digest() { printf '%s' "${1##*@}"; }
+          grep -q "ARG NODE_IMAGE=node:22.23.5-alpine3.25@$(digest "$NODE_IMAGE")" infrastructure/docker/Dockerfile
+          grep -q "image: postgres:16.16-alpine3.25@$(digest "$POSTGRES_IMAGE")" templates/self-hosted/docker-compose.yml
+          grep -q "^# syntax=docker/dockerfile:1.7@$(digest "$DOCKERFILE_FRONTEND_IMAGE")$" infrastructure/docker/Dockerfile
+          echo "Mirror references carry the canonical digests."
+
+      - name: Validate image exceptions (D15)
+        run: |
+          mkdir -p "$RUNNER_TEMP/evidence"
+          node scripts/check-image-exceptions.mjs --trivyignore "$RUNNER_TEMP/evidence/trivyignore.yaml"
+
+      - name: Build (linux/amd64, SBOM and provenance, no push)
+        run: |
+          set -euo pipefail
+          docker buildx create --name orven-ci --driver docker-container \
+            --driver-opt "image=$BUILDKIT_IMAGE" --use
+          docker buildx build \
+            --platform linux/amd64 \
+            --file infrastructure/docker/Dockerfile \
+            --build-arg "BUILDKIT_SYNTAX=$DOCKERFILE_FRONTEND_IMAGE" \
+            --build-arg "NODE_IMAGE=$NODE_IMAGE" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --sbom=true \
+            --provenance=mode=max \
+            --metadata-file "$RUNNER_TEMP/evidence/build-metadata.json" \
+            --output "type=docker,name=$IMAGE_TAG" \
+            --output "type=local,dest=$RUNNER_TEMP/rootfs" \
+            .
+          # The local export holds the image filesystem plus the attestations;
+          # keep only the attestations.
+          mv "$RUNNER_TEMP/rootfs/sbom.spdx.json" "$RUNNER_TEMP/rootfs/provenance.json" "$RUNNER_TEMP/evidence/"
+          rm -rf "$RUNNER_TEMP/rootfs"
+          docker image inspect "$IMAGE_TAG" --format 'Built {{.Id}} ({{.Size}} bytes)'
+
+      - name: Smoke test (compose, migrations, setup, outage, restart, logs)
+        env:
+          ORVEN_SMOKE_IMAGE: ${{ env.IMAGE_TAG }}
+          ORVEN_SMOKE_POSTGRES_IMAGE: ${{ env.POSTGRES_IMAGE }}
+        run: node infrastructure/docker/smoke-test.mjs
+
+      - name: Vulnerability gate (fixable HIGH/CRITICAL, D15)
+        run: |
+          set -euo pipefail
+          docker save "$IMAGE_TAG" -o "$RUNNER_TEMP/image.tar"
+          trivy() {
+            docker run --rm \
+              -v "$RUNNER_TEMP:/work" \
+              -v "$RUNNER_TEMP/trivy-cache:/root/.cache/trivy" \
+              "$TRIVY_IMAGE" "$@"
+          }
+          common=(image --input /work/image.tar --scanners vuln
+            --db-repository mirror.gcr.io/aquasec/trivy-db:2
+            --ignorefile /work/evidence/trivyignore.yaml)
+          # Full report for the record: all severities, fixed and unfixed, and the
+          # findings suppressed by an exception (listed separately).
+          trivy "${common[@]}" --show-suppressed --format json --output /work/evidence/trivy-report.json
+          # The gate: fails on fixable HIGH/CRITICAL not covered by an exception.
+          trivy "${common[@]}" --skip-db-update --severity HIGH,CRITICAL --ignore-unfixed \
+            --exit-code 1 --format table
+
+      - name: Upload SBOM, provenance and scan results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docker-image-evidence
+          path: ${{ runner.temp }}/evidence
+          retention-days: 30
+          if-no-files-found: warn

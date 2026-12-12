@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { checkRuleset, jobNames } from './check-ruleset.mjs';
 
 const committed = JSON.parse(
   readFileSync(new URL('../.github/rulesets/main.json', import.meta.url), 'utf8'),
 );
-const jobs = jobNames(
-  readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8'),
-);
+const workflows = new URL('../.github/workflows/', import.meta.url);
+const jobs = readdirSync(workflows)
+  .filter((file) => /\.ya?ml$/.test(file))
+  .flatMap((file) => jobNames(readFileSync(new URL(file, workflows), 'utf8')));
 const clone = () => structuredClone(committed);
 
 test('reads job display names from a workflow', () => {
