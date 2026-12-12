@@ -96,6 +96,20 @@ function setup() {
       ],
     })
     .registerContentType({
+      name: 'menuCard',
+      label: 'Menu card',
+      fields: [
+        { name: 'heading', type: 'text' },
+        {
+          name: 'dishes',
+          type: 'relationship',
+          target: 'dish',
+          multiple: true,
+          localized: false,
+        },
+      ],
+    })
+    .registerContentType({
       name: 'product',
       label: 'Product',
       fields: [
@@ -560,6 +574,72 @@ describe('content service: tenancy and permissions', () => {
         { target: 'entry', id: target.id },
       ]),
     ).rejects.toThrow(ConflictError);
+  });
+
+  it('passes the references of the written data to every repository write (D7 locks)', async () => {
+    // The PostgreSQL repository locks exactly the references it is given; a use case that dropped
+    // them would reopen the delete race without failing any other test (review finding L1).
+    const { service, entries } = setup();
+    const owner = tenant('owner', organizationScope(ORG_A));
+    const dishes = [{ target: 'dish', id: DISH_PUBLISHED }];
+    const lastWrite = (id: string) => {
+      const write = entries.writes.filter((candidate) => candidate.entryId === id).at(-1);
+      return {
+        operation: write?.operation,
+        references: write?.references?.map(({ target, id: referenced }) => ({
+          target,
+          id: referenced,
+        })),
+      };
+    };
+    const card = (locale: string, slug: string, documentId?: string) => ({
+      contentType: 'menuCard',
+      locale,
+      title: slug,
+      slug,
+      ...(documentId === undefined ? {} : { documentId }),
+      data: { heading: slug, dishes: [{ id: DISH_PUBLISHED }] },
+    });
+
+    const english = await service.entries.create(owner, card('en', 'card'));
+    expect(lastWrite(english.id)).toEqual({ operation: 'create', references: dishes });
+
+    const saved = await service.entries.update(owner, english.id, {
+      revision: english.revision,
+      data: { heading: 'Card', dishes: [{ id: DISH_PUBLISHED }] },
+    });
+    expect(lastWrite(english.id)).toEqual({ operation: 'update', references: dishes });
+
+    const published = await service.entries.publish(owner, english.id, {
+      revision: saved.revision,
+    });
+    expect(lastWrite(english.id)).toEqual({ operation: 'publish', references: dishes });
+
+    const emptied = await service.entries.update(owner, english.id, {
+      revision: published.revision,
+      data: { heading: 'Card', dishes: [] },
+    });
+    expect(lastWrite(english.id)).toEqual({ operation: 'update', references: [] });
+    const [version] = await entries.listVersions(ORG_A, english.id);
+    if (!version) throw new Error('expected a published version');
+    await service.entries.restoreVersion(owner, english.id, version.revision);
+    expect(lastWrite(english.id)).toEqual({ operation: 'update', references: dishes });
+
+    // Shared (non-localized) fields are copied to the other locale variants: that write must lock
+    // the sibling's references too.
+    const german = await service.entries.create(owner, card('de', 'karte', english.documentId));
+    const current = await service.entries.get(owner, english.id);
+    await service.entries.update(owner, english.id, {
+      revision: current.revision,
+      data: { heading: 'Card', dishes: [] },
+    });
+    expect(lastWrite(german.id)).toEqual({ operation: 'update', references: [] });
+    await service.entries.update(owner, english.id, {
+      revision: current.revision + 1,
+      data: { heading: 'Card', dishes: [{ id: DISH_PUBLISHED }] },
+    });
+    expect(lastWrite(german.id)).toEqual({ operation: 'update', references: dishes });
+    expect(emptied.revision).toBeGreaterThan(published.revision);
   });
 
   it('denies viewers any change', async () => {
