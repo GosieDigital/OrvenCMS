@@ -5,6 +5,7 @@ import { routeTree } from './routeTree.gen';
 import { RouteError } from './components/app/route-states';
 import { NotFound } from './components/app/not-found';
 import { isSessionChanged, signInReason, withReturnPath } from './lib/session-redirect';
+import { recoverSession } from './lib/session-recovery';
 
 export interface RouterContext {
   queryClient: QueryClient;
@@ -23,7 +24,10 @@ export function getRouter() {
   let endingSession = false;
   const onError = (error: unknown) => {
     if (typeof window === 'undefined' || !isRedirect(error)) return;
-    if (!signInReason(error) && !isSessionChanged(error)) {
+    const reason = signInReason(error);
+    // An editor with unsaved changes asks for the password in place instead (F5).
+    if (reason && recoverSession(reason)) return;
+    if (!reason && !isSessionChanged(error)) {
       error.options._fromLocation = router.state.location;
       void router.navigate(router.resolveRedirect(error).options);
       return;
