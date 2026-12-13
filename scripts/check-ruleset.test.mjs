@@ -220,6 +220,24 @@ test('reads pull_request triggers in block and inline form', () => {
   assert.equal(parseWorkflow(workflow(['on:', '  push:'], job)).pullRequest.present, false);
 });
 
+test('diagnostic steps that run only on failure or always are allowed', () => {
+  const steps = [
+    '    steps:',
+    '      - run: pnpm test',
+    '      - if: failure()',
+    '        run: cat log',
+    '      - name: Upload',
+    '        if: always()',
+    '        uses: actions/upload-artifact@v1',
+  ];
+  assert.deepEqual(
+    checkWorkflows([
+      { file: 'w.yml', text: workflow(['on:', '  pull_request:'], [...job, ...steps]) },
+    ]),
+    [],
+  );
+});
+
 test('workflow changes that could switch a required check off fail', () => {
   const cases = [
     [workflow(['on:', '  push:'], job), /without a pull_request trigger/],
@@ -234,6 +252,32 @@ test('workflow changes that could switch a required check off fail', () => {
     [
       workflow(['on:', '  pull_request:'], ['  build:', '    runs-on: ubuntu-latest']),
       /no explicit name/,
+    ],
+    // A skipped or swallowed test step leaves a required check green (review of #29).
+    [
+      workflow(
+        ['on:', '  pull_request:'],
+        [...job, '    steps:', '      - if: ${{ false }}', '        run: pnpm test'],
+      ),
+      /step with if: \$\{\{ false \}\}/,
+    ],
+    [
+      workflow(
+        ['on:', '  pull_request:'],
+        [...job, '    steps:', '      - run: pnpm test', "        if: github.event_name == 'push'"],
+      ),
+      /step with if: github.event_name == 'push'/,
+    ],
+    [
+      workflow(
+        ['on:', '  pull_request:'],
+        [...job, '    steps:', '      - run: pnpm test', '        continue-on-error: true'],
+      ),
+      /continue-on-error/,
+    ],
+    [
+      workflow(['on:', '  pull_request:'], [...job, '    continue-on-error: true']),
+      /continue-on-error/,
     ],
   ];
   for (const [text, expected] of cases) {
