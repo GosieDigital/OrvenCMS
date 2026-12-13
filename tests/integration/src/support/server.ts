@@ -97,7 +97,7 @@ export async function startInstance(
       ORVEN_PORT: '0',
       ORVEN_AUTH_MODE: 'none',
       ORVEN_COOKIE_SECURE: 'false',
-      ORVEN_TRUST_PROXY: 'true',
+      ORVEN_TRUSTED_PROXIES: '127.0.0.1,::1',
       ...env,
     }),
     { logger: createNoopLogger() },
