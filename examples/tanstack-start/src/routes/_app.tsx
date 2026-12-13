@@ -11,6 +11,7 @@ import { shellQuery } from '@/lib/queries';
 import { withReturnPath } from '@/lib/session-redirect';
 import { safeRedirect } from '@/lib/orven';
 import { subscribeSession } from '@/lib/session-channel';
+import { recoverSession } from '@/lib/session-recovery';
 import { clearTabContext, getTabContext, pinTabContext } from '@/lib/tab-context';
 import type { ShellData } from '@/lib/types';
 
@@ -98,10 +99,11 @@ function AppLayout() {
 /**
  * Reacts to sign-ins and sign-outs in other tabs (`src/lib/session-channel.ts`). Another account
  * signed in: this tab's content belongs to the previous user, so it goes to `/session-changed`
- * and drops its cache. Signed out: the sign-in page, with this page as the return path. Neither
- * waits for an editor's unsaved-changes prompt: nothing can be saved for this tab's user any
- * more. When no message arrives (an older browser, a closed channel), the server refuses this
- * tab's next request instead.
+ * and drops its cache, without waiting for an editor's unsaved-changes prompt: nothing in it may
+ * be saved as the new user. Signed out: an editor with unsaved changes keeps them and asks the
+ * same user to sign in again (the re-sign-in dialog, `recoverSession`); otherwise the tab goes
+ * to the sign-in page with this page as the return path. When no message arrives (an older
+ * browser, a closed channel), the server refuses this tab's next request instead.
  */
 function SessionSync() {
   const router = useRouter();
@@ -112,6 +114,9 @@ function SessionSync() {
         const tab = getTabContext();
         if (!tab) return;
         if (message.type === 'signed-in' && message.userId === tab.userId) return;
+        // Same user, unsaved work: the editor takes over. The tab keeps its context, so the
+        // re-sign-in is checked against the user this tab shows.
+        if (message.type === 'signed-out' && recoverSession('signed-out')) return;
         clearTabContext();
         const target =
           message.type === 'signed-in'
