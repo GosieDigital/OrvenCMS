@@ -42,18 +42,40 @@ export interface ParsedIp {
 }
 
 /**
- * Strictly parses one IP address. Accepts plain IPv4 dotted quads and IPv6
- * (IPv4-mapped IPv6 is unwrapped to IPv4). Rejects ports, brackets, zone ids,
- * host names and anything with surrounding text.
+ * Strictly parses one IP address. Accepts plain IPv4 dotted quads and IPv6.
+ * IPv6 is returned in one canonical spelling, and IPv4-mapped IPv6 (dotted or
+ * hex) is unwrapped to IPv4. Rejects ports, brackets, zone ids, host names and
+ * anything with surrounding text.
  */
 export function parseIp(raw: string): ParsedIp | null {
   if (raw.length === 0 || raw.length > 45 || raw !== raw.trim()) return null;
   if (isIPv4(raw)) return { address: raw, family: 'ipv4' };
   // Zone ids (fe80::1%eth0) are local to a host and never valid here.
   if (raw.includes('%') || !isIPv6(raw)) return null;
-  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(raw);
-  if (mapped?.[1] && isIPv4(mapped[1])) return { address: mapped[1], family: 'ipv4' };
-  return { address: raw.toLowerCase(), family: 'ipv6' };
+  const address = canonicalIpv6(raw);
+  if (address === null) return null;
+  const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(address);
+  if (mapped?.[1] && mapped[2]) {
+    const high = Number.parseInt(mapped[1], 16);
+    const low = Number.parseInt(mapped[2], 16);
+    const quad = [high >> 8, high & 255, low >> 8, low & 255].join('.');
+    return { address: quad, family: 'ipv4' };
+  }
+  return { address, family: 'ipv6' };
+}
+
+/**
+ * One spelling per IPv6 address: lower case, no leading zeros, the longest zero run compressed
+ * (the WHATWG URL serializer, which matches RFC 5952 for these). The address is the pre-limit
+ * bucket key, so `2001:DB8:0::1` and `2001:db8::1` must not count as two visitors.
+ */
+function canonicalIpv6(raw: string): string | null {
+  try {
+    const host = new URL(`http://[${raw}]/`).hostname;
+    return host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : null;
+  } catch {
+    return null;
+  }
 }
 
 export interface TrustedProxies {
