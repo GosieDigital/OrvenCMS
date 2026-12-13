@@ -30,7 +30,7 @@ if (!['localhost', '127.0.0.1', '::1'].includes(host)) {
  * deletes its own entries and images.
  *
  * Every test sends its own `X-Forwarded-For` address, and the showcase runs with
- * ORVEN_SHOWCASE_TRUST_PROXY=true, so OrvenCMS (which must run with ORVEN_TRUST_PROXY=true)
+ * ORVEN_SHOWCASE_TRUST_PROXY=true, so OrvenCMS (which must list the showcase in ORVEN_TRUSTED_PROXIES)
  * rate-limits sign-ins per test, as it would per visitor behind a proxy.
  */
 export default defineConfig({
