@@ -1,8 +1,9 @@
 /**
  * D12 stage 1 against the real server and PostgreSQL: publishing without the
  * reviewed revision still works but is marked deprecated, and concurrent
- * publishes of the same revision are serialized (exactly one wins; dishes
- * 412, content 409).
+ * publishes of the same revision are serialized (exactly one wins; the
+ * other dish publishes get 412, or 409 stale_revision when they lose the race
+ * after the If-Match check; content 409).
  *
  * Requires ORVEN_TEST_DATABASE_URL (see .env.example).
  */
@@ -104,9 +105,22 @@ describe('publishing names the reviewed revision (D12 stage 1)', () => {
         }),
       ),
     );
-    const statuses = responses.map((response) => response.status).sort();
-    for (const response of responses) await response.body?.cancel();
-    expect(statuses).toEqual([200, 412, 412, 412, 412]);
+    // The documented contract (DishWriteHeaders): a stale If-Match is 412, and a publish that
+    // passed that check but loses the race in the database is 409 stale_revision. Which of the
+    // two a loser gets depends on whether it read the dish before or after the winner committed.
+    const outcomes = await Promise.all(
+      responses.map(async (response) => {
+        if (response.status === 200) {
+          await response.body?.cancel();
+          return 'won';
+        }
+        const problem = (await response.json()) as { reason?: string };
+        if (response.status === 412) return 'stale';
+        if (response.status === 409 && problem.reason === 'stale_revision') return 'stale';
+        return `unexpected ${String(response.status)} ${String(problem.reason)}`;
+      }),
+    );
+    expect(outcomes.sort()).toEqual(['stale', 'stale', 'stale', 'stale', 'won']);
     const versions = await expectJson<{ data: unknown[] }>(
       await request(server, 'GET', `${base}/dishes/${dish.id}/versions`, { session: admin }),
       200,

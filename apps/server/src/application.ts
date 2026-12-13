@@ -1,8 +1,9 @@
+import { hkdfSync } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { serve } from '@hono/node-server';
 import { getConnInfo } from '@hono/node-server/conninfo';
 import { createAccountsService, type AccountsService } from '@orven/accounts';
-import { API_VERSION, createApi } from '@orven/api';
+import { API_VERSION, createApi, type RateLimitEvent } from '@orven/api';
 import {
   createLocalJwtAuthenticator,
   createOidcAuthenticator,
@@ -21,6 +22,7 @@ import { createEventBus, createRuntime, type OrvenModule, type OrvenRuntime } fr
 import {
   createDatabase,
   isDatabaseUnavailableError,
+  createPostgresRateLimitStore,
   createDatabaseModule,
   createPostgresRepositories,
   migrateToLatest,
@@ -189,6 +191,35 @@ export function createOrvenApplication(
     },
   });
 
+  // D10: sign-in limits are counted in PostgreSQL, shared by every instance.
+  // A store failure fails the attempt closed (503); see ADR 0019.
+  // Stored keys are HMACs under a key derived from the preview secret (always required), with
+  // its own label, so a database dump alone cannot reverse them. Rotating that secret only
+  // resets the counters.
+  const rateLimitStore =
+    config.rateLimit.store === 'postgres'
+      ? createPostgresRateLimitStore(database.db, {
+          keySecret: new Uint8Array(
+            hkdfSync('sha256', config.preview.secret, '', 'orven/rate-limit-keys/v1', 32),
+          ),
+        })
+      : undefined;
+  const rateLimitLogger = logger.child({ component: 'rate-limit' });
+  const onRateLimitEvent = (event: RateLimitEvent) => {
+    if (event.type === 'limited') {
+      rateLimitLogger.warn('Rate limit exceeded', {
+        keyClass: event.keyClass,
+        retryAfterSeconds: event.retryAfterSeconds,
+      });
+    } else {
+      rateLimitLogger.error('Rate limit store failed', {
+        keyClass: event.keyClass,
+        operation: event.operation,
+        err: event.error,
+      });
+    }
+  };
+
   // Ready = database reachable AND every known migration applied. A failed
   // or missing migration therefore keeps the instance out of rotation.
   const readinessCheck = async () => {
@@ -226,6 +257,8 @@ export function createOrvenApplication(
     clientIp: clientIpResolver(config.trustedProxies),
     readinessCheck,
     corsOrigins: config.corsOrigins,
+    ...(rateLimitStore && { rateLimitStore }),
+    onRateLimitEvent,
   });
 
   const admin = config.adminDir
@@ -265,13 +298,22 @@ export function createOrvenApplication(
     name: 'session-maintenance',
     dependsOn: ['database', 'migrations'],
     start(context) {
-      if (config.deploymentMode !== 'self-hosted') return;
+      const purgeSessions = config.deploymentMode === 'self-hosted';
+      if (!purgeSessions && !rateLimitStore) return;
       const purge = () => {
-        accounts.sessions.purgeExpired().then(
+        if (purgeSessions) {
+          accounts.sessions.purgeExpired().then(
+            (count) => {
+              if (count > 0) context.logger.debug('Expired sessions removed', { count });
+            },
+            (error: unknown) => context.logger.warn('Session purge failed', { err: error }),
+          );
+        }
+        rateLimitStore?.prune().then(
           (count) => {
-            if (count > 0) context.logger.debug('Expired sessions removed', { count });
+            if (count > 0) context.logger.debug('Ended rate-limit windows removed', { count });
           },
-          (error: unknown) => context.logger.warn('Session purge failed', { err: error }),
+          (error: unknown) => context.logger.warn('Rate-limit prune failed', { err: error }),
         );
       };
       purgeTimer = setInterval(purge, SESSION_PURGE_INTERVAL_MS);

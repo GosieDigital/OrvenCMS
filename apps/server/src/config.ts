@@ -38,6 +38,11 @@ const envSchema = z.object({
   ORVEN_TRUSTED_PROXIES: csv.default([]),
   /** Removed: trusted any peer. Only `false` is still accepted. */
   ORVEN_TRUST_PROXY: booleanString.optional(),
+  /**
+   * Where sign-in rate-limit counters live (D10). `postgres` is shared by every
+   * instance and survives restarts; `memory` is per process and refused in production.
+   */
+  ORVEN_RATE_LIMIT_STORE: z.enum(['postgres', 'memory']).default('postgres'),
 
   DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, 'Expected a postgres:// connection string'),
   ORVEN_DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(200).default(10),
@@ -117,6 +122,7 @@ export interface ServerConfig {
   publicUrl: string | undefined;
   /** Trusted reverse proxies; see `client-ip.ts`. */
   trustedProxies: TrustedProxies;
+  rateLimit: { store: 'postgres' | 'memory' };
   database: {
     url: string;
     poolMax: number;
@@ -234,6 +240,13 @@ export function loadConfig(env: Record<string, string | undefined>): ServerConfi
       'must not exceed ORVEN_SESSION_ABSOLUTE_HOURS * 60',
     );
   }
+  // D10: no silent per-process limits in production; they would not hold across replicas.
+  if (production && values.ORVEN_RATE_LIMIT_STORE === 'memory') {
+    throw problem(
+      'ORVEN_RATE_LIMIT_STORE',
+      'must be "postgres" in production: in-memory counters are per process and reset on restart',
+    );
+  }
   if (cloud && values.ORVEN_SETUP_TOKEN) {
     throw problem('ORVEN_SETUP_TOKEN', 'has no effect in cloud mode; remove it');
   }
@@ -248,6 +261,7 @@ export function loadConfig(env: Record<string, string | undefined>): ServerConfi
     autoMigrate: values.ORVEN_AUTO_MIGRATE,
     publicUrl: values.ORVEN_PUBLIC_URL?.replace(/\/+$/, ''),
     trustedProxies,
+    rateLimit: { store: values.ORVEN_RATE_LIMIT_STORE },
     database: {
       url: values.DATABASE_URL,
       poolMax: values.ORVEN_DATABASE_POOL_MAX,
