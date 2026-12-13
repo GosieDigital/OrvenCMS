@@ -95,6 +95,10 @@ to report:
 - a required job with `continue-on-error` (on the job or a step), or a step whose `if:` is
   anything but `failure()` or `always()`. Either could leave the check green with a test step
   skipped or its failure swallowed;
+- a `failure()` or `always()` step in a required job whose `run:` calls project tooling (`pnpm`,
+  `node`, `playwright` and the like). Those conditions are for diagnostics: on a test step,
+  `if: failure()` skips the suite whenever the job is green so far. A flow-style step
+  (`- { run: ... }`) is not read and is reported too;
 - a required job whose workflow does not run on `pull_request`, or runs on it only with `branches`,
   `paths` or `types` filters. Such a check never reports on some pull requests, so they wait for it
   forever ("Expected") instead of merging;

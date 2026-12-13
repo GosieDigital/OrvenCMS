@@ -128,6 +128,9 @@ describe('CI jobs of the example (required checks)', () => {
 
   it('the connected job runs the live, React and Redact suites in strict mode', () => {
     expect(connected).toMatch(new RegExp(`^ {6}${STRICT_ENV}: 'true'$`, 'm'));
+    // Set once, at job level: a step-level env could turn strict mode (or CI) off for one suite.
+    expect(connected.match(new RegExp(STRICT_ENV, 'g'))).toHaveLength(1);
+    expect(connected).not.toMatch(/^ {10}CI:/m);
     expect(connected).toMatch(/run: pnpm test:live\s*$/m);
     expect(connected).toMatch(/run: pnpm test:e2e:connected\s*$/m);
     expect(connected).toMatch(/run: pnpm test:e2e:connected:redact\s*$/m);
