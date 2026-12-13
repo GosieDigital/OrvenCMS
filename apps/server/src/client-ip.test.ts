@@ -183,6 +183,14 @@ describe('resolveClientIp', () => {
     expect(v6.contains({ address: '203.0.113.9', family: 'ipv4' })).toBe(false);
   });
 
+  it('stores an IPv4-mapped single address as its IPv4 address, in either spelling', () => {
+    // Only a single host: every mapped entry with a prefix stays refused (see above).
+    expect(parseTrustedProxies(['::ffff:7f00:1']).entries).toEqual(['127.0.0.1/32']);
+    expect(parseTrustedProxies(['::ffff:127.0.0.1']).entries).toEqual(['127.0.0.1/32']);
+    expect(() => parseTrustedProxies(['::ffff:7f00:1/128'])).toThrow(/IPv4 notation/);
+    expect(parseTrustedProxies(['2001:DB8:0::1']).entries).toEqual(['2001:db8::1/128']);
+  });
+
   it('bounds the number of hops walked', () => {
     const hops = Array.from(
       { length: MAX_FORWARDED_HOPS + 5 },

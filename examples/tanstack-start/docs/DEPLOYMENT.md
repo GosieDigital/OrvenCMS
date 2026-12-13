@@ -17,7 +17,8 @@ The two sides use different rules:
   the right past listed hops, and takes the first unlisted entry; otherwise the socket address.
   The list is empty by default, and `ORVEN_TRUST_PROXY=true` is refused at start-up.
   Failed logins are counted per resolved address (`login-ip:<address>`, 10 per 15 minutes) in
-  process memory (`createRateLimiter` in `packages/api/src/security.ts`).
+  PostgreSQL by default (`ORVEN_RATE_LIMIT_STORE`, core ADR 0019), shared by all OrvenCMS
+  processes.
 - **Showcase** (`visitorAddress` in `src/server/orven/client.server.ts`): with
   `ORVEN_SHOWCASE_TRUST_PROXY=true`, the right-most `X-Forwarded-For` entry; otherwise the socket
   peer. When it has an address, it sends that one address as `X-Forwarded-For` on every
@@ -46,7 +47,7 @@ Settings:
 | Showcase | `ORVEN_API_URL`                | the private OrvenCMS address, not its public URL                                |
 | OrvenCMS | `ORVEN_TRUSTED_PROXIES`        | the showcase's address only (the hop that connects to OrvenCMS)                 |
 | OrvenCMS | network                        | port reachable only by the showcase (and one appending proxy for other clients) |
-| OrvenCMS | replicas                       | one process (see [Multiple instances](#multiple-instances))                     |
+| OrvenCMS | replicas                       | any number (see [Multiple instances](#multiple-instances))                      |
 
 Why each point matters:
 
@@ -102,37 +103,26 @@ account) still applies, because it lives in PostgreSQL.
 
 | Counter                          | Where it lives                     | Shared across replicas |
 | -------------------------------- | ---------------------------------- | ---------------------- |
-| Per-IP login limit (OrvenCMS)    | memory of each OrvenCMS process    | no; reset on restart   |
-| Password-change limit (OrvenCMS) | memory of each OrvenCMS process    | no                     |
+| Per-IP login limit (OrvenCMS)    | PostgreSQL (`rate_limit_counters`) | yes                    |
+| Password-change limit (OrvenCMS) | PostgreSQL (`rate_limit_counters`) | yes                    |
 | Account lockout (OrvenCMS)       | PostgreSQL                         | yes                    |
 | Known-device failures (OrvenCMS) | PostgreSQL (`known_devices`)       | yes                    |
 | Showcase login limit             | none (the showcase has no limiter) | n/a                    |
 
 Consequences:
 
-- **Distributed rate limiting is not implemented.** With N OrvenCMS processes, a client gets up
-  to N times the per-IP budget, depending on how the balancer spreads requests. A restart resets
-  the budget. This is upstream finding ARC-08 and open owner decision D10 ("Rate-limit store and
-  reverse-proxy responsibility", `docs/audits/PHASE3_CONTINUATION.md` in the repository root).
+- **OrvenCMS rate limits are shared.** With the default `ORVEN_RATE_LIMIT_STORE=postgres`, all
+  OrvenCMS processes count in one PostgreSQL table, atomically, so N replicas still give a client
+  one per-IP budget, and a restart does not reset it (core ADR 0019, which resolves owner
+  decision D10 and the sign-in part of upstream ARC-08). If the store is unavailable, sign-in
+  fails closed with `503`.
+  `ORVEN_RATE_LIMIT_STORE=memory` is for development and tests and is refused in production.
+- The budget is keyed by the resolved client address, which is only as good as the proxy setup
+  above.
 - The showcase keeps sessions in cookies only, so several showcase instances behind the one
   appending proxy are fine for sessions. The proposed showcase pre-limit (S2 in
-  `PHASE-3A-REMEDIATION.md`) would also be per process.
-
-Recommendation until D10 is decided:
-
-- Run **one OrvenCMS process**, or
-- put a login rate limit in the proxy or at the edge (keyed by the visitor address the proxy
-  sees, on the showcase's sign-in server function and on OrvenCMS's `POST /v1/auth/login`).
-
-What a shared store would need (**upstream work, not planned in the showcase**):
-
-- A limiter port in `packages/api` with `hit`, `refund` and `reset` (the current `RateLimiter`
-  interface), so stores can be swapped.
-- A PostgreSQL store (no new infrastructure, one write per counted request) or a Redis store
-  (new service to run and secure). D10 lists both.
-- Atomic reserve-before-check, as the account and device counters already do, so bursts across
-  replicas cannot exceed the budget.
-- Keys by the resolved client address, which is only as good as the proxy setup above.
+  `PHASE-3A-REMEDIATION.md`) would be per process.
+- A login rate limit in the proxy or at the edge remains a useful extra layer.
 
 ## Upstream proposal U1: trusted proxy list
 
