@@ -175,6 +175,10 @@ Consequences:
 - `pnpm start` runs `vite preview`, which is not a hardened production server. Put a real
   reverse proxy in front of it (timeouts, body limits, header hygiene), or deploy the build to a
   proper Node.js host.
+- Session tokens (B1, `B1-SESSION-TOKEN-THREAT-MODEL.md`): no proxy, CDN or platform may log
+  `Cookie` or `Set-Cookie`; no Node.js inspector, heap snapshots or core dumps on the production
+  showcase; use `https://` for `ORVEN_API_URL` on any network you do not fully control. Connected
+  mode is not production-ready while B1 is open.
 - HTTPS is required. In connected mode, `ORVEN_SHOWCASE_COOKIE_SECURE=false` stops a
   production runtime at start-up, so in production the session, known-device and
   organization-preference cookies are always `Secure` with the `__Host-` prefix

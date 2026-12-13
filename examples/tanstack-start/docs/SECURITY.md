@@ -54,9 +54,14 @@ Authentication details are in `AUTHENTICATION.md`.
 
 ## Open risks
 
+The prioritized list, with proposed solutions, is [`SECURITY-BACKLOG.md`](SECURITY-BACKLOG.md).
+What must hold before a public deployment is [`PRODUCTION-READINESS.md`](PRODUCTION-READINESS.md).
+
 - **The OrvenCMS session token sits in the showcase cookie.** It is HttpOnly and bound to the
   origin, but whoever controls the showcase server could replay a token until OrvenCMS expires
-  or revokes it (idle 2 hours, at most 7 days).
+  or revokes it (idle 2 hours, at most 7 days). This is B1. It **blocks production** and is not
+  accepted as a risk; the threat model, exposure paths and plan are in
+  [`B1-SESSION-TOKEN-THREAT-MODEL.md`](B1-SESSION-TOKEN-THREAT-MODEL.md).
 - **Shared login budget (F1).** OrvenCMS counts failed logins per client IP (successes are
   refunded since #26). It sees each visitor's address only in one setup, see
   [the deployment matrix](#login-rate-limits-deployment-matrix). In every other setup the
