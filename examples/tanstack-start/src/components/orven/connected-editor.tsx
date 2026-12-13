@@ -117,7 +117,9 @@ export function ConnectedEditor({
   // A publish that the ended session interrupted. It is never replayed by itself: after the
   // re-sign-in the user confirms it, and it then runs as a fresh request that the server checks
   // again (session user, tab organization, revision, publish permission).
-  const [confirmPublish, setConfirmPublish] = useState(false);
+  // `allowed` comes from the shell fetched after the re-sign-in, not from the route context loaded
+  // before the session ended: the role may have changed in between.
+  const [confirmPublish, setConfirmPublish] = useState<{ allowed: boolean } | null>(null);
   const [interruptedPublish, setInterruptedPublish] = useState(false);
   const initialBody = useRef(entry?.draft?.body ?? '');
   const bodyReadOnly = (saved?.bodyLossy.length ?? 0) > 0;
@@ -254,14 +256,27 @@ export function ConnectedEditor({
     }
     announceSession({ type: 'signed-in', userId });
     setSignedOut(false);
-    // Permissions may have changed while signed out: the confirmation reads fresh ones.
-    void queryClient.invalidateQueries({ queryKey: shellQuery.queryKey });
     const intent = pendingIntent.current;
     pendingIntent.current = null;
     setInterruptedPublish(false);
     if (intent === 'save') submit('save');
-    else if (intent === 'publish') setConfirmPublish(true);
-    else toast.success('Signed in again', { description: 'Your changes are not saved yet.' });
+    else if (intent === 'publish') {
+      // Permissions may have changed while signed out: the confirmation opens only once fresh ones
+      // are loaded. The server checks the publish again either way.
+      queryClient.fetchQuery({ ...shellQuery, staleTime: 0 }).then(
+        (fresh) =>
+          setConfirmPublish({
+            allowed: fresh.connection?.permissions.includes('content:publish') ?? false,
+          }),
+        () =>
+          toast.error('Could not check your permissions', {
+            description: 'Nothing was published. Your changes are still in the page.',
+          }),
+      );
+    } else {
+      void queryClient.invalidateQueries({ queryKey: shellQuery.queryKey });
+      toast.success('Signed in again', { description: 'Your changes are not saved yet.' });
+    }
   };
 
   const blocker = useBlocker({
@@ -639,17 +654,19 @@ export function ConnectedEditor({
         pendingPublish={interruptedPublish}
       />
       <ConfirmDialog
-        open={confirmPublish}
-        onOpenChange={setConfirmPublish}
+        open={confirmPublish !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmPublish(null);
+        }}
         title="Publish now?"
         description={
-          canPublish
+          confirmPublish?.allowed
             ? 'Your session ended while you were publishing, so nothing was published. Publish the current version of this page now, including any changes made since?'
             : 'Your session ended while you were publishing, so nothing was published. Your account can no longer publish this entry. Save it as a draft instead.'
         }
-        confirmLabel={canPublish ? 'Publish' : 'Close'}
+        confirmLabel={confirmPublish?.allowed ? 'Publish' : 'Close'}
         destructive={false}
-        onConfirm={canPublish ? () => submit('publish') : () => undefined}
+        onConfirm={confirmPublish?.allowed ? () => submit('publish') : () => undefined}
       />
     </>
   );

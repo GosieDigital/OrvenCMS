@@ -3,10 +3,12 @@ import { expect, open, test } from '../fixtures';
 import {
   API,
   OWNER,
+  VIEWER,
   apiSession,
   apiSessionOf,
   sessionCookie,
   signIn,
+  submitSignIn,
   testAddress,
 } from './session';
 
@@ -192,6 +194,77 @@ test('an interrupted publish is not replayed: after signing in, the user confirm
       .poll(async () => (await entriesTitled(title)).map((e) => e.status))
       .toEqual(['published']);
   } finally {
+    await deleteByTitle(title);
+  }
+});
+
+test('a role lost while signed out: the confirmation reads fresh permissions and publishes nothing', async ({
+  page,
+  context,
+}) => {
+  test.skip(!VIEWER, 'Set ORVEN_E2E_VIEWER_EMAIL and ORVEN_E2E_VIEWER_PASSWORD for this test.');
+  if (!VIEWER) return;
+  const viewer = VIEWER;
+  const title = `Reauth demoted ${String(Date.now())}`;
+  // The viewer account is made a manager (content:publish) for this test only.
+  const api = await apiSession();
+  let grant: { organizationId: string; id: string } | undefined;
+  try {
+    const { data: orgs } = await api.get<{ data: { id: string }[] }>('/v1/organizations');
+    for (const { id } of orgs) {
+      const { data: members } = await api.get<{ data: { email: string | null }[] }>(
+        `/v1/organizations/${id}/members`,
+      );
+      if (!members.some((m) => m.email === viewer.email)) continue;
+      const response = await api.call('POST', `/v1/organizations/${id}/members`, {
+        email: viewer.email,
+        role: 'manager',
+      });
+      expect(response.status).toBe(201);
+      grant = { organizationId: id, id: ((await response.json()) as { id: string }).id };
+      break;
+    }
+    expect(grant, 'the viewer account is a member of an organization').toBeDefined();
+
+    // The viewer signs in in a fresh tab while holding the manager role and writes a page.
+    await page.goto('about:blank');
+    await context.clearCookies();
+    await context.setExtraHTTPHeaders({ 'x-forwarded-for': testAddress() });
+    const tab = await context.newPage();
+    await open(tab, '/sign-in');
+    await submitSignIn(tab, viewer);
+    await writeDraft(tab, title);
+    await expect(tab.getByRole('button', { name: 'Publish', exact: true })).toBeEnabled();
+
+    // The session ends, and the role is taken away before the viewer signs in again.
+    await revoke(context);
+    if (grant) {
+      const revoked = await api.call(
+        'DELETE',
+        `/v1/organizations/${grant.organizationId}/members/${grant.id}`,
+      );
+      expect(revoked.status).toBe(204);
+      grant = undefined;
+    }
+
+    await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+    const dialog = tab.getByTestId('reauth-dialog');
+    await dialog.getByLabel('Password').fill(viewer.password);
+    await dialog.getByRole('button', { name: 'Sign in' }).click();
+    await expect(dialog).toBeHidden();
+
+    // The confirmation uses the permissions loaded after the sign-in, not those from before.
+    const confirm = tab.getByRole('alertdialog', { name: 'Publish now?' });
+    await expect(confirm).toContainText('can no longer publish');
+    await expect(confirm.getByRole('button', { name: 'Publish' })).toHaveCount(0);
+    await confirm.getByRole('button', { name: 'Close' }).click();
+    await expect(tab.locator('#field-title')).toHaveValue(title);
+    expect(await entriesTitled(title)).toEqual([]);
+  } finally {
+    if (grant) {
+      await api.call('DELETE', `/v1/organizations/${grant.organizationId}/members/${grant.id}`);
+    }
+    await api.logout();
     await deleteByTitle(title);
   }
 });
