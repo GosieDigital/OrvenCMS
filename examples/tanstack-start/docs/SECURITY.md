@@ -60,8 +60,9 @@ Authentication details are in `AUTHENTICATION.md`.
 - **Shared login budget (F1).** OrvenCMS counts failed logins per client IP (successes are
   refunded since #26). It sees each visitor's address only in one setup, see
   [the deployment matrix](#login-rate-limits-deployment-matrix). In every other setup the
-  visitors share one bucket, so one person guessing passwords blocks sign-in for everyone until
-  the window passes. The showcase adds no limits of its own.
+  visitors share one bucket, so one person guessing passwords blocks sign-in until the window
+  passes for everyone signing in from a browser without a known-device cookie (F2, F9 below).
+  The showcase adds no limits of its own.
 - **Account lockout and known devices (F2, F9).** Mitigated in Phase 3A.2 for known devices
   ([ADR-0002](ADR-0002-KNOWN-DEVICE.md), accepted). OrvenCMS locks an account for 15 minutes
   after 10 failures from any address; a browser that signed in before (a "known device") is
