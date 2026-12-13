@@ -279,6 +279,44 @@ test('workflow changes that could switch a required check off fail', () => {
       workflow(['on:', '  pull_request:'], [...job, '    continue-on-error: true']),
       /continue-on-error/,
     ],
+    // failure() and always() are for diagnostics: on a test step, failure() skips the suite.
+    [
+      workflow(
+        ['on:', '  pull_request:'],
+        [...job, '    steps:', '      - run: pnpm install', '        if: failure()'],
+      ),
+      /runs project tooling only when if: failure\(\)/,
+    ],
+    [
+      workflow(
+        ['on:', '  pull_request:'],
+        [
+          ...job,
+          '    steps:',
+          '      - if: ${{ failure() }}',
+          '        working-directory: examples/tanstack-start',
+          '        run: |',
+          '          echo start',
+          '          pnpm test:e2e:connected',
+        ],
+      ),
+      /runs project tooling only when if: \$\{\{ failure\(\) \}\}/,
+    ],
+    [
+      workflow(
+        ['on:', '  pull_request:'],
+        [...job, '    steps:', '      - if: always()', '        run: npx playwright test'],
+      ),
+      /runs project tooling/,
+    ],
+    // A flow-style step is not read, so it cannot be trusted.
+    [
+      workflow(
+        ['on:', '  pull_request:'],
+        [...job, '    steps:', '      - { run: pnpm test, if: false }'],
+      ),
+      /could not be read/,
+    ],
   ];
   for (const [text, expected] of cases) {
     assert.match(checkWorkflows([{ file: 'w.yml', text }]).join('\n'), expected);
