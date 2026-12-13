@@ -62,7 +62,7 @@ Authentication details are in `AUTHENTICATION.md`.
   [the deployment matrix](#login-rate-limits-deployment-matrix). In every other setup the
   visitors share one bucket, so one person guessing passwords blocks sign-in for everyone until
   the window passes. The showcase adds no limits of its own.
-- **Account lockout and known devices (F2, F9).** Fixed in Phase 3A.2
+- **Account lockout and known devices (F2, F9).** Mitigated in Phase 3A.2 for known devices
   ([ADR-0002](ADR-0002-KNOWN-DEVICE.md), accepted). OrvenCMS locks an account for 15 minutes
   after 10 failures from any address; a browser that signed in before (a "known device") is
   exempt, with the password still checked. The showcase now keeps the OrvenCMS device token in
@@ -70,7 +70,9 @@ Authentication details are in `AUTHENTICATION.md`.
   at most 30 days) and forwards it on sign-in only. **Remaining risk:** a second long-lived
   credential in the browser. A stolen device cookie lets the thief skip the lock for one account,
   for at most 5 wrong passwords, never without the password. Sign-out keeps it; there is no
-  "forget this browser" (it would only forget locally; see U2).
+  "forget this browser" (it would only forget locally; see U2). **Not fixed:** an account can
+  still be locked by someone else for every browser without a device cookie (a new browser,
+  cleared cookies), because OrvenCMS counts failures since the last success with no time window.
 - **Forwarded addresses.** With `ORVEN_SHOWCASE_TRUST_PROXY=true`, the showcase trusts the
   right-most `X-Forwarded-For` entry. Enable it only behind a proxy that sets that header, or
   clients can choose their own rate-limit bucket.

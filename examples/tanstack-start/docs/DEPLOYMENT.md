@@ -54,7 +54,8 @@ Why each point matters:
    the visitor, not the proxy.
 2. The showcase must reach OrvenCMS directly. A proxy or load balancer on that path that appends
    to `X-Forwarded-For` makes the right-most entry the showcase's address: one shared bucket
-   again. A layer-4 balancer, or one that leaves the header unchanged, is fine.
+   again, unless both that proxy and the showcase are listed in `ORVEN_TRUSTED_PROXIES`. A
+   layer-4 balancer, or one that leaves the header unchanged, is fine.
 3. OrvenCMS believes `X-Forwarded-For` only from peers listed in `ORVEN_TRUSTED_PROXIES`. Anyone
    who connects from a listed address chooses their own bucket, so list only the showcase, and
    never an address other clients share (such as a Docker gateway that relays every local
