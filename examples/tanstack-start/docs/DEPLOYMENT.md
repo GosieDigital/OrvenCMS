@@ -10,10 +10,12 @@ explains the topologies behind it.
 
 ## How the client address is chosen
 
-Both sides use the same rule:
+The two sides use different rules:
 
-- **OrvenCMS** (`clientIpResolver` in `apps/server/src/application.ts`): with
-  `ORVEN_TRUST_PROXY=true`, the right-most `X-Forwarded-For` entry; otherwise the socket address.
+- **OrvenCMS** (`resolveClientIp` in `apps/server/src/client-ip.ts`, core ADR 0018): reads
+  `X-Forwarded-For` only when the socket peer is listed in `ORVEN_TRUSTED_PROXIES`, walks it from
+  the right past listed hops, and takes the first unlisted entry; otherwise the socket address.
+  The list is empty by default, and `ORVEN_TRUST_PROXY=true` is refused at start-up.
   Failed logins are counted per resolved address (`login-ip:<address>`, 10 per 15 minutes) in
   process memory (`createRateLimiter` in `packages/api/src/security.ts`).
 - **Showcase** (`visitorAddress` in `src/server/orven/client.server.ts`): with
@@ -21,15 +23,16 @@ Both sides use the same rule:
   peer. When it has an address, it sends that one address as `X-Forwarded-For` on every
   OrvenCMS request.
 
-Neither side accepts a list of trusted proxies. The right-most entry is right only when exactly
-one trusted hop appended it.
+The showcase does not accept a list of trusted proxies yet (U1 below). Its right-most entry is
+right only when exactly one trusted hop appended it.
 
 ## Supported topology
 
 ```text
  visitors ──HTTPS──▶ reverse proxy ──▶ showcase ──private network──▶ OrvenCMS ──▶ PostgreSQL
-                     (appends peer     (ORVEN_SHOWCASE_            (ORVEN_TRUST_PROXY=true,
-                      to XFF, TLS)      TRUST_PROXY=true)            one process, port not public)
+                     (appends peer     (ORVEN_SHOWCASE_            (ORVEN_TRUSTED_PROXIES=
+                      to XFF, TLS)      TRUST_PROXY=true)            <showcase address>, one
+                                                                     process, port not public)
 ```
 
 Settings:
@@ -41,7 +44,7 @@ Settings:
 | Showcase | `ORVEN_SHOWCASE_TRUST_PROXY`   | `true`                                                                          |
 | Showcase | `ORVEN_SHOWCASE_COOKIE_SECURE` | `true` (default; `false` is refused in production)                              |
 | Showcase | `ORVEN_API_URL`                | the private OrvenCMS address, not its public URL                                |
-| OrvenCMS | `ORVEN_TRUST_PROXY`            | `true`                                                                          |
+| OrvenCMS | `ORVEN_TRUSTED_PROXIES`        | the showcase's address only (the hop that connects to OrvenCMS)                 |
 | OrvenCMS | network                        | port reachable only by the showcase (and one appending proxy for other clients) |
 | OrvenCMS | replicas                       | one process (see [Multiple instances](#multiple-instances))                     |
 
@@ -52,13 +55,14 @@ Why each point matters:
 2. The showcase must reach OrvenCMS directly. A proxy or load balancer on that path that appends
    to `X-Forwarded-For` makes the right-most entry the showcase's address: one shared bucket
    again. A layer-4 balancer, or one that leaves the header unchanged, is fine.
-3. With `ORVEN_TRUST_PROXY=true`, OrvenCMS believes whatever `X-Forwarded-For` it receives. If
-   anyone but the showcase can reach that port, they choose their own bucket.
+3. OrvenCMS believes `X-Forwarded-For` only from peers listed in `ORVEN_TRUSTED_PROXIES`. Anyone
+   who connects from a listed address chooses their own bucket, so list only the showcase, and
+   never an address other clients share (such as a Docker gateway that relays every local
+   connection).
 
-The OrvenCMS admin and other API clients also need a path to OrvenCMS. One
-`ORVEN_TRUST_PROXY` value applies to every request the process receives, so that path must be
-one appending proxy too. Then the OrvenCMS port is reachable only by the showcase and that proxy,
-and nobody can reach it directly with a forged header.
+The OrvenCMS admin and other API clients also need a path to OrvenCMS. A client that connects
+from an unlisted address is counted under its own socket address, and its `X-Forwarded-For` is
+ignored. If those clients come through their own appending proxy, list that proxy too.
 
 ## Local development
 
@@ -66,9 +70,10 @@ and nobody can reach it directly with a forged header.
  browser ──▶ showcase (localhost:3000) ──▶ OrvenCMS (localhost:4000)
 ```
 
-Defaults: `ORVEN_SHOWCASE_TRUST_PROXY=false`, `ORVEN_TRUST_PROXY=false`. OrvenCMS counts every
-showcase sign-in under the showcase's socket address, so all local users share one bucket of
-10 failures per 15 minutes. That is fine for one developer.
+Defaults: `ORVEN_SHOWCASE_TRUST_PROXY=false`, `ORVEN_TRUSTED_PROXIES` empty. OrvenCMS counts
+every showcase sign-in under the showcase's socket address, so all local users share one bucket
+of 10 failures per 15 minutes. That is fine for one developer. To count local visitors
+separately, set `ORVEN_TRUSTED_PROXIES=127.0.0.1,::1` on OrvenCMS.
 
 Cookies in development: `http://localhost` is a secure context in current Chromium and Firefox,
 so the default `Secure` cookies of connected mode (the `__Host-` session cookie and the
@@ -79,14 +84,14 @@ refuses that setting (see "Production notes").
 
 ## Unsupported topologies
 
-| Topology                                                           | Consequence                                                                  |
-| ------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
-| Two proxy hops (CDN in front of the proxy, or two proxies)         | right-most entry is the inner hop: one bucket per CDN edge or proxy (shared) |
-| OrvenCMS reachable by others with `ORVEN_TRUST_PROXY=true`         | anyone can send a forged `X-Forwarded-For`: **spoofable** bucket             |
-| `ORVEN_TRUST_PROXY=false` on OrvenCMS                              | every showcase visitor counts as the showcase server: one **shared** bucket  |
-| Showcase reachable directly with `ORVEN_SHOWCASE_TRUST_PROXY=true` | the visitor writes the right-most entry: **spoofable** bucket                |
-| Appending proxy between showcase and OrvenCMS                      | right-most entry is the showcase: one **shared** bucket                      |
-| Several OrvenCMS processes                                         | per-IP budget multiplies by the number of processes                          |
+| Topology                                                           | Consequence                                                                 |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| Two proxy hops (CDN in front of the proxy, or two proxies)         | the showcase takes the inner hop: one bucket per CDN edge or proxy (shared) |
+| A shared address (Docker gateway, NAT) in `ORVEN_TRUSTED_PROXIES`  | anyone behind it can send a forged `X-Forwarded-For`: **spoofable** bucket  |
+| Showcase not listed in `ORVEN_TRUSTED_PROXIES`                     | every showcase visitor counts as the showcase server: one **shared** bucket |
+| Showcase reachable directly with `ORVEN_SHOWCASE_TRUST_PROXY=true` | the visitor writes the right-most entry: **spoofable** bucket               |
+| Appending proxy between showcase and OrvenCMS, showcase unlisted   | OrvenCMS stops at the showcase's address: one **shared** bucket             |
+| Several OrvenCMS processes                                         | per-IP budget multiplies by the number of processes                         |
 
 A shared bucket means one person guessing passwords blocks sign-in for every showcase user
 until the window passes (F1). A spoofable bucket means a guesser rotates addresses and is
@@ -131,9 +136,9 @@ What a shared store would need (**upstream work, not planned in the showcase**):
 
 ## Upstream proposal U1: trusted proxy list
 
-Proposal only; not implemented in OrvenCMS or the showcase. Replace the boolean
-`ORVEN_TRUST_PROXY` with a list of trusted proxy CIDRs (for example `ORVEN_TRUSTED_PROXIES`).
-Walk `X-Forwarded-For` from the right, skip entries from trusted proxies, and take the first
+Implemented in OrvenCMS as `ORVEN_TRUSTED_PROXIES` (core ADR 0018), which replaced the boolean
+`ORVEN_TRUST_PROXY`; not yet in the showcase, which keeps `ORVEN_SHOWCASE_TRUST_PROXY`. The rule:
+walk `X-Forwarded-For` from the right, skip entries from trusted proxies, and take the first
 untrusted one. If the socket peer is not trusted, ignore the header. This supports CDN plus proxy
 and refuses forged entries from untrusted peers. The showcase would use the same rule for its own
 setting. Details in `PHASE-3A-REMEDIATION.md`, U1.
