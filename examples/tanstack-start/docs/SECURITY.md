@@ -83,8 +83,10 @@ Authentication details are in `AUTHENTICATION.md`.
 - **CSRF protection depends on a default.** Start's CSRF middleware is on because the project
   has no `src/start.ts`. Adding one without keeping that middleware removes the protection.
 - **Cloud mode and OIDC** are not supported (see `AUTHENTICATION.md`).
-- **Demo mode** has no authentication by design. Its workspace and sidebar cookies are
-  `HttpOnly; SameSite=Lax` but not `Secure`, so the demo works over plain HTTP. Run it on
+- **Demo mode** has no authentication by design. Its workspace cookie is
+  `HttpOnly; SameSite=Lax` but not `Secure`, so the demo works over plain HTTP. The
+  `sidebar_state` cookie (both modes) is set by browser script and holds only the sidebar's open
+  state, so it is not `HttpOnly` either. Run it on
   localhost or a trusted network. A production server runs the demo only when
   `ORVEN_SHOWCASE_MODE=demo` is set explicitly, and then logs a warning at start-up.
 - **`vite preview`** is not a hardened production server. Put a real server and TLS in front

@@ -18,7 +18,8 @@ Both sides use the same rule:
   process memory (`createRateLimiter` in `packages/api/src/security.ts`).
 - **Showcase** (`visitorAddress` in `src/server/orven/client.server.ts`): with
   `ORVEN_SHOWCASE_TRUST_PROXY=true`, the right-most `X-Forwarded-For` entry; otherwise the socket
-  peer. It sends that one address as `X-Forwarded-For` on every OrvenCMS request.
+  peer. When it has an address, it sends that one address as `X-Forwarded-For` on every
+  OrvenCMS request.
 
 Neither side accepts a list of trusted proxies. The right-most entry is right only when exactly
 one trusted hop appended it.
@@ -70,7 +71,8 @@ showcase sign-in under the showcase's socket address, so all local users share o
 10 failures per 15 minutes. That is fine for one developer.
 
 Cookies in development: `http://localhost` is a secure context in current Chromium and Firefox,
-so the default `Secure`, `__Host-` cookies of connected mode work there without HTTPS. Reaching
+so the default `Secure` cookies of connected mode (the `__Host-` session cookie and the
+organization cookie) work there without HTTPS. Reaching
 the dev server over plain HTTP by another name (a LAN address, a container hostname) drops
 them: set `ORVEN_SHOWCASE_COOKIE_SECURE=false` for that development session only. Production
 refuses that setting (see "Production notes").
@@ -141,9 +143,12 @@ setting. Details in `PHASE-3A-REMEDIATION.md`, U1.
 - `pnpm start` runs `vite preview`, which is not a hardened production server. Put a real
   reverse proxy in front of it (timeouts, body limits, header hygiene), or deploy the build to a
   proper Node.js host.
-- HTTPS is required. In connected mode, production cookies are always `Secure` with the
-  `__Host-` prefix: `ORVEN_SHOWCASE_COOKIE_SECURE=false` stops a production runtime at
-  start-up. A production runtime is any `vite build` output (what `pnpm start` serves), even one
+- HTTPS is required. In connected mode, `ORVEN_SHOWCASE_COOKIE_SECURE=false` stops a
+  production runtime at start-up, so in production the session cookie is always `Secure` with
+  the `__Host-` prefix (`__Host-orven_showcase_session`) and the organization-preference cookie
+  (`orven_organization`) is `Secure` without a prefix (`SECURITY.md`, F7). The UI's
+  `sidebar_state` cookie is set by browser script, holds only the sidebar's open state, and is
+  neither `Secure` nor `HttpOnly`. A production runtime is any `vite build` output (what `pnpm start` serves), even one
   built with `NODE_ENV=development`, or any process with `NODE_ENV=production`. Terminate TLS at
   the proxy and keep the proxy-to-showcase hop on a private network. Demo mode has no accounts
   and its cookies are never `Secure` (`SECURITY.md`); a production server runs it only when
