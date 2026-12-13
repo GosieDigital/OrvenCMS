@@ -119,6 +119,27 @@ describe('PostgreSQL rate-limit store (D10)', () => {
     }
   });
 
+  it('keeps a fixed window: later hits do not move its end', async () => {
+    const store = createPostgresRateLimitStore(database.db, { keySecret: KEY });
+    const stored = storedRateLimitKey('login-ip:fixed', KEY);
+    const windowEnd = async () =>
+      (
+        await database.db
+          .selectFrom('rateLimitCounters')
+          .select('windowEndsAt')
+          .where('key', '=', stored)
+          .executeTakeFirstOrThrow()
+      ).windowEndsAt.getTime();
+    const first = await store.increment('login-ip:fixed', 2_000);
+    const end = await windowEnd();
+    await sleep(600);
+    const second = await store.increment('login-ip:fixed', 2_000);
+    expect(second.count).toBe(2);
+    // The window still ends one window after the first hit, and the reported wait shrank.
+    expect(await windowEnd()).toBe(end);
+    expect(second.resetInMs).toBeLessThanOrEqual(first.resetInMs - 500);
+  });
+
   it('starts a new window after the old one ended (TTL)', async () => {
     const store = createPostgresRateLimitStore(database.db, { keySecret: KEY });
     expect((await store.increment('login-ip:ttl', 400)).count).toBe(1);

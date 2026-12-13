@@ -4,7 +4,7 @@ import { sql, type Kysely } from 'kysely';
  * Shared rate-limit counters (D10, ADR 0019). One row per key and fixed
  * window, so every server instance sees the same login, setup and
  * password-change budgets, and a restart does not reset them. Keys are stored
- * as `<class>:<sha256>`: client IPs and user ids are not kept in clear text.
+ * as `<class>:<HMAC-SHA-256>`: client IPs and user ids are not kept in clear text.
  *
  * Logged (not UNLOGGED) on purpose: an unlogged table is emptied after a crash
  * and not replicated, which would hand out fresh budgets after a failover.

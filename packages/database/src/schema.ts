@@ -169,7 +169,7 @@ export interface KnownDevicesTable {
   expiresAt: Date;
 }
 
-/** Shared fixed-window rate-limit counters (D10). Keys are `<class>:<sha256>`. */
+/** Shared fixed-window rate-limit counters (D10). Keys are `<class>:<HMAC-SHA-256>`. */
 export interface RateLimitCountersTable {
   key: string;
   hits: number;
