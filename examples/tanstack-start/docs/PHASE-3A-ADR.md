@@ -74,6 +74,9 @@ The showcase server signs the user in through the SDK, and from then on acts on 
    - Attributes: `HttpOnly`, `Secure` by default, `SameSite=Lax`, `Path=/`, no `Domain`, no
      `Max-Age` (a browser-session cookie; the API enforces idle and absolute expiry).
    - The value never reaches JavaScript, URLs, logs or the client bundle.
+   - Amended by [ADR-0002](ADR-0002-KNOWN-DEVICE.md) (accepted, Phase 3A.2): a second cookie,
+     `__Host-orven_showcase_device`, keeps the OrvenCMS known-device token (SameSite=Strict, the
+     API's expiry) and is forwarded on sign-in only.
 3. **Per-request client:**
    - Every connected server function builds an SDK client for the current request with
      `headers: { cookie: '<api-cookie>=<token>' }` and `csrfToken`, so the SDK sends

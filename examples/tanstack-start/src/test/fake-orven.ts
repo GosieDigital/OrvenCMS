@@ -91,6 +91,17 @@ export interface FakeOrvenOptions {
   secureCookies?: boolean;
   /** `GET /v1/setup/status` (default: an installed self-hosted server). */
   setup?: Partial<SetupStatus>;
+  /** Issue known-device cookies on sign-in, as OrvenCMS since #26 (default true). */
+  deviceCookies?: boolean;
+}
+
+/** OrvenCMS lockout and device rules (P3-09): `LOCKOUT_POLICY`, `DEVICE_POLICY`. */
+export const FAKE_LOCKOUT = { maxFailures: 10, deviceMaxFailures: 5, deviceTtlMs: 30 * 86_400_000 };
+
+interface FakeDevice {
+  userId: string;
+  expiresAt: Date;
+  failures: number;
 }
 
 interface Call {
@@ -132,6 +143,9 @@ export function createFakeOrven(options: FakeOrvenOptions = {}) {
   const nextId = () => `01b00000-0000-7000-8000-${String(++seq).padStart(12, '0')}`;
   const permissions = options.permissions ?? ALL_PERMISSIONS;
   const cookieName = options.secureCookies ? '__Host-orven_session' : 'orven_session';
+  const deviceCookieName = options.secureCookies ? '__Host-orven_device' : 'orven_device';
+  const devices = new Map<string, FakeDevice>();
+  const accountFailures = new Map<string, number>();
   const setup: SetupStatus = {
     deploymentMode: 'self-hosted',
     installed: true,
@@ -200,14 +214,15 @@ export function createFakeOrven(options: FakeOrvenOptions = {}) {
     } as unknown as SessionDto;
   }
 
-  /** The session cookie of the request, the way the API reads it. */
-  function sessionTokenOf(request: Request): string | undefined {
+  /** A cookie of the request, the way the API reads it (`getCookie`). */
+  function cookieOf(request: Request, wanted: string): string | undefined {
     for (const part of (request.headers.get('cookie') ?? '').split(';')) {
       const [name, ...value] = part.trim().split('=');
-      if (name === cookieName) return value.join('=');
+      if (name === wanted) return value.join('=');
     }
     return undefined;
   }
+  const sessionTokenOf = (request: Request) => cookieOf(request, cookieName);
 
   function summary(entry: ContentEntryDto) {
     const { data: _data, ...rest } = entry;
@@ -235,18 +250,54 @@ export function createFakeOrven(options: FakeOrvenOptions = {}) {
       }
       const input = (await request.json()) as { email?: string; password?: string };
       const user = users.find((u) => u.email === input.email?.toLowerCase());
-      if (!user || user.password !== input.password) {
+      // Mirrors `accounts.sessions.login`: a valid, unexpired device of THIS account skips the
+      // account lock; the password is always checked; device failures revoke it after 5.
+      const presented = cookieOf(request, deviceCookieName);
+      const known = presented === undefined ? undefined : devices.get(presented);
+      const trusted =
+        user && known && known.userId === user.id && known.expiresAt > new Date()
+          ? known
+          : undefined;
+      if (!user) return problem(401, 'unauthenticated', 'Invalid email or password');
+      const locked = (accountFailures.get(user.id) ?? 0) >= FAKE_LOCKOUT.maxFailures;
+      if ((locked && !trusted) || user.password !== input.password) {
+        accountFailures.set(user.id, (accountFailures.get(user.id) ?? 0) + 1);
+        if (trusted && presented !== undefined) {
+          trusted.failures += 1;
+          if (trusted.failures >= FAKE_LOCKOUT.deviceMaxFailures) devices.delete(presented);
+        }
         return problem(401, 'unauthenticated', 'Invalid email or password');
       }
+      // A known-device success never clears an active lock (review M1 upstream).
+      if (!locked) accountFailures.delete(user.id);
       const sessionToken = token();
       const session = { userId: user.id, csrfToken: token() };
       sessions.set(sessionToken, session);
       const response = json(200, sessionView(user.id, session));
+      const secure = options.secureCookies ? '; Secure' : '';
       response.headers.append(
         'set-cookie',
-        `${cookieName}=${sessionToken}; Path=/; HttpOnly; SameSite=Strict` +
-          (options.secureCookies ? '; Secure' : ''),
+        `${cookieName}=${sessionToken}; Path=/; HttpOnly; SameSite=Strict${secure}`,
       );
+      if (options.deviceCookies !== false) {
+        let deviceToken = trusted && presented !== undefined ? presented : undefined;
+        if (deviceToken && trusted) {
+          trusted.failures = 0;
+        } else {
+          deviceToken = token();
+          devices.set(deviceToken, {
+            userId: user.id,
+            expiresAt: new Date(Date.now() + FAKE_LOCKOUT.deviceTtlMs),
+            failures: 0,
+          });
+        }
+        const expiresAt = devices.get(deviceToken)?.expiresAt ?? new Date();
+        response.headers.append(
+          'set-cookie',
+          `${deviceCookieName}=${deviceToken}; Path=/; Expires=${expiresAt.toUTCString()}; ` +
+            `HttpOnly; SameSite=Strict${secure}`,
+        );
+      }
       return response;
     }
 
@@ -494,6 +545,11 @@ export function createFakeOrven(options: FakeOrvenOptions = {}) {
     /** Live OrvenCMS sessions by token (only the test sees tokens). */
     sessions,
     cookieName,
+    deviceCookieName,
+    /** Known devices by token (only the test sees tokens). */
+    devices,
+    /** Wrong passwords per user id since the last success (the account lock). */
+    accountFailures,
     /** Ends every session of a user on the "server" (logout elsewhere, password change). */
     revokeSessionsOf(userId: string) {
       for (const [key, value] of sessions) if (value.userId === userId) sessions.delete(key);

@@ -23,7 +23,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:live": "vitest run src/server/orven/orven.live.test.ts",
+    "test:live": "vitest run src/server/orven/orven.live.test.ts src/server/orven/known-device.live.test.ts",
     "test:watch": "vitest",
     "test:e2e": "playwright test --trace off",
     "test:e2e:redact": "ORVEN_RUNTIME=redact playwright test --trace off",

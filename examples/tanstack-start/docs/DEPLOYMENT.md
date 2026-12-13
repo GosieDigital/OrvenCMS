@@ -55,7 +55,8 @@ Why each point matters:
    the visitor, not the proxy.
 2. The showcase must reach OrvenCMS directly. A proxy or load balancer on that path that appends
    to `X-Forwarded-For` makes the right-most entry the showcase's address: one shared bucket
-   again. A layer-4 balancer, or one that leaves the header unchanged, is fine.
+   again, unless both that proxy and the showcase are listed in `ORVEN_TRUSTED_PROXIES`. A
+   layer-4 balancer, or one that leaves the header unchanged, is fine.
 3. OrvenCMS believes `X-Forwarded-For` only from peers listed in `ORVEN_TRUSTED_PROXIES`. Anyone
    who connects from a listed address chooses their own bucket, so list only the showcase, and
    never an address other clients share (such as a Docker gateway that relays every local
@@ -77,11 +78,11 @@ of 10 failures per 15 minutes. That is fine for one developer. To count local vi
 separately, set `ORVEN_TRUSTED_PROXIES=127.0.0.1,::1` on OrvenCMS.
 
 Cookies in development: `http://localhost` is a secure context in current Chromium and Firefox,
-so the default `Secure` cookies of connected mode (the `__Host-` session cookie and the
-organization cookie) work there without HTTPS. Reaching
-the dev server over plain HTTP by another name (a LAN address, a container hostname) drops
-them: set `ORVEN_SHOWCASE_COOKIE_SECURE=false` for that development session only. Production
-refuses that setting (see "Production notes").
+so the default `Secure`, `__Host-` cookies of connected mode (session, device, organization)
+work there without HTTPS. Reaching the dev server over plain HTTP by
+another name (a LAN address, a container hostname) drops them: set
+`ORVEN_SHOWCASE_COOKIE_SECURE=false` for that development session only. Production refuses
+that setting (see "Production notes").
 
 ## Unsupported topologies
 
@@ -95,7 +96,9 @@ refuses that setting (see "Production notes").
 | Several OrvenCMS processes with `ORVEN_RATE_LIMIT_STORE=memory`    | per-IP budget multiplies by the number of processes (memory is refused in production) |
 
 A shared bucket means one person guessing passwords blocks sign-in for every showcase user
-until the window passes (F1). A spoofable bucket means a guesser rotates addresses and is
+until the window passes (F1). Since Phase 3A.2 the showcase forwards the OrvenCMS known-device
+cookie (ADR-0002), so users signing in again from a browser they used before are exempt from the
+per-IP limit and the account lock, in every topology. New browsers are not. A spoofable bucket means a guesser rotates addresses and is
 limited only by the account lock. In both cases the account lock (10 failures, 15 minutes per
 account) still applies, because it lives in PostgreSQL.
 
@@ -139,14 +142,15 @@ setting. Details in `PHASE-3A-REMEDIATION.md`, U1.
   reverse proxy in front of it (timeouts, body limits, header hygiene), or deploy the build to a
   proper Node.js host.
 - HTTPS is required. In connected mode, `ORVEN_SHOWCASE_COOKIE_SECURE=false` stops a
-  production runtime at start-up, so in production the session cookie is always `Secure` with
-  the `__Host-` prefix (`__Host-orven_showcase_session`) and the organization-preference cookie
-  (`orven_organization`) is `Secure` without a prefix (`SECURITY.md`, F7). The UI's
-  `sidebar_state` cookie is set by browser script, holds only the sidebar's open state, and is
-  neither `Secure` nor `HttpOnly`. A production runtime is any `vite build` output (what `pnpm start` serves), even one
-  built with `NODE_ENV=development`, or any process with `NODE_ENV=production`. Terminate TLS at
-  the proxy and keep the proxy-to-showcase hop on a private network. Demo mode has no accounts
-  and its cookies are never `Secure` (`SECURITY.md`); a production server runs it only when
+  production runtime at start-up, so in production the session, known-device and
+  organization-preference cookies are always `Secure` with the `__Host-` prefix
+  (`__Host-orven_showcase_session`, `__Host-orven_showcase_device`,
+  `__Host-orven_organization`). The UI's `sidebar_state` cookie is set by browser script, holds
+  only the sidebar's open state, and is neither `Secure` nor `HttpOnly`.
+  A production runtime is any `vite build` output (what `pnpm start` serves), even one built
+  with `NODE_ENV=development`, or any process with `NODE_ENV=production`. Terminate TLS at the
+  proxy and keep the proxy-to-showcase hop on a private network. Demo mode has no accounts and
+  its cookies are never `Secure` (`SECURITY.md`); a production server runs it only when
   `ORVEN_SHOWCASE_MODE=demo` is set explicitly.
 - Frame protection: the showcase sends `frame-ancestors 'none'` and `X-Frame-Options: DENY`
   once `src/start.ts` sets them (Phase 3A.1). A build without that file needs the proxy to set

@@ -4,35 +4,63 @@ import type { ServiceResult } from '../services/errors';
 import { fail } from '../services/errors';
 import { TabContextChangedError, assertTabUser, buildOrvenClient } from './client.server';
 import type { ClientOptions, ConnectedConfig } from './client.server';
-import { USER_ID, extractApiSession } from './session.server';
-import type { StoredSession } from './session.server';
+import { USER_ID, extractApiDevice, extractApiSession } from './session.server';
+import type { StoredDevice, StoredSession } from './session.server';
 
 /**
  * Sign-in and sign-out against OrvenCMS. The API does all of the work (password check, lockout,
  * rate limits, session creation and revocation); these functions only carry the result.
  */
 
-export type SignInResult = ServiceResult<{ session: StoredSession; user: SessionDto['user'] }>;
+export type SignInResult = ServiceResult<{
+  session: StoredSession;
+  user: SessionDto['user'];
+  /**
+   * The known-device token OrvenCMS set on this sign-in, with its expiry (ADR-0002), or `null`
+   * when it set none: the caller then forgets the stored device.
+   */
+  device: { device: StoredDevice; expiresAt: Date } | null;
+}>;
+
+const LOGIN_PATH = '/v1/auth/login';
+
+/**
+ * Adds the known-device token as the API's device cookie, but only to `POST /v1/auth/login`
+ * (ADR-0002). Every other request is returned unchanged, so the token cannot reach another
+ * endpoint even if the sign-in client someday makes more than one call.
+ */
+export function withDeviceCookie(request: Request, device: StoredDevice | undefined): Request {
+  if (!device || request.method !== 'POST') return request;
+  if (!new URL(request.url).pathname.endsWith(LOGIN_PATH)) return request;
+  const headers = new Headers(request.headers);
+  headers.set('cookie', `${device.apiCookie}=${device.token}`);
+  return new Request(request, { headers });
+}
 
 /**
  * Signs a visitor in with `POST /v1/auth/login` through the SDK. The SDK's `fetch` hook reads
  * the session token from `Set-Cookie` (the API never puts it in the body); the CSRF token comes
  * from the response body. Every call creates a new OrvenCMS session, so a session id can never
  * be fixed by the visitor.
+ *
+ * `device` is the browser's known-device token (ADR-0002). It is added as the API's device
+ * cookie to `POST /v1/auth/login` only; OrvenCMS alone decides whether it is valid, belongs to
+ * this account, and exempts the attempt from its lockout. It never replaces the password.
  */
 export async function signIn(
   config: Pick<ConnectedConfig, 'apiUrl'>,
   credentials: { email: string; password: string },
-  options: Omit<ClientOptions, 'session'> = {},
+  options: Omit<ClientOptions, 'session'> & { device?: StoredDevice | undefined } = {},
 ): Promise<SignInResult> {
-  const baseFetch = options.fetch ?? globalThis.fetch.bind(globalThis);
+  const { device, ...clientOptions } = options;
+  const baseFetch = clientOptions.fetch ?? globalThis.fetch.bind(globalThis);
   let setCookies: string[] = [];
   const capturingFetch: typeof globalThis.fetch = async (input, init) => {
-    const response = await baseFetch(input, init);
+    const response = await baseFetch(withDeviceCookie(new Request(input, init), device));
     setCookies = response.headers.getSetCookie();
     return response;
   };
-  const client = buildOrvenClient(config, { ...options, fetch: capturingFetch });
+  const client = buildOrvenClient(config, { ...clientOptions, fetch: capturingFetch });
   try {
     const session = await client.auth.login(credentials);
     const issued = extractApiSession(setCookies);
@@ -48,9 +76,32 @@ export async function signIn(
       ok: true,
       session: { ...issued, userId: session.user.id, csrfToken: session.csrfToken },
       user: session.user,
+      device: extractApiDevice(setCookies) ?? null,
     };
   } catch (error) {
     return signInFailure(error);
+  }
+}
+
+/**
+ * Keeps the browser's device cookie in step with OrvenCMS after a sign-in attempt (ADR-0002):
+ * a success stores the device the API set (new, or the same one with the same expiry) or
+ * forgets ours when it set none; a failure leaves it untouched. Sign-out never calls this.
+ */
+export function syncDeviceAfterSignIn(
+  result: SignInResult,
+  cookie: {
+    write: (device: StoredDevice, expiresAt: Date) => void;
+    clear: () => void;
+  },
+): void {
+  if (!result.ok) return;
+  if (result.device) cookie.write(result.device.device, result.device.expiresAt);
+  else {
+    // The API sent no usable device cookie (none, or an expiry the showcase refuses). Logged
+    // without values, so a broken device setup is visible instead of silently off.
+    console.warn('[showcase] sign-in returned no usable known-device cookie; cleared it');
+    cookie.clear();
   }
 }
 
