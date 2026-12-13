@@ -135,9 +135,18 @@ were read from the check runs on `main`:
 | `TanStack Start example (connected mode)` | `.github/workflows/ci.yml`     | `example-tanstack-start-connected` |
 
 The two TanStack Start example jobs were added to the file by the pull request that put the
-showcase's demo and connected suites in CI. An imported ruleset must be updated (section
-"Import") so GitHub requires them too. If the owner prefers them advisory, remove them from the
-file and list them in `OPTIONAL_JOBS` (`scripts/check-ruleset.mjs`) instead.
+showcase's demo and connected suites in CI. The owner decided (Phase 3A.3) that all six are
+required: `REQUIRED_CHECKS` in `scripts/check-ruleset.mjs` lists them, and `pnpm check:ruleset`
+fails if one is dropped from the file, even together with its job. An imported ruleset must be
+updated (section "Import") so GitHub requires them too.
+
+Both TanStack jobs run the React and the Redact suites. The connected job sets
+`ORVEN_E2E_STRICT=true`, so a test whose prerequisite is missing (the viewer account, the second
+organization from the `platform:create-organization` grant, the live-suite variables) fails
+instead of skipping: a skipped test reports green, and a required check must not pass with its
+tests unrun. In CI the connected Playwright config refuses to start without that flag. Local runs
+keep skipping. `examples/tanstack-start/scripts/test-prerequisites.test.ts` pins all of this,
+including the two jobs' steps in `ci.yml`.
 
 **Not added on purpose:** "Restrict updates" (`update`) lets only bypass actors push to `main`.
 With no bypass actors, it would most likely block pull request merges as well. The pull request

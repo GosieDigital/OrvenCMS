@@ -25,6 +25,19 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const GITHUB_ACTIONS_APP_ID = 15368;
 /** Workflow jobs that are deliberately not required checks (none today). */
 export const OPTIONAL_JOBS = [];
+/**
+ * The required checks the owner approved (six, Phase 3A.3). Each must stay a workflow job and a
+ * required check: removing one from both the workflow and the ruleset would otherwise pass the
+ * equality check below. Changing this list is an owner decision.
+ */
+export const REQUIRED_CHECKS = [
+  'Lint, typecheck, unit tests, build',
+  'Integration tests (PostgreSQL)',
+  'End-to-end tests (Playwright)',
+  'Docker image (build, smoke, scan)',
+  'TanStack Start example (demo mode)',
+  'TanStack Start example (connected mode)',
+];
 
 /**
  * The keys GitHub accepts on a job. Any other key at job level (an escaped,
@@ -255,6 +268,10 @@ export function checkRuleset(ruleset, availableJobs) {
     const doubled = listed.filter((context, index) => listed.indexOf(context) !== index);
     if (doubled.length > 0)
       problems.push(`duplicate required check(s): ${[...new Set(doubled)].join(', ')}`);
+    for (const required of REQUIRED_CHECKS) {
+      if (!listed.includes(required))
+        problems.push(`approved required check "${required}" is missing from the ruleset`);
+    }
     for (const job of availableJobs) {
       if (!OPTIONAL_JOBS.includes(job) && !listed.includes(job))
         problems.push(

@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { prerequisitesRequired, STRICT_ENV } from './e2e/prerequisites';
 
 const PORT = 3101;
 const apiUrl = process.env.ORVEN_E2E_API_URL;
@@ -10,6 +11,11 @@ if (!apiUrl || !email || !password) {
     'The connected e2e suite needs a running self-hosted OrvenCMS server and a local account: ' +
       'set ORVEN_E2E_API_URL, ORVEN_E2E_EMAIL and ORVEN_E2E_PASSWORD (see docs/AUTHENTICATION.md).',
   );
+}
+// In CI this suite is a required check: every test must run, so a missing viewer account or
+// organization grant fails instead of skipping (e2e/prerequisites.ts).
+if (process.env.CI && !prerequisitesRequired()) {
+  throw new Error(`CI runs the connected e2e suite with ${STRICT_ENV}=true.`);
 }
 const host = new URL(apiUrl).hostname;
 if (!['localhost', '127.0.0.1', '::1'].includes(host)) {

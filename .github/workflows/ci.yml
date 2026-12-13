@@ -122,7 +122,7 @@ jobs:
         working-directory: .
       - run: pnpm install --frozen-lockfile
       # format:check, lint, typecheck, unit + mocked SDK tests, build. The live suite skips
-      # itself without ORVEN_LIVE_* variables; the connected e2e suite needs a running server.
+      # itself here (no ORVEN_LIVE_* variables, not strict); the connected job runs it strictly.
       - run: pnpm check
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e
@@ -163,6 +163,9 @@ jobs:
       ORVEN_E2E_API_URL: http://localhost:4000
       ORVEN_E2E_EMAIL: owner@showcase.test
       ORVEN_E2E_VIEWER_EMAIL: viewer@showcase.test
+      # A required check: a missing prerequisite (viewer, second organization, live variables)
+      # fails the test instead of skipping it (examples/tanstack-start/e2e/prerequisites.ts).
+      ORVEN_E2E_STRICT: 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1

@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { checkRuleset, checkWorkflows, jobNames, parseWorkflow } from './check-ruleset.mjs';
+import {
+  REQUIRED_CHECKS,
+  checkRuleset,
+  checkWorkflows,
+  jobNames,
+  parseWorkflow,
+} from './check-ruleset.mjs';
 
 const committed = JSON.parse(
   readFileSync(new URL('../.github/rulesets/main.json', import.meta.url), 'utf8'),
@@ -32,6 +38,32 @@ test('reads job display names from a workflow', () => {
 
 test('the committed ruleset passes against the committed workflows', () => {
   assert.deepEqual(checkRuleset(committed, jobs), []);
+});
+
+test('the committed ruleset requires exactly the six approved checks', () => {
+  const listed = committed.rules
+    .find((r) => r.type === 'required_status_checks')
+    .parameters.required_status_checks.map((check) => check.context);
+  assert.equal(REQUIRED_CHECKS.length, 6);
+  assert.deepEqual([...listed].sort(), [...REQUIRED_CHECKS].sort());
+});
+
+test('dropping an approved check from both the workflow and the ruleset fails', () => {
+  for (const dropped of [
+    'TanStack Start example (demo mode)',
+    'TanStack Start example (connected mode)',
+  ]) {
+    const ruleset = clone();
+    const checks = ruleset.rules.find((r) => r.type === 'required_status_checks').parameters;
+    checks.required_status_checks = checks.required_status_checks.filter(
+      (check) => check.context !== dropped,
+    );
+    const remainingJobs = jobs.filter((job) => job !== dropped);
+    assert.match(
+      checkRuleset(ruleset, remainingJobs).join('\n'),
+      new RegExp(`approved required check "${dropped.replace(/[()]/g, '\\$&')}" is missing`),
+    );
+  }
 });
 
 test('a workflow job missing from the required checks fails', () => {

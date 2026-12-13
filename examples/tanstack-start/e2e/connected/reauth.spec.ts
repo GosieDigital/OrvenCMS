@@ -3,9 +3,9 @@ import { expect, open, test } from '../fixtures';
 import {
   API,
   OWNER,
-  VIEWER,
   apiSession,
   apiSessionOf,
+  requireViewer,
   sessionCookie,
   signIn,
   submitSignIn,
@@ -202,9 +202,7 @@ test('a role lost while signed out: the confirmation reads fresh permissions and
   page,
   context,
 }) => {
-  test.skip(!VIEWER, 'Set ORVEN_E2E_VIEWER_EMAIL and ORVEN_E2E_VIEWER_PASSWORD for this test.');
-  if (!VIEWER) return;
-  const viewer = VIEWER;
+  const viewer = requireViewer();
   const title = `Reauth demoted ${String(Date.now())}`;
   // The viewer account is made a manager (content:publish) for this test only.
   const api = await apiSession();
