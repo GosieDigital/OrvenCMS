@@ -42,9 +42,11 @@ parsing, safe handling of unknown addresses and no permissive default.
 
 ### Resolution (`apps/server/src/client-ip.ts`)
 
-1. The socket peer address is parsed (IPv4-mapped IPv6 such as `::ffff:10.0.0.5` is unwrapped).
-   If it is missing or invalid, the client IP is the single bucket `unknown`, and headers are
-   ignored.
+1. The socket peer address is parsed (IPv4-mapped IPv6 such as `::ffff:10.0.0.5` or
+   `::ffff:a00:5` is unwrapped). If it is missing or invalid, the client IP is the single bucket
+   `unknown`, and headers are ignored. Every address, the peer and each `X-Forwarded-For` entry,
+   is used in one canonical spelling (IPv6 lower case and compressed, as RFC 5952), so
+   `2001:DB8:0::1` and `2001:db8::1` share one bucket.
 2. If the peer is **not** a trusted proxy, the peer is the client. `X-Forwarded-For` is ignored,
    so a directly connected client cannot spoof its address.
 3. If the peer is trusted, `X-Forwarded-For` (all header lines, as joined by the HTTP layer) is
@@ -66,6 +68,9 @@ parsing, safe handling of unknown addresses and no permissive default.
 - Limits, windows and lockout semantics stay as they are. The limiter store is decided by D10.
 - Account lockout and the known-device counters key on the account and device, not on the IP.
 - Proxy-level rate limits remain recommended as an additional layer, not a replacement.
+- Each IPv6 address is its own bucket. A client that controls a whole prefix (commonly a `/64`)
+  can still rotate addresses within it. Per-account lockout and the known-device counters do not
+  depend on the address; grouping IPv6 clients by prefix is not implemented.
 
 ## Consequences
 

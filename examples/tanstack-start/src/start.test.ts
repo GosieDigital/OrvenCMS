@@ -5,6 +5,7 @@ import {
   csrfMiddleware,
   frameProtectionMiddleware,
   startInstance,
+  tabContextMiddleware,
 } from './start';
 
 /**
@@ -23,6 +24,11 @@ describe('start instance', () => {
     expect(middleware[1]).toBe(csrfMiddleware);
     // TanStack Start recognises its CSRF middleware by this marker (outside production).
     expect(Symbol.for('tanstack-start:csrf-middleware') in csrfMiddleware).toBe(true);
+  });
+
+  it('sends the tab context with every server function', async () => {
+    const options = await startInstance.getOptions();
+    expect(options.functionMiddleware).toEqual([tabContextMiddleware]);
   });
 
   it('forbids framing by any site', () => {

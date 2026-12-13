@@ -1,4 +1,5 @@
 import { createCsrfMiddleware, createMiddleware, createStart } from '@tanstack/react-start';
+import { tabContextHeaders } from './lib/tab-context';
 
 /**
  * Request-level security for every request the showcase server handles: pages and server
@@ -70,8 +71,18 @@ export const frameProtectionMiddleware = createMiddleware().server(async ({ next
   return result;
 });
 
+/**
+ * Sends the tab's organization and user with every server-function call from the browser
+ * (`src/lib/tab-context.ts`). Client side only: during SSR there is no tab yet, and the server
+ * uses the cookies.
+ */
+export const tabContextMiddleware = createMiddleware({ type: 'function' }).client(({ next }) =>
+  next({ headers: tabContextHeaders() }),
+);
+
 export const startInstance = createStart(() => ({
   // Frame protection first: it wraps the CSRF refusal too. The CSRF check still runs before
   // any server function or route handler.
   requestMiddleware: [frameProtectionMiddleware, csrfMiddleware],
+  functionMiddleware: [tabContextMiddleware],
 }));

@@ -57,17 +57,33 @@ browser ──(showcase cookie, same origin)──▶ showcase server ──(Orv
    client.
 4. **Expiry**: OrvenCMS decides. Any 401 clears the showcase cookie and redirects to
    `/sign-in?reason=expired&redirect=<page>`. This applies to SSR loaders, client-side queries
-   and mutations alike. The redirect skips the editor's unsaved-changes prompt, because nothing
-   can be saved without a session; unsaved edits are lost. After signing in again, the visitor
-   returns to the page.
+   and mutations alike. After signing in again, the visitor returns to the page. Exception: while
+   the connected editor has unsaved changes, it takes the redirect itself and shows a sign-in
+   dialog over the page (email fixed to the tab's account). The draft stays in memory only, and
+   the failed save is retried if OrvenCMS returns the same user id (F5, `SECURITY.md`). A failed
+   publish is never retried by itself: after signing in, the editor asks "Publish now?" and only
+   an explicit confirmation sends a new publish request, which the server checks again. The
+   dialog opens only after the editor has loaded the user's permissions again, so a role lost
+   while signed out shows "can no longer publish" instead of a Publish button. Save-and-publish
+   is two API calls: if the session ends between them, the save is kept and only the publish
+   failed. The editor still holds the old revision then, so its next save or publish gets a
+   `stale_revision` conflict: the user copies the changes and reloads the entry.
 5. **Sign-out** (`signOutFn`): calls `auth.logout`, which revokes the session in OrvenCMS. The
    showcase cookies are deleted even if the API was unreachable, and the UI clears the query
    cache.
 
-**Organizations.** The `orven_organization` cookie is only a preference. On every request it is
-accepted only if the signed-in user's `organizations.list()` contains it. Otherwise
-`ORVEN_ORGANIZATION_ID` is used if the user is a member of it, or else the first membership.
-The API checks membership again on every call.
+**Organizations.** The organization cookie (`__Host-orven_organization`, or `orven_organization`
+when secure cookies are off) is only a preference. On every request it is accepted only if the
+signed-in user's `organizations.list()` contains it. Otherwise `ORVEN_ORGANIZATION_ID` is used if
+the user is a member of it, or else the first membership. The API checks membership again on
+every call.
+
+**Tabs.** Each tab sends the organization and user it shows with every server-function call.
+The tab's organization replaces the cookie, under the same membership check but without the
+fallback: a tab that names an organization the user no longer belongs to is refused. A tab of
+another user than the session is refused too. Both end on `/session-changed`. Sign-ins and
+sign-outs are announced to the other tabs. See
+[`ADR-0003-PER-TAB-CONTEXT.md`](ADR-0003-PER-TAB-CONTEXT.md).
 
 **Permissions** come from `access(organizationId)` for the signed-in user. Buttons for actions
 the user lacks are disabled. That is convenience only: the API decides. The E2E suite checks

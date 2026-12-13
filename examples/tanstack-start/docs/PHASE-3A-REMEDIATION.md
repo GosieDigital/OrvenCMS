@@ -9,17 +9,17 @@ approval before implementation.
 
 ## Summary
 
-| Risk                         | Severity | Showcase fix                                      | Upstream fix                                     |
-| ---------------------------- | -------- | ------------------------------------------------- | ------------------------------------------------ |
-| Shared login budget (F1)     | High     | S2 per-visitor pre-limit; deployment docs (done)  | U1 trusted-proxy list                            |
-| Targeted lockout (F2, F9)    | Medium   | S1 keep the known-device cookie (**ADR**)         | none needed beyond #26                           |
-| Token replay                 | Medium   | none that changes who can replay                  | U2 user-visible session list and revoke          |
-| Lost edits on expiry (F5)    | Medium   | S3 local draft rescue, S4 in-place re-sign-in     | U3 idle deadline in the session response         |
-| Cookie integrity / tabs (F7) | Medium   | S5 expected-organization guard, S6 cookie hygiene | none                                             |
-| Stale cache across tabs (F8) | Low      | S7 cross-tab sign-in/switch broadcast             | none                                             |
-| CSRF default fragility       | Low      | S8 explicit middleware and E2E (**done**)         | none                                             |
-| Framing                      | Low      | S9 `frame-ancestors 'none'` (**done**)            | none                                             |
-| Cloud mode / OIDC            | Gap      | S10 after U4 only                                 | U4 authorization-code flow for BFF clients (ADR) |
+| Risk                         | Severity | Showcase fix                                     | Upstream fix                                     |
+| ---------------------------- | -------- | ------------------------------------------------ | ------------------------------------------------ |
+| Shared login budget (F1)     | High     | S2 per-visitor pre-limit; deployment docs (done) | U1 trusted-proxy list                            |
+| Targeted lockout (F2, F9)    | Medium   | S1 keep the known-device cookie (**ADR**)        | none needed beyond #26                           |
+| Token replay                 | Medium   | none that changes who can replay                 | U2 user-visible session list and revoke          |
+| Lost edits on expiry (F5)    | Medium   | S4 in-place re-sign-in (**done**); S3 declined   | U3 idle deadline in the session response         |
+| Cookie integrity / tabs (F7) | Medium   | S5 per-tab organization, S6 (**done**)           | none                                             |
+| Stale cache across tabs (F8) | Low      | S7 tab user check and broadcast (**done**)       | none                                             |
+| CSRF default fragility       | Low      | S8 explicit middleware and E2E (**done**)        | none                                             |
+| Framing                      | Low      | S9 `frame-ancestors 'none'` (**done**)           | none                                             |
+| Cloud mode / OIDC            | Gap      | S10 after U4 only                                | U4 authorization-code flow for BFF clients (ADR) |
 
 Suggested order: S8, S9 (small, protective); S5, S3 (data loss and wrong-target writes);
 U1 with S2; S1 after its ADR; S4, S7; U2, U3; U4 as its own phase.
@@ -44,6 +44,8 @@ limit. The showcase discards the device cookie from the login response, so its u
 ADR: it adds a second long-lived credential in the browser. It is per account and per browser,
 not a session, but it widens what the showcase stores, so the ADR has to say so.
 
+Proposed ADR: [`ADR-0002-KNOWN-DEVICE.md`](ADR-0002-KNOWN-DEVICE.md) (needs owner approval).
+
 ### S2. Per-visitor pre-limit in the showcase (F1)
 
 Behind its own proxy the showcase knows the visitor's address even when OrvenCMS does not. A
@@ -52,7 +54,14 @@ sign-in server function stops one visitor from exhausting the shared OrvenCMS bu
 process, like the OrvenCMS limiter, so it is a mitigation, not a guarantee. Off unless
 `ORVEN_SHOWCASE_TRUST_PROXY=true` (otherwise every visitor has the same address).
 
-### S3. Rescue unsaved drafts (F5)
+Supported topologies and per-process limits: [`DEPLOYMENT.md`](DEPLOYMENT.md).
+
+### S3. Rescue unsaved drafts (F5). Declined in Phase 3A.1
+
+Not implemented: it would persist entry content (possibly unpublished, sensitive text) in
+browser storage that outlives the session and is readable by any script on the origin. S4
+keeps the draft in memory instead. Revisit only with encryption tied to the session and an
+explicit opt-in. The original proposal:
 
 Before a save that may redirect, and on every change (debounced), write the editor's draft to
 `sessionStorage` under `orven-draft:<userId>:<organizationId>:<entryId|new:type>`. Store the
@@ -65,14 +74,25 @@ the key includes the user id, and sign-in as a different user deletes the other 
 Risk to weigh: `sessionStorage` holds content in the browser of a shared machine. It is the
 user's own draft and is cleared on sign-out, but it outlives a session that simply expires.
 
-### S4. Sign in again without leaving the page (F5)
+### S4. Sign in again without leaving the page (F5). Done (Phase 3A.1)
+
+`src/lib/session-recovery.ts` lets the connected editor, while it has unsaved changes, take a
+session-ended redirect from the router. `ReauthDialog` signs the same account in (email fixed)
+and the failed save is retried only if the returned user id matches the tab's
+(`docs/ADR-0003-PER-TAB-CONTEXT.md`). Phase 3A.3: a failed publish is not retried; the editor
+asks for confirmation after sign-in, and a sign-out in another tab opens the same dialog in an
+editor with unsaved changes instead of discarding them. Tests: `e2e/connected/reauth.spec.ts`,
+`src/lib/session-recovery.test.ts`. The original proposal:
 
 Instead of redirecting from an editor, show a sign-in dialog when a save answers "session
 ended", then retry the save. This keeps form state in memory. It needs the sign-in server
 function to set the cookie without navigating, and a rule for a different user signing in (then
 the draft must be dropped, not saved as the new user). S3 stays as the safety net for reloads.
 
-### S5. Expected-organization guard for writes (F7)
+### S5. Expected-organization guard for writes (F7). Done (Phase 3A.1)
+
+Implemented as a per-tab context for reads and writes, see
+[`ADR-0003-PER-TAB-CONTEXT.md`](ADR-0003-PER-TAB-CONTEXT.md). The original proposal:
 
 Every write server function also receives the organization the page was rendered for. The
 server resolves the organization from the cookie as today and rejects the write with a clear
@@ -80,13 +100,17 @@ server resolves the organization from the cookie as today and rejects the write 
 is never used for scoping, only compared. This changes the rule "never accept a workspace id
 from the client" in the example's `CLAUDE.md`, so the rule must be reworded in the same change.
 
-### S6. Organization cookie hygiene (F7)
+### S6. Organization cookie hygiene (F7). Done (Phase 3A.1)
 
 Use `__Host-orven_organization` when cookies are secure, so sibling subdomains cannot set it.
 Signing it with an HMAC is not needed: the value is re-checked against memberships on every
 request, and the guard in S5 covers the tab mismatch.
 
-### S7. Cross-tab events (F8)
+### S7. Cross-tab events (F8). Done (Phase 3A.1)
+
+Implemented with a server-side tab user check as the boundary and the broadcast as a
+convenience (ADR 0003). Organization switches are not broadcast: other tabs keep theirs.
+The original proposal:
 
 Broadcast `signed-in`, `signed-out` and `organization-switched` on a `BroadcastChannel`. Other
 tabs clear their query cache and reload the current route. Include the user id in the message,
@@ -120,6 +144,9 @@ Replace the boolean `ORVEN_TRUST_PROXY` with a list of trusted proxy CIDRs
 That handles CDN plus proxy, and refuses forged entries from untrusted peers. Keep the boolean as
 a deprecated alias for one release. The showcase would then use the same rule for its own
 `ORVEN_SHOWCASE_TRUST_PROXY`. A shared limiter store (ARC-08) is separate work.
+
+Why it matters for the showcase's topologies:
+[`DEPLOYMENT.md`](DEPLOYMENT.md#upstream-proposal-u1-trusted-proxy-list).
 
 ### U2. Session list and revoke for users
 

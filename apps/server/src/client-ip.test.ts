@@ -20,6 +20,30 @@ describe('parseIp', () => {
     expect(parseIp('::ffff:203.0.113.7')).toEqual({ address: '203.0.113.7', family: 'ipv4' });
   });
 
+  it('gives each IPv6 address one spelling, so a client cannot split its rate-limit bucket', () => {
+    for (const spelling of [
+      '2001:db8::1',
+      '2001:DB8::1',
+      '2001:db8:0:0::1',
+      '2001:0db8:0000:0000:0000:0000:0000:0001',
+    ]) {
+      expect(parseIp(spelling)).toEqual({ address: '2001:db8::1', family: 'ipv6' });
+    }
+    expect(parseIp('0:0:0:0:0:0:0:1')).toEqual({ address: '::1', family: 'ipv6' });
+    expect(parseIp('2001:db8:0:1:0:0:0:1')).toEqual({ address: '2001:db8:0:1::1', family: 'ipv6' });
+  });
+
+  it('unwraps IPv4-mapped IPv6 in any spelling', () => {
+    for (const spelling of ['::ffff:203.0.113.7', '::FFFF:203.0.113.7', '::ffff:cb00:7107']) {
+      expect(parseIp(spelling)).toEqual({ address: '203.0.113.7', family: 'ipv4' });
+    }
+    // Only the ::ffff:0:0/96 space is IPv4; NAT64 and other embeddings stay IPv6.
+    expect(parseIp('64:ff9b::203.0.113.7')).toEqual({
+      address: '64:ff9b::cb00:7107',
+      family: 'ipv6',
+    });
+  });
+
   it.each([
     '',
     ' 203.0.113.7',
@@ -157,6 +181,14 @@ describe('resolveClientIp', () => {
     expect(() => parseTrustedProxies(['2001:db8::/32', '10.0.0.0/8', 'fd00::/16'])).not.toThrow();
     const v6 = parseTrustedProxies(['2001:db8::/32']);
     expect(v6.contains({ address: '203.0.113.9', family: 'ipv4' })).toBe(false);
+  });
+
+  it('stores an IPv4-mapped single address as its IPv4 address, in either spelling', () => {
+    // Only a single host: every mapped entry with a prefix stays refused (see above).
+    expect(parseTrustedProxies(['::ffff:7f00:1']).entries).toEqual(['127.0.0.1/32']);
+    expect(parseTrustedProxies(['::ffff:127.0.0.1']).entries).toEqual(['127.0.0.1/32']);
+    expect(() => parseTrustedProxies(['::ffff:7f00:1/128'])).toThrow(/IPv4 notation/);
+    expect(parseTrustedProxies(['2001:DB8:0::1']).entries).toEqual(['2001:db8::1/128']);
   });
 
   it('bounds the number of hops walked', () => {
