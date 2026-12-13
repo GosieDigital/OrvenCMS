@@ -1,0 +1,141 @@
+# Phase 3A: remediation plan
+
+Status: _Prepared_ (plan only; nothing in this document is implemented unless it says so).
+
+This plan follows the Phase 3A security review (`SECURITY.md`). It separates work the showcase
+can do on its own (**S**) from work that needs OrvenCMS itself (**U**). Items marked **ADR**
+change the authentication design in `PHASE-3A-ADR.md` and need an ADR amendment and owner
+approval before implementation.
+
+## Summary
+
+| Risk                         | Severity | Showcase fix                                      | Upstream fix                                     |
+| ---------------------------- | -------- | ------------------------------------------------- | ------------------------------------------------ |
+| Shared login budget (F1)     | High     | S2 per-visitor pre-limit; deployment docs (done)  | U1 trusted-proxy list                            |
+| Targeted lockout (F2, F9)    | Medium   | S1 keep the known-device cookie (**ADR**)         | none needed beyond #26                           |
+| Token replay                 | Medium   | none that changes who can replay                  | U2 user-visible session list and revoke          |
+| Lost edits on expiry (F5)    | Medium   | S3 local draft rescue, S4 in-place re-sign-in     | U3 idle deadline in the session response         |
+| Cookie integrity / tabs (F7) | Medium   | S5 expected-organization guard, S6 cookie hygiene | none                                             |
+| Stale cache across tabs (F8) | Low      | S7 cross-tab sign-in/switch broadcast             | none                                             |
+| CSRF default fragility       | Low      | S8 regression E2E                                 | none                                             |
+| Framing                      | Low      | S9 `frame-ancestors 'none'`                       | none                                             |
+| Cloud mode / OIDC            | Gap      | S10 after U4 only                                 | U4 authorization-code flow for BFF clients (ADR) |
+
+Suggested order: S8, S9 (small, protective); S5, S3 (data loss and wrong-target writes);
+U1 with S2; S1 after its ADR; S4, S7; U2, U3; U4 as its own phase.
+
+## Showcase fixes
+
+### S1. Keep the OrvenCMS known-device cookie (F2, F9). ADR
+
+Since #26, OrvenCMS exempts a browser that signed in before from the account lock and the per-IP
+limit. The showcase discards the device cookie from the login response, so its users are always
+"untrusted" and can be locked out by anyone who knows their email address.
+
+- On login, read the device cookie from `Set-Cookie` next to the session cookie and store it in
+  a second cookie, `__Host-orven_showcase_device` (HttpOnly, Secure, SameSite=Lax, Path=/,
+  with the API's expiry).
+- Send it to OrvenCMS only on `POST /auth/login`, as a `Cookie` header. Never on other requests.
+- Keep it on sign-out (that is its purpose) and drop it when OrvenCMS answers that it is
+  revoked.
+- Tests: unit (parsing, forwarding only on login), live (a locked account still signs in from a
+  known showcase browser), E2E (cookie flags).
+
+ADR: it adds a second long-lived credential in the browser. It is per account and per browser,
+not a session, but it widens what the showcase stores, so the ADR has to say so.
+
+### S2. Per-visitor pre-limit in the showcase (F1)
+
+Behind its own proxy the showcase knows the visitor's address even when OrvenCMS does not. A
+small in-memory limiter (failures per visitor address, for example 20 in 15 minutes) in the
+sign-in server function stops one visitor from exhausting the shared OrvenCMS bucket. It is per
+process, like the OrvenCMS limiter, so it is a mitigation, not a guarantee. Off unless
+`ORVEN_SHOWCASE_TRUST_PROXY=true` (otherwise every visitor has the same address).
+
+### S3. Rescue unsaved drafts (F5)
+
+Before a save that may redirect, and on every change (debounced), write the editor's draft to
+`sessionStorage` under `orven-draft:<userId>:<organizationId>:<entryId|new:type>`. Store the
+base revision next to it. After sign-in, the editor offers "Restore unsaved changes" when a
+draft exists for the same user and organization. Saving with the stored base revision keeps
+the stale-revision check, so a restore never overwrites someone else's newer edit. Clear the
+draft on a successful save, on discard, and on sign-out. Never store drafts of another user:
+the key includes the user id, and sign-in as a different user deletes the other user's keys.
+
+Risk to weigh: `sessionStorage` holds content in the browser of a shared machine. It is the
+user's own draft and is cleared on sign-out, but it outlives a session that simply expires.
+
+### S4. Sign in again without leaving the page (F5)
+
+Instead of redirecting from an editor, show a sign-in dialog when a save answers "session
+ended", then retry the save. This keeps form state in memory. It needs the sign-in server
+function to set the cookie without navigating, and a rule for a different user signing in (then
+the draft must be dropped, not saved as the new user). S3 stays as the safety net for reloads.
+
+### S5. Expected-organization guard for writes (F7)
+
+Every write server function also receives the organization the page was rendered for. The
+server resolves the organization from the cookie as today and rejects the write with a clear
+"This tab belongs to another workspace, reload" error when the two differ. The client value
+is never used for scoping, only compared. This changes the rule "never accept a workspace id
+from the client" in the example's `CLAUDE.md`, so the rule must be reworded in the same change.
+
+### S6. Organization cookie hygiene (F7)
+
+Use `__Host-orven_organization` when cookies are secure, so sibling subdomains cannot set it.
+Signing it with an HMAC is not needed: the value is re-checked against memberships on every
+request, and the guard in S5 covers the tab mismatch.
+
+### S7. Cross-tab events (F8)
+
+Broadcast `signed-in`, `signed-out` and `organization-switched` on a `BroadcastChannel`. Other
+tabs clear their query cache and reload the current route. Include the user id in the message,
+never a token.
+
+### S8. Regression test for CSRF protection
+
+An E2E test that posts to a server function with a foreign `Origin` and with `Sec-Fetch-Site:
+cross-site`, and expects a refusal. It fails if someone adds `src/start.ts` without Start's CSRF
+middleware.
+
+### S9. Framing
+
+Send `Content-Security-Policy: frame-ancestors 'none'` (and `X-Frame-Options: DENY` for old
+browsers) from the showcase server, so the sign-in and editor pages cannot be framed.
+
+### S10. Cloud mode
+
+Nothing to do in the showcase until U4 exists. Until then the showcase states that cloud mode is
+not supported, and nothing claims hosted-mode compatibility (no test has run against a hosted
+OrvenCMS).
+
+## Upstream work (OrvenCMS)
+
+### U1. Trusted proxy list (F1)
+
+Replace the boolean `ORVEN_TRUST_PROXY` with a list of trusted proxy CIDRs
+(`ORVEN_TRUSTED_PROXIES`), and walk `X-Forwarded-For` from the right, skipping trusted hops.
+That handles CDN plus proxy, and refuses forged entries from untrusted peers. Keep the boolean as
+a deprecated alias for one release. The showcase would then use the same rule for its own
+`ORVEN_SHOWCASE_TRUST_PROXY`. A shared limiter store (ARC-08) is separate work.
+
+### U2. Session list and revoke for users
+
+`GET /auth/sessions` and `DELETE /auth/sessions/{id}` for the signed-in user, with user agent,
+created and last-seen times. It limits the window of a replayed token to "until the user notices"
+instead of "until it expires". There is no fix that stops replay by whoever controls the BFF
+server: that server holds the credential by design.
+
+### U3. Idle deadline in the session response
+
+`GET /auth/session` already returns the absolute deadline (`expiresAt`). The sliding idle
+deadline (`idleExpiresAt`, 2 hours by default) is kept on the server only. Returning it lets the
+showcase warn before expiry, so S3/S4 trigger less often. Additive change.
+
+### U4. OIDC authorization-code flow for BFF clients. ADR
+
+Cloud mode has no password sessions. A server-side client like the showcase needs OrvenCMS to
+offer an authorization-code flow with PKCE for confidential clients, and a way to turn the
+result into an OrvenCMS session (or a token the API accepts with CSRF rules that fit a BFF).
+This is an architecture decision for OrvenCMS (ADR 0010 area). Building OIDC in the showcase
+alone would create a second authentication system, which `PHASE-3A-ADR.md` rejects.

@@ -46,6 +46,9 @@ condition that points to `src/`. Only `build` writes `dist/`.
 - `apps/server`: composition root (`application.ts`), env config (`config.ts`), CLIs (`src/cli`:
   migrate, seed, token, admin recovery), admin static serving
 - `apps/admin`: React SPA using `@orven/sdk`
+- `examples/tanstack-start`: standalone showcase (its own pnpm project and `CLAUDE.md`), a
+  client of the API through `@orven/sdk`; in connected mode it signs users in with OrvenCMS
+  sessions
 - `tests/integration`: real server + PostgreSQL tests of the vertical slice, tenancy, RBAC
 
 ## Rules that matter
@@ -62,6 +65,9 @@ condition that points to `src/`. Only `build` writes `dist/`.
 3. **Validation with Zod** at the edges. Domain schemas live in the domain package. The API reuses
    them, and OpenAPI is generated from them (`.meta({ id })` names components).
 4. **Errors**: throw `OrvenError` subclasses. The API maps them to RFC 9457 problem+json.
+   A conflict that clients must tell apart carries a stable `reason` from `CONFLICT_REASONS`
+   (`@orven/core`), e.g. `stale_revision`, `slug_taken`. Never make message text a contract.
+   Contract changes update `packages/api/openapi.json` (`pnpm --filter @orven/api test -u`).
 5. **Plugins are not sandboxed** (ADR 0008). Never claim or imply isolation.
 6. **Migrations** are append-only once merged. Keep `schema.ts` in sync.
 7. **Auth**: `ORVEN_DEPLOYMENT_MODE` is required. Never add default credentials or a way to reopen
