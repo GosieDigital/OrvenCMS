@@ -25,7 +25,7 @@ Authentication details are in `AUTHENTICATION.md`.
 | Session fixation       | Signing in ends the previous session in the browser and issues a new one. OrvenCMS creates the token, so the showcase cannot be handed a chosen one                                                                                                                                                                                 | unit tests; E2E                                                                                                                                                    |
 | Expiry and revocation  | OrvenCMS decides. A 401 clears the cookie and redirects to sign-in, from SSR, queries and mutations alike. Sign-out revokes on the server, and a replayed old cookie gets 401                                                                                                                                                       | E2E: revoke during a page load and during an editor save; replay check                                                                                             |
 | CSRF                   | Browser → showcase: explicit CSRF middleware in `src/start.ts` on every server function, GET included. Cross-site, same-site, foreign-origin, foreign-referer and header-less calls get 403. Showcase → OrvenCMS: `X-Orven-CSRF` on unsafe methods only. A forged CSRF token cannot sign a user out                                 | E2E replays a real call with each header set (fails without the middleware); unit test pins the configuration; live test                                           |
-| Framing                | `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY` on every page, server-function and server-route response, including the CSRF refusal (403)                                                                                                                                                            | E2E: headers, and a page that frames the showcase is refused                                                                                                       |
+| Framing, CSP           | Enforced Content-Security-Policy with a per-request nonce on every response (see "Content-Security-Policy" below), `frame-ancestors 'none'` and `X-Frame-Options: DENY`. Evidence: `src/lib/csp.test.ts`, `src/start.test.ts`, `e2e/csp.spec.ts`, `e2e/connected/csp.spec.ts`                                                       |
 | Open redirects         | `safeRedirect` accepts same-origin paths only                                                                                                                                                                                                                                                                                       | unit tests; E2E with `//evil.example`                                                                                                                              |
 | Organization switching | A forged or foreign organization cookie falls back to a real membership. Nothing is requested from the foreign organization                                                                                                                                                                                                         | mocked integration test; E2E with a forged cookie                                                                                                                  |
 | Tabs (F7, F8)          | Each tab sends the organization and user it shows. A tab's organization must be a membership (no fallback); a tab of another user than the session is refused and sent to `/session-changed`, for sign-out too, and so is a sign-out that names no user (it revokes nothing then). Sign-in and sign-out are broadcast to other tabs | unit tests; E2E with two tabs, with and without `BroadcastChannel`                                                                                                 |
@@ -116,12 +116,12 @@ Authentication details are in `AUTHENTICATION.md`.
   listed there. Removing the CSRF entry removes the protection. Unit tests in
   `src/start.test.ts` run the middleware against same-origin, same-site, cross-site,
   foreign-origin, foreign-referer and header-less requests, so removing it or loosening any of
-  its options fails them; `e2e/security.spec.ts` checks the same through the built server.
-  Frame protection is listed first so it also wraps the CSRF refusal. Only `frame-ancestors` is
-  set: a full Content-Security-Policy (scripts, styles, images from the API origin) is not
-  configured yet. Static build assets (`/assets/*`) are served before request middleware and
-  carry no frame headers; they are scripts, styles and fonts, not documents. Behind a proxy,
-  keep these headers or set the same values there.
+  its options fails them; `e2e/security.spec.ts` checks the same through the built server. The
+  Content-Security-Policy is set there too (next section). Static build assets (`/assets/*`)
+  are served before request middleware and carry none of these headers; they are scripts,
+  styles and fonts, not documents. Behind a proxy, keep these headers; do not let the proxy
+  replace them with a looser policy.
+- **Content-Security-Policy.** See the next section.
 - **Cloud mode and OIDC** are not supported (see `AUTHENTICATION.md`).
 - **Demo mode** has no authentication by design. Its workspace cookie is
   `HttpOnly; SameSite=Lax` but not `Secure`, so the demo works over plain HTTP. The
@@ -165,3 +165,77 @@ showcase pre-limit is in memory per showcase process by design.
 
 Topologies, local development, multiple instances and production notes:
 [`DEPLOYMENT.md`](DEPLOYMENT.md).
+
+## Content-Security-Policy
+
+`src/lib/csp.ts` builds the policy and `securityHeadersMiddleware` in `src/start.ts` sends it
+on every response the showcase server handles, in both modes and on both runtimes (React and
+Redact). It is **enforced** by a production build (`vite build`, served by `pnpm start`) and
+sent as `Content-Security-Policy-Report-Only` by the Vite dev server, which injects scripts
+without a nonce. `frame-ancestors 'none'` and `X-Frame-Options: DENY` are enforced in both.
+
+Each response gets a fresh nonce (128 random bits). The middleware puts it into the request
+context; `getRouter` (`src/router.tsx`) passes it to the router as `ssr.nonce`, and TanStack
+Router puts it on every script and style it renders: the theme boot script, the hydration data
+and the stylesheet links.
+
+| Directive         | Value                              | Why                                                                                                                                      |
+| ----------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `default-src`     | `'none'`                           | Anything not listed is refused: frames, workers, audio and video, objects                                                                |
+| `script-src`      | `'self' 'nonce-…'`                 | The app's own bundles and the router's inline scripts. No `'unsafe-inline'`, no `'unsafe-eval'`                                          |
+| `style-src`       | `'self' 'nonce-…'`                 | The app's stylesheet and nonce-carrying `<style>` elements                                                                               |
+| `style-src-attr`  | `'unsafe-inline'`                  | Relaxation, see below                                                                                                                    |
+| `img-src`         | `'self' blob:` + API media origins | Demo uploads and favicon; `blob:` previews of files picked for upload; connected mode: the API origin and `ORVEN_SHOWCASE_MEDIA_ORIGINS` |
+| `font-src`        | `'self'`                           | Self-hosted @fontsource files. The build keeps fonts as files (`vite.config.ts`), so no `data:`                                          |
+| `connect-src`     | `'self'`                           | Server functions. The browser never calls the OrvenCMS API                                                                               |
+| `manifest-src`    | `'self'`                           | `manifest.json`                                                                                                                          |
+| `base-uri`        | `'none'`                           | No injected `<base>` can redirect relative URLs                                                                                          |
+| `form-action`     | `'self'`                           | Forms post to server functions only                                                                                                      |
+| `frame-ancestors` | `'none'`                           | Clickjacking                                                                                                                             |
+| `object-src`      | `'none'`                           | No plugins (also covered by `default-src`; explicit for scanners)                                                                        |
+
+Responses that are not HTML documents (server-function results, the CSRF 403) get
+`default-src 'none'; base-uri 'none'; frame-ancestors 'none'`. A route that sets its own
+policy keeps it: `/uploads` sends `default-src 'none'; style-src 'unsafe-inline'; sandbox`, so
+an uploaded SVG opened directly cannot run script, and only `frame-ancestors 'none'` is added.
+Every response also gets `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`.
+
+**The one relaxation: `style-src-attr 'unsafe-inline'`.** Server-rendered HTML carries `style`
+attributes (sidebar width variables, virtualized table sizes). Without this, the browser drops
+them before hydration and the layout breaks. A style attribute styles one element: it cannot run
+script, load a stylesheet or define selectors, so it cannot be used for CSS-selector data
+theft. `<style>` elements and stylesheets stay nonce-only. Browsers without `style-src-attr`
+fall back to `style-src` and refuse the attributes (layout only, not a security loss).
+
+**What the app changed to fit the policy instead of widening it:**
+
+- Zod probes for `new Function` (its JIT) on the first parse. `src/lib/zod-config.ts` sets
+  `jitless`, so the client never calls `Function` and the policy needs no `'unsafe-eval'`.
+- Vite inlined small font files as `data:` URLs; `vite.config.ts` keeps fonts as files.
+
+**Not allowed, on purpose.** Markdown content that embeds images from other origins does not
+display them (no tracking pixels, no exfiltration through image URLs). A deployment that serves
+OrvenCMS media from a CDN or from the API's `ORVEN_PUBLIC_URL` on another origin lists those
+origins in `ORVEN_SHOWCASE_MEDIA_ORIGINS` (bare `https://` origins only in production; paths,
+wildcards and other schemes are refused at startup).
+
+**Evidence.**
+
+- `src/lib/csp.test.ts`: the exact directive list; no inline or eval script, wildcard or
+  `data:`; a nonce or origin with `;` or spaces is refused.
+- `src/start.test.ts`: headers per response type, report-only outside production, the uploads
+  sandbox kept, and the middleware order.
+- `e2e/csp.spec.ts` (demo; React and Redact) against the production build: the policy is
+  enforced, every inline script carries the response's nonce, the nonce changes per response;
+  an injected inline script, `<style>`, foreign image and foreign `fetch` are refused; shell,
+  content list, editor, new entry, media, settings, developer and a 404 page render; the CSRF
+  403 carries the headers.
+- `e2e/connected/csp.spec.ts`: sign-in and workspace pages carry the policy with the API origin
+  in `img-src`; `connected.spec.ts` loads uploaded media from the API under it.
+- The `pageErrors` fixture (`e2e/fixtures.ts`) fails **every** E2E test on any CSP violation,
+  enforced or report-only, so the whole suite checks that the policy allows what the app does.
+- Mutations checked: removing the nonce from the router (4 of 4 CSP tests fail), adding
+  `'unsafe-inline'` to `script-src` (3 E2E, 2 unit), re-enabling Zod's JIT probe (3 E2E),
+  `img-src *` (1 E2E).
+
+Only Chromium runs the E2E suite; Firefox and Safari are not tested.

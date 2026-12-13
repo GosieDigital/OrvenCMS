@@ -31,7 +31,7 @@ test('server functions refuse cross-site, foreign-origin and header-less request
   // What a browser sends for a request from another site. The refusal is not frameable either.
   const refused = await replay({ 'sec-fetch-site': 'cross-site' });
   expect(refused.status()).toBe(403);
-  expect(refused.headers()['content-security-policy']).toBe("frame-ancestors 'none'");
+  expect(refused.headers()['content-security-policy']).toContain("frame-ancestors 'none'");
   expect(refused.headers()['x-frame-options']).toBe('DENY');
   expect((await replay({ 'sec-fetch-site': 'same-site' })).status()).toBe(403);
   // Older browsers without Sec-Fetch-Site: the Origin decides.
@@ -48,12 +48,13 @@ test('server functions refuse cross-site, foreign-origin and header-less request
 
 test('pages and server functions forbid framing', async ({ page }) => {
   const response = await page.goto('/');
-  expect(response?.headers()['content-security-policy']).toBe("frame-ancestors 'none'");
+  expect(response?.headers()['content-security-policy']).toContain("frame-ancestors 'none'");
   expect(response?.headers()['x-frame-options']).toBe('DENY');
 
   const call = await captureServerFunctionCall(page);
   const answer = await call.response();
-  expect(answer?.headers()['content-security-policy']).toBe("frame-ancestors 'none'");
+  expect(answer?.headers()['content-security-policy']).toContain("frame-ancestors 'none'");
+  expect(answer?.headers()['x-frame-options']).toBe('DENY');
 });
 
 test('uploaded files keep their sandboxing policy', async ({ request }) => {

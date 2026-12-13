@@ -36,6 +36,12 @@ export type ShowcaseConfig =
        * ignored. See `client-ip.server.ts`.
        */
       trustedProxies: TrustedProxies;
+      /**
+       * Origins the browser may load OrvenCMS images from (Content-Security-Policy `img-src`):
+       * the API's own origin, plus `ORVEN_SHOWCASE_MEDIA_ORIGINS` when the API hands out media
+       * URLs on another origin (its `ORVEN_PUBLIC_URL`, or a CDN).
+       */
+      mediaOrigins: string[];
       /** The per-visitor sign-in pre-limit (S2): failed attempts allowed per window. */
       signInLimit: { limit: number; windowMs: number };
       /** Organization to open when the visitor has not chosen one. */
@@ -90,6 +96,7 @@ const connectedSchema = z.object({
       .optional(),
   ),
   ORVEN_SHOWCASE_TRUSTED_PROXIES: z.preprocess(blankToUndefined, z.string().max(4096).optional()),
+  ORVEN_SHOWCASE_MEDIA_ORIGINS: z.preprocess(blankToUndefined, z.string().max(4096).optional()),
   ORVEN_SHOWCASE_SIGNIN_LIMIT: z.preprocess(
     blankToUndefined,
     z.coerce
@@ -186,11 +193,17 @@ export function loadShowcaseConfig(
     if (!(error instanceof TrustedProxyConfigError)) throw error;
     throw new ConfigurationError([`ORVEN_SHOWCASE_TRUSTED_PROXIES: ${error.message}`]);
   }
+  const mediaOrigins = parseMediaOrigins(
+    parsed.data.ORVEN_API_URL,
+    parsed.data.ORVEN_SHOWCASE_MEDIA_ORIGINS,
+    production,
+  );
   return {
     mode: 'connected',
     apiUrl: parsed.data.ORVEN_API_URL.replace(/\/+$/, ''),
     cookieSecure,
     trustedProxies,
+    mediaOrigins,
     signInLimit: {
       limit: parsed.data.ORVEN_SHOWCASE_SIGNIN_LIMIT,
       windowMs: parsed.data.ORVEN_SHOWCASE_SIGNIN_WINDOW_SECONDS * 1000,
@@ -198,6 +211,43 @@ export function loadShowcaseConfig(
     defaultOrganizationId: parsed.data.ORVEN_ORGANIZATION_ID,
     locale: parsed.data.ORVEN_LOCALE,
   };
+}
+
+const MEDIA_ORIGINS_ERROR =
+  'ORVEN_SHOWCASE_MEDIA_ORIGINS must list origins such as https://media.example.com, ' +
+  'separated by commas: no paths, wildcards or other schemes.';
+
+/**
+ * The image origins of the Content-Security-Policy: the API's origin first, then the listed
+ * extra origins. Each entry must be exactly an origin (`scheme://host[:port]`), so no value can
+ * add a path, a wildcard or another directive. Production accepts only `https:` extra origins.
+ */
+function parseMediaOrigins(apiUrl: string, extra: string | undefined, production: boolean) {
+  const origins = [new URL(apiUrl).origin];
+  const entries = (extra ?? '')
+    .split(',')
+    .map((entry) => entry.trim().replace(/\/$/, ''))
+    .filter((entry) => entry !== '');
+  if (entries.length > 10) throw new ConfigurationError([MEDIA_ORIGINS_ERROR]);
+  for (const entry of entries) {
+    let origin: string;
+    try {
+      origin = new URL(entry).origin;
+    } catch {
+      throw new ConfigurationError([MEDIA_ORIGINS_ERROR]);
+    }
+    const allowedScheme = production ? origin.startsWith('https://') : /^https?:\/\//.test(origin);
+    const plainHost = /^https?:\/\/([a-z0-9.-]+|\[[0-9a-f:.]+\])(:\d+)?$/.test(origin);
+    if (origin !== entry.toLowerCase() || !plainHost || !allowedScheme) {
+      throw new ConfigurationError([
+        production && entry.startsWith('http://')
+          ? 'ORVEN_SHOWCASE_MEDIA_ORIGINS must use https:// in production.'
+          : MEDIA_ORIGINS_ERROR,
+      ]);
+    }
+    if (!origins.includes(origin)) origins.push(origin);
+  }
+  return origins;
 }
 
 export class WrongModeError extends Error {

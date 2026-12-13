@@ -12,6 +12,19 @@ export const test = base.extend<{ pageErrors: string[] }>({
   pageErrors: [
     async ({ page }, use) => {
       const errors: string[] = [];
+      // Every Content-Security-Policy violation, enforced or report-only, is an error: the
+      // policy must allow everything the app does and nothing else (`src/lib/csp.ts`).
+      await page.addInitScript(() => {
+        document.addEventListener(
+          'securitypolicyviolation',
+          (event) =>
+            console.error(
+              `CSP violation (${event.disposition}): ${event.effectiveDirective} ` +
+                `blocked ${event.blockedURI || 'inline'}`,
+            ),
+          true,
+        );
+      });
       page.on('pageerror', (error) => errors.push(error.message));
       page.on('console', (message) => {
         if (message.type() === 'error') errors.push(message.text());

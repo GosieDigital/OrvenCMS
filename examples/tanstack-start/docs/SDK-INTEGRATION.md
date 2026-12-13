@@ -29,6 +29,7 @@ ORVEN_SHOWCASE_MODE=connected ORVEN_API_URL=http://localhost:4000 pnpm dev
 | `ORVEN_API_URL`                        | connected | API base URL without `/v1`, http(s) only                                                                                                 |
 | `ORVEN_SHOWCASE_COOKIE_SECURE`         | no        | `true` (default): `__Host-` + `Secure` session cookie; `false` only for plain HTTP off localhost, refused in production (HTTPS required) |
 | `ORVEN_SHOWCASE_TRUSTED_PROXIES`       | no        | Proxies (IPs, CIDR ranges) whose `X-Forwarded-For` is read; empty by default                                                             |
+| `ORVEN_SHOWCASE_MEDIA_ORIGINS`         | no        | Extra origins OrvenCMS media is served from (CSP `img-src`); the API origin is always allowed                                            |
 | `ORVEN_SHOWCASE_SIGNIN_LIMIT`          | no        | Failed sign-ins per visitor and window before the showcase refuses (default 5)                                                           |
 | `ORVEN_SHOWCASE_SIGNIN_WINDOW_SECONDS` | no        | Pre-limit window in seconds (default 900)                                                                                                |
 | `ORVEN_ORGANIZATION_ID`                | no        | Organization to open first (UUID); otherwise the first membership                                                                        |

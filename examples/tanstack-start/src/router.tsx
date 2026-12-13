@@ -1,6 +1,8 @@
+import './lib/zod-config';
 import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query';
 import { createRouter, isRedirect } from '@tanstack/react-router';
 import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query';
+import { createIsomorphicFn, getGlobalStartContext } from '@tanstack/react-start';
 import { routeTree } from './routeTree.gen';
 import { RouteError } from './components/app/route-states';
 import { NotFound } from './components/app/not-found';
@@ -10,6 +12,32 @@ import { recoverSession } from './lib/session-recovery';
 export interface RouterContext {
   queryClient: QueryClient;
 }
+
+/**
+ * Server rendering only: this request's Content-Security-Policy nonce, chosen by
+ * `securityHeadersMiddleware` (`src/start.ts`), which also sends it in the header. The router
+ * puts it on every script and style it renders (theme boot script, hydration data, CSS links).
+ *
+ * Start also builds a router outside any request context (to serialize a redirect a server
+ * function threw); that router renders no HTML and gets no nonce. Inside a request the nonce
+ * must be there. Either way the failure is closed: a page rendered without the nonce does not
+ * hydrate under the enforced policy, it never loosens it.
+ */
+const getSsrOptions = createIsomorphicFn().server(() => {
+  let context: { cspNonce?: unknown } | undefined;
+  try {
+    context = getGlobalStartContext();
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('No Start context found')) {
+      return undefined;
+    }
+    throw error;
+  }
+  if (typeof context?.cspNonce !== 'string') {
+    throw new Error('No CSP nonce: securityHeadersMiddleware must run before the router.');
+  }
+  return { nonce: context.cspNonce };
+});
 
 export function getRouter() {
   // Redirects thrown by server functions that a query or mutation called. Route loaders handle
@@ -62,6 +90,7 @@ export function getRouter() {
     defaultPreloadStaleTime: 0,
     defaultErrorComponent: RouteError,
     defaultNotFoundComponent: NotFound,
+    ssr: getSsrOptions(),
   });
 
   // Dehydrates the queries a loader filled on the server and hydrates them on the client, and

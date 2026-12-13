@@ -65,5 +65,10 @@ export default defineConfig(({ command }) => ({
       ? { noExternal: true, external: ['better-sqlite3'] }
       : { external: ['better-sqlite3'] }),
   },
+  build: {
+    // Fonts stay files: inlined as `data:` URLs they would need `font-src data:` in the
+    // Content-Security-Policy (`src/lib/csp.ts`), which allows `'self'` only.
+    assetsInlineLimit: (file) => (/\.(woff2?|ttf|otf|eot)$/i.test(file) ? false : undefined),
+  },
   plugins,
 }));

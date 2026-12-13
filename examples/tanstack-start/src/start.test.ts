@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   FRAME_PROTECTION_HEADERS,
   applyFrameProtection,
+  applySecurityHeaders,
   csrfMiddleware,
-  frameProtectionMiddleware,
+  securityHeadersMiddleware,
   startInstance,
   tabContextMiddleware,
 } from './start';
@@ -15,13 +16,10 @@ import {
  * `e2e/security.spec.ts`.
  */
 describe('start instance', () => {
-  it('runs frame protection around the CSRF middleware', async () => {
+  it('wraps the CSRF middleware in the security headers, so its 403 carries them', async () => {
     const options = await startInstance.getOptions();
     const middleware = options.requestMiddleware ?? [];
-    expect(middleware).toHaveLength(2);
-    // Frame protection wraps the CSRF middleware, so its 403 carries the headers too.
-    expect(middleware[0]).toBe(frameProtectionMiddleware);
-    expect(middleware[1]).toBe(csrfMiddleware);
+    expect(middleware).toEqual([securityHeadersMiddleware, csrfMiddleware]);
     // TanStack Start recognises its CSRF middleware by this marker (outside production).
     expect(Symbol.for('tanstack-start:csrf-middleware') in csrfMiddleware).toBe(true);
   });
@@ -61,6 +59,62 @@ describe('applyFrameProtection', () => {
     applyFrameProtection(headers);
     expect(headers.get('content-security-policy')).toBe(policy);
     expect(headers.get('x-frame-options')).toBe('DENY');
+  });
+});
+
+const NONCE = '0123456789abcdef0123456789abcdef';
+
+describe('applySecurityHeaders', () => {
+  const html = () => new Headers({ 'content-type': 'text/html; charset=utf-8' });
+
+  it('enforces the page policy with the nonce on HTML documents', () => {
+    const headers = html();
+    applySecurityHeaders(headers, { nonce: NONCE, imageOrigins: [], enforce: true });
+    const policy = headers.get('content-security-policy') ?? '';
+    expect(policy).toContain(`script-src 'self' 'nonce-${NONCE}'`);
+    expect(policy).toContain("frame-ancestors 'none'");
+    expect(headers.get('content-security-policy-report-only')).toBeNull();
+    expect(headers.get('x-frame-options')).toBe('DENY');
+    expect(headers.get('x-content-type-options')).toBe('nosniff');
+    expect(headers.get('referrer-policy')).toBe('same-origin');
+  });
+
+  it('adds the media origins to img-src only', () => {
+    const headers = html();
+    applySecurityHeaders(headers, {
+      nonce: NONCE,
+      imageOrigins: ['https://cms.example.com'],
+      enforce: true,
+    });
+    const policy = headers.get('content-security-policy') ?? '';
+    expect(policy).toContain("img-src 'self' blob: https://cms.example.com;");
+    expect(policy).toContain("connect-src 'self';");
+  });
+
+  it('reports instead of enforcing outside production, but still forbids framing', () => {
+    const headers = html();
+    applySecurityHeaders(headers, { nonce: NONCE, imageOrigins: [], enforce: false });
+    expect(headers.get('content-security-policy-report-only')).toContain(`'nonce-${NONCE}'`);
+    expect(headers.get('content-security-policy')).toBe("frame-ancestors 'none'");
+    expect(headers.get('x-frame-options')).toBe('DENY');
+  });
+
+  it('gives responses that are not documents a policy that allows nothing', () => {
+    const headers = new Headers({ 'content-type': 'text/plain' });
+    applySecurityHeaders(headers, { nonce: NONCE, imageOrigins: [], enforce: true });
+    expect(headers.get('content-security-policy')).toBe(
+      "default-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+    );
+  });
+
+  it("keeps a route's own policy: the uploads sandbox survives", () => {
+    const uploads = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+    const headers = new Headers({
+      'content-type': 'image/svg+xml',
+      'content-security-policy': uploads,
+    });
+    applySecurityHeaders(headers, { nonce: NONCE, imageOrigins: [], enforce: true });
+    expect(headers.get('content-security-policy')).toBe(`${uploads}; frame-ancestors 'none'`);
   });
 });
 
