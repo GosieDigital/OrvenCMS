@@ -64,7 +64,10 @@ Authentication details are in `AUTHENTICATION.md`.
   passes for everyone signing in from a browser without a known-device cookie (F2, F9 below).
   Since Phase 3A.2 the showcase's own pre-limit (S2, 5 failures per visitor and 15 minutes) caps
   how fast one visitor spends that bucket, but it is a mitigation, not a fix: in those setups
-  the bucket stays shared.
+  the bucket stays shared. Known devices are not exempt from the pre-limit: if the showcase's
+  own list (`ORVEN_SHOWCASE_TRUSTED_PROXIES`) misses a proxy hop, every visitor resolves to that
+  proxy, the pre-limit bucket is shared as well, and one visitor with 5 failed sign-ins blocks
+  every sign-in through the showcase, known devices included, until the window passes.
 - **Account lockout and known devices (F2, F9).** Mitigated in Phase 3A.2 for known devices
   ([ADR-0002](ADR-0002-KNOWN-DEVICE.md), accepted). OrvenCMS locks an account for 15 minutes
   after 10 failures from any address; a browser that signed in before (a "known device") is

@@ -127,7 +127,8 @@ local development without HTTPS.
   visitor's address in exactly one setup (see the deployment matrix in `SECURITY.md`). In
   every other setup all visitors share one budget.
 - **Known device (ADR-0002).** Since OrvenCMS #26, a browser that signed in before is exempt
-  from the account lock and the per-IP limit, and its password is still checked. The showcase
+  from OrvenCMS's account lock and per-IP limit, and its password is still checked. It is not
+  exempt from the showcase's own pre-limit (S2; see `DEPLOYMENT.md`). The showcase
   keeps the API's device token in `__Host-orven_showcase_device` (HttpOnly, Secure,
   SameSite=Strict, the API's expiry) and adds it to `POST /v1/auth/login` only, under the cookie
   name the API used. OrvenCMS alone decides whether it is valid and for which account. A

@@ -144,18 +144,23 @@ connects from localhost and gives each test its own `X-Forwarded-For` address.
 
 ## Unsupported topologies
 
-| Topology                                                          | Consequence                                                                           |
-| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| A proxy hop that is not listed (CDN, second proxy)                | the unlisted hop is taken as the visitor: one bucket per edge (shared)                |
-| A shared address (Docker gateway, NAT) in `ORVEN_TRUSTED_PROXIES` | anyone behind it can send a forged `X-Forwarded-For`: **spoofable** bucket            |
-| Showcase not listed in `ORVEN_TRUSTED_PROXIES`                    | every showcase visitor counts as the showcase server: one **shared** bucket           |
-| Appending proxy between showcase and OrvenCMS, showcase unlisted  | OrvenCMS stops at the showcase's address: one **shared** bucket                       |
-| Several OrvenCMS processes with `ORVEN_RATE_LIMIT_STORE=memory`   | per-IP budget multiplies by the number of processes (memory is refused in production) |
-| A trusted-proxy entry that covers visitor addresses               | those visitors can write their own `X-Forwarded-For`: **spoofable** bucket            |
+| Topology                                                          | Consequence                                                                                                                           |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| A proxy hop that is not listed (CDN, second proxy)                | the unlisted hop is taken as the visitor: one **shared** bucket, and a shared pre-limit: 5 failures block everyone, known devices too |
+| A shared address (Docker gateway, NAT) in `ORVEN_TRUSTED_PROXIES` | anyone behind it can send a forged `X-Forwarded-For`: **spoofable** bucket                                                            |
+| Showcase not listed in `ORVEN_TRUSTED_PROXIES`                    | every showcase visitor counts as the showcase server: one **shared** bucket                                                           |
+| Appending proxy between showcase and OrvenCMS, showcase unlisted  | OrvenCMS stops at the showcase's address: one **shared** bucket                                                                       |
+| Several OrvenCMS processes with `ORVEN_RATE_LIMIT_STORE=memory`   | per-IP budget multiplies by the number of processes (memory is refused in production)                                                 |
+| A trusted-proxy entry that covers visitor addresses               | those visitors can write their own `X-Forwarded-For`: **spoofable** bucket                                                            |
 
 A shared bucket means one person guessing passwords blocks sign-in for every showcase user
 until the window passes (F1). Users signing in again from a browser they used before (a known
-device, ADR-0002) are exempt from OrvenCMS's per-IP limit and account lock in every topology.
+device, ADR-0002) are exempt from OrvenCMS's per-IP limit and account lock (layers 3 and 4) in
+every topology, but not from the showcase pre-limit (layer 2). When the showcase's own list is
+wrong, so that every visitor resolves to a proxy's address, the pre-limit bucket is shared too:
+one visitor with 5 failed sign-ins blocks every sign-in through the showcase, known devices
+included, until the window passes. This is worse than the shared OrvenCMS bucket alone, so check
+`ORVEN_SHOWCASE_TRUSTED_PROXIES` against every proxy hop.
 A spoofable bucket means a guesser rotates addresses and is limited by the account lock and,
 in the showcase, by its own pre-limit only as far as the showcase's own allowlist is right.
 
