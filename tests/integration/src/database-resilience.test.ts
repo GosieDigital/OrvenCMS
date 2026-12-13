@@ -89,7 +89,7 @@ function configFor(env: Record<string, string> = {}) {
     ORVEN_AUTO_MIGRATE: 'true',
     ORVEN_AUTH_MODE: 'none',
     ORVEN_COOKIE_SECURE: 'false',
-    ORVEN_TRUST_PROXY: 'true',
+    ORVEN_TRUSTED_PROXIES: '127.0.0.1,::1',
     ORVEN_DATABASE_CONNECT_TIMEOUT_MS: '1000',
     ...env,
   });
