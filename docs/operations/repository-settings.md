@@ -95,10 +95,15 @@ to report:
 - a required job with `continue-on-error` (on the job or a step), or a step whose `if:` is
   anything but `failure()` or `always()`. Either could leave the check green with a test step
   skipped or its failure swallowed;
-- a `failure()` or `always()` step in a required job whose `run:` calls project tooling (`pnpm`,
-  `node`, `playwright` and the like). Those conditions are for diagnostics: on a test step,
-  `if: failure()` skips the suite whenever the job is green so far. A flow-style step
-  (`- { run: ... }`) is not read and is reported too;
+- a `failure()` or `always()` step in a required job that is not diagnostics-only. Those
+  conditions are for collecting evidence: on a build, scan or test step, `if: failure()` skips it
+  whenever the job is green so far, and the check passes without it. Such a step may only use
+  `actions/upload-artifact` pinned by commit, or `run:` commands from a fixed list (`cat`, `tail`,
+  `head`, `echo`, `printf`, `ls`, `df`, `du`, `docker logs`, `docker ps`, `docker inspect`) with no
+  command substitution and no `${{ }}` expressions (GitHub pastes those into the script before it
+  runs), and may not set `shell:` or `env:`. Every command counts, including after `&`. Anything
+  else, a new action or command included, is reported until the list is changed in a reviewed
+  pull request. A flow-style step (`- { run: ... }`) is not read and is reported too;
 - a required job whose workflow does not run on `pull_request`, or runs on it only with `branches`,
   `paths` or `types` filters. Such a check never reports on some pull requests, so they wait for it
   forever ("Expected") instead of merging;
