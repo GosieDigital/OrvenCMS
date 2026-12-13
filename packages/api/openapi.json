@@ -255,6 +255,23 @@
                 "message"
               ]
             }
+          },
+          "reason": {
+            "type": "string",
+            "description": "Stable refinement of `code`, e.g. `slug_taken` or `stale_revision` for `conflict`. Branch on `code` and `reason`, never on `detail` text."
+          },
+          "details": {
+            "type": "object",
+            "properties": {
+              "field": {
+                "type": "string",
+                "description": "The input field the problem is about."
+              },
+              "currentRevision": {
+                "type": "integer",
+                "description": "For `stale_revision`: the revision the server has now."
+              }
+            }
           }
         },
         "required": [

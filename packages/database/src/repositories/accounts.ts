@@ -33,7 +33,11 @@ async function withAccountErrors<T>(operation: () => Promise<T>): Promise<T> {
       translated instanceof ConflictError &&
       translated.details?.constraint === 'local_accounts_email_key'
     ) {
-      throw new ConflictError(EMAIL_TAKEN, { cause: error, details: { field: 'email' } });
+      throw new ConflictError(EMAIL_TAKEN, {
+        cause: error,
+        reason: 'already_exists',
+        details: { field: 'email' },
+      });
     }
     throw translated;
   }
@@ -248,7 +252,12 @@ export function createAccountRepository(db: OrvenKysely): AccountRepository {
             .select('id')
             .where((eb) => eb(eb.fn('lower', ['email']), '=', email))
             .executeTakeFirst();
-          if (taken) throw new ConflictError(EMAIL_TAKEN, { details: { field: 'email' } });
+          if (taken) {
+            throw new ConflictError(EMAIL_TAKEN, {
+              reason: 'already_exists',
+              details: { field: 'email' },
+            });
+          }
           const timestamp = new Date();
           const created = await trx
             .insertInto('users')
