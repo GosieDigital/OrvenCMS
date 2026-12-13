@@ -92,6 +92,9 @@ to report:
 
 - a required job with a job-level `if:`. GitHub counts a skipped required check as passing, so
   this could switch a gate off;
+- a required job with `continue-on-error` (on the job or a step), or a step whose `if:` is
+  anything but `failure()` or `always()`. Either could leave the check green with a test step
+  skipped or its failure swallowed;
 - a required job whose workflow does not run on `pull_request`, or runs on it only with `branches`,
   `paths` or `types` filters. Such a check never reports on some pull requests, so they wait for it
   forever ("Expected") instead of merging;
