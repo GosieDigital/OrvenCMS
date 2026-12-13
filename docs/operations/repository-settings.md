@@ -24,17 +24,17 @@ The automation does not try workarounds.
 
 Nothing on this page has been applied until the read-back in section 4 confirms it.
 
-### Live state (read back 2026-12-12T16:06Z, after the owner's settings changes)
+### Live state (read back 2026-12-13T16:48Z, after the six-check ruleset)
 
-The full read-back and the 23-point matrix are in section 18 of
-`docs/audits/PHASE3_CONTINUATION.md`. Sections 15 to 17 there keep the earlier reads.
+Earlier reads, including the 23-point matrix, are in sections 15 to 18 of
+`docs/audits/PHASE3_CONTINUATION.md`.
 
 - **Active and verified:**
-  - Ruleset `main protection` (id `29368260`) is unchanged since 15:35Z. It equals
-    `.github/rulesets/main.json` as it was then, including
-    `require_extra_approval_for_unattributed_changes: true`, with the four required checks. The
-    two TanStack Start checks were added to the file later (PR #29) and need an update of the
-    imported ruleset (section 2), by the owner, after this file is on `main`.
+  - Ruleset `main protection` (id `29419613`, created 2026-12-13T16:43:47Z by the owner) is the
+    only ruleset. It replaced `29368260` (now 404). It equals `.github/rulesets/main.json` on
+    `main` exactly: the six required checks of section 2 at `integration_id` 15368, `strict`,
+    `require_extra_approval_for_unattributed_changes: true`, no bypass actors. `main` reports
+    `protected: true`, and every rule on `main` comes from this ruleset.
   - Merge settings (owner change): merge commits off, rebase merging off, squash merging on, head
     branches deleted after merge.
   - Dependabot security updates (owner change): `security_and_analysis.dependabot_security_updates`
@@ -192,6 +192,9 @@ rule already refuses direct pushes.
 
 **Import (owner action; the automation cannot write settings):**
 
+Use this only when no ruleset exists. **Import a ruleset** always creates a new ruleset; to apply
+a changed file to the existing one, see "When the file changes" below.
+
 1. Open the OrvenCMS GitHub repository (`GosieDigital/OrvenCMS`).
 2. Go to Settings → Rules → Rulesets.
 3. Open the **New ruleset** dropdown and select **Import a ruleset**.
@@ -203,12 +206,21 @@ rule already refuses direct pushes.
 7. Check that all six required checks are listed with the GitHub Actions source.
 8. Run the read-back in section 4. The ruleset counts as active only when that read-back shows it.
 
-When the file changes later, edit the existing ruleset to match it, or delete it and import the file
-again. Do not keep two rulesets with different lists.
+**When the file changes** (after the change is merged to `main`), update the existing ruleset in
+place, from a checkout of `main`:
 
-**Order for the two TanStack Start checks.** The live ruleset requires four checks until the pull
-request that adds the `TanStack Start example (demo mode)` and `(connected mode)` jobs to `ci.yml`
-is merged. Add both to the live ruleset right after that merge, not before. The pull request that
+```bash
+id=$(gh api repos/GosieDigital/OrvenCMS/rulesets --jq '.[] | select(.name == "main protection") | .id')
+gh api -X PUT "repos/GosieDigital/OrvenCMS/rulesets/$id" --input .github/rulesets/main.json
+```
+
+Or edit the ruleset in Settings to match the file, or delete it and import the file again (which
+gives it a new id). Then run the read-back in section 4. Do not keep two rulesets with different
+lists.
+
+**Order for the two TanStack Start checks (done).** The jobs reached `main` with #29, and the
+owner added both checks to the live ruleset on 2026-12-13, after #47. The rule that applied: add
+them right after the merge that adds the jobs, not before. The pull request that
 adds the jobs does report them, because `pull_request` workflows run from its own merge ref. Every
 other open pull request whose branch lacks the jobs would never report them, and GitHub would block
 it until it merges `main`. Removing a check from the live ruleset to get a merge through is
