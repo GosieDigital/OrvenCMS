@@ -80,11 +80,57 @@ const STEP_CONDITIONS_THAT_CANNOT_SKIP = new Set([
 ]);
 
 /**
- * A `failure()` or `always()` step may collect diagnostics, but it may not run the project's own
- * tooling: put on a test step, `if: failure()` skips the suite whenever the job is green so far
- * (review of #29). A step whose `run:` calls one of these is reported.
+ * A `failure()` or `always()` step exists only to collect diagnostics. On a build, scan or test
+ * step, `if: failure()` skips that step while the job is green so far, so the check passes without
+ * it (review of #29). Such a step is therefore allowed only in one of two shapes, and anything else
+ * is reported:
+ *
+ * - `uses:` one of DIAGNOSTIC_ACTIONS (pinned by commit), with `with:` inputs;
+ * - `run:` where every command is one of DIAGNOSTIC_COMMANDS (no command substitution).
+ *
+ * Its other keys are limited to DIAGNOSTIC_STEP_KEYS: `shell:` or `env:` (`BASH_ENV`) could run
+ * something other than what `run:` shows.
  */
-const PROJECT_TOOLING = /(^|[^\w-])(pnpm|npm|npx|yarn|node|turbo|vitest|playwright|tsx)([^\w-]|$)/;
+const DIAGNOSTIC_ACTIONS = ['actions/upload-artifact'];
+const DIAGNOSTIC_COMMANDS = new Set(['cat', 'tail', 'head', 'echo', 'printf', 'ls', 'df', 'du']);
+const DIAGNOSTIC_DOCKER_SUBCOMMANDS = new Set(['logs', 'ps', 'inspect']);
+const DIAGNOSTIC_STEP_KEYS = new Set([
+  'name',
+  'id',
+  'if',
+  'uses',
+  'with',
+  'run',
+  'working-directory',
+  'timeout-minutes',
+]);
+
+/** Why a failure()/always() step is not a pure diagnostic step, or null when it is. */
+function notDiagnostic(step) {
+  const extra = step.keys.filter((key) => !DIAGNOSTIC_STEP_KEYS.has(key));
+  if (extra.length > 0) return `it sets ${extra.join(', ')}`;
+  if (step.uses !== null) {
+    if (step.run !== null) return 'it has both uses: and run:';
+    const action = /^([\w.-]+\/[\w.-]+)@[0-9a-f]{40}(\s|$)/.exec(step.uses);
+    if (!action || !DIAGNOSTIC_ACTIONS.includes(action[1]))
+      return `uses: ${step.uses} is not an allowed diagnostic action pinned by commit`;
+    return null;
+  }
+  if (step.run === null) return 'it has neither uses: nor run:';
+  if (/\$\(|`|[<>]\(/.test(step.run)) return 'its run: uses command substitution';
+  const script = step.run
+    .replace(/^[|>][+-]?\d*\s*$/m, '')
+    .replace(/\\\n/g, ' ')
+    .split(/\n|&&|\|\||;|\|/);
+  for (const raw of script) {
+    const command = raw.trim();
+    if (command === '' || command.startsWith('#')) continue;
+    const [program, subcommand] = command.split(/\s+/);
+    if (program === 'docker' && DIAGNOSTIC_DOCKER_SUBCOMMANDS.has(subcommand ?? '')) continue;
+    if (!DIAGNOSTIC_COMMANDS.has(program)) return `its run: calls ${program}`;
+  }
+  return null;
+}
 
 /**
  * One `key: value` line of a block mapping: indentation, the key (quotes
@@ -211,13 +257,13 @@ export function parseWorkflow(text) {
 
 /**
  * Adds one line under `steps:` to the job's steps: a `- ` item at the steps' indentation starts a
- * step; its `if:` and its `run:` command (including a `|` or `>` block) are recorded.
+ * step; its keys, `if:`, `uses:` and `run:` command (including a `|` or `>` block) are recorded.
  */
 function readStep(job, line) {
   const item = /^( *)- /.exec(line);
   if (item && (job.stepIndent ?? item[1].length) === item[1].length) {
     job.stepIndent = item[1].length;
-    job.steps.push({ condition: null, run: '', runIndent: null });
+    job.steps.push({ condition: null, run: null, uses: null, keys: [], runIndent: null });
   }
   const step = job.steps.at(-1);
   if (!step) return;
@@ -230,8 +276,11 @@ function readStep(job, line) {
   step.runIndent = null;
   if (indent !== job.stepIndent + 2) return;
   const entry = mappingLine(plain);
-  if (entry?.key === 'if') step.condition = entry.value;
-  if (entry?.key === 'run') {
+  if (!entry) return;
+  step.keys.push(entry.key);
+  if (entry.key === 'if') step.condition = entry.value;
+  if (entry.key === 'uses') step.uses = entry.value;
+  if (entry.key === 'run') {
     step.run = entry.value;
     step.runIndent = indent;
   }
@@ -279,11 +328,13 @@ export function checkWorkflows(workflows) {
         problems.push(
           `${file}: required job "${job.name}" uses continue-on-error (a failing step would leave the check green)`,
         );
-      for (const step of job.steps)
-        if (step.condition !== null && PROJECT_TOOLING.test(step.run))
+      for (const step of job.steps) {
+        const reason = step.condition === null ? null : notDiagnostic(step);
+        if (reason !== null)
           problems.push(
-            `${file}: required job "${job.name}" runs project tooling only when if: ${step.condition} (a test step guarded like this is skipped while the job is green)`,
+            `${file}: required job "${job.name}" has an if: ${step.condition} step that is not diagnostics-only (${reason}); a build, scan or test step guarded like this is skipped while the job is green`,
           );
+      }
       for (const condition of job.conditionalSteps)
         problems.push(
           `${file}: required job "${job.name}" has a step with if: ${condition} (only failure() or always() are allowed: a skipped step leaves the check green)`,
