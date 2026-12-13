@@ -25,6 +25,19 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const GITHUB_ACTIONS_APP_ID = 15368;
 /** Workflow jobs that are deliberately not required checks (none today). */
 export const OPTIONAL_JOBS = [];
+/**
+ * The required checks the owner approved (six, Phase 3A.3). Each must stay a workflow job and a
+ * required check: removing one from both the workflow and the ruleset would otherwise pass the
+ * equality check below. Changing this list is an owner decision.
+ */
+export const REQUIRED_CHECKS = [
+  'Lint, typecheck, unit tests, build',
+  'Integration tests (PostgreSQL)',
+  'End-to-end tests (Playwright)',
+  'Docker image (build, smoke, scan)',
+  'TanStack Start example (demo mode)',
+  'TanStack Start example (connected mode)',
+];
 
 /**
  * The keys GitHub accepts on a job. Any other key at job level (an escaped,
@@ -53,6 +66,74 @@ const JOB_KEYS = new Set([
   'with',
   'secrets',
 ]);
+
+/**
+ * Step conditions that cannot keep a step from running when the job is green so far: `failure()`
+ * steps only add diagnostics after a failure, `always()` steps run in every case. Any other step
+ * `if:` in a required job could skip a test step and leave the check green.
+ */
+const STEP_CONDITIONS_THAT_CANNOT_SKIP = new Set([
+  'failure()',
+  'always()',
+  '${{ failure() }}',
+  '${{ always() }}',
+]);
+
+/**
+ * A `failure()` or `always()` step exists only to collect diagnostics. On a build, scan or test
+ * step, `if: failure()` skips that step while the job is green so far, so the check passes without
+ * it (review of #29). Such a step is therefore allowed only in one of two shapes, and anything else
+ * is reported:
+ *
+ * - `uses:` one of DIAGNOSTIC_ACTIONS (pinned by commit), with `with:` inputs;
+ * - `run:` where every command is one of DIAGNOSTIC_COMMANDS (no command substitution).
+ *
+ * Its other keys are limited to DIAGNOSTIC_STEP_KEYS: `shell:` or `env:` (`BASH_ENV`) could run
+ * something other than what `run:` shows.
+ */
+const DIAGNOSTIC_ACTIONS = ['actions/upload-artifact'];
+const DIAGNOSTIC_COMMANDS = new Set(['cat', 'tail', 'head', 'echo', 'printf', 'ls', 'df', 'du']);
+const DIAGNOSTIC_DOCKER_SUBCOMMANDS = new Set(['logs', 'ps', 'inspect']);
+const DIAGNOSTIC_STEP_KEYS = new Set([
+  'name',
+  'id',
+  'if',
+  'uses',
+  'with',
+  'run',
+  'working-directory',
+  'timeout-minutes',
+]);
+
+/** Why a failure()/always() step is not a pure diagnostic step, or null when it is. */
+function notDiagnostic(step) {
+  const extra = step.keys.filter((key) => !DIAGNOSTIC_STEP_KEYS.has(key));
+  if (extra.length > 0) return `it sets ${extra.join(', ')}`;
+  if (step.uses !== null) {
+    if (step.run !== null) return 'it has both uses: and run:';
+    const action = /^([\w.-]+\/[\w.-]+)@[0-9a-f]{40}(\s|$)/.exec(step.uses);
+    if (!action || !DIAGNOSTIC_ACTIONS.includes(action[1]))
+      return `uses: ${step.uses} is not an allowed diagnostic action pinned by commit`;
+    return null;
+  }
+  if (step.run === null) return 'it has neither uses: nor run:';
+  if (/\$\(|`|[<>]\(/.test(step.run)) return 'its run: uses command substitution';
+  // GitHub substitutes expressions into the script text before the shell runs it.
+  if (step.run.includes('${{')) return 'its run: uses a ${{ }} expression';
+  const script = step.run
+    .replace(/^[|>][+-]?\d*\s*$/m, '')
+    .replace(/\\\n/g, ' ')
+    .replace(/\d*>&\d*-?|&>>?/g, '>') // descriptor redirections (2>&1, &>file) are not separators
+    .split(/\n|&&|\|\||;|\||&/); // a single & runs the next command in parallel
+  for (const raw of script) {
+    const command = raw.trim();
+    if (command === '' || command.startsWith('#')) continue;
+    const [program, subcommand] = command.split(/\s+/);
+    if (program === 'docker' && DIAGNOSTIC_DOCKER_SUBCOMMANDS.has(subcommand ?? '')) continue;
+    if (!DIAGNOSTIC_COMMANDS.has(program)) return `its run: calls ${program}`;
+  }
+  return null;
+}
 
 /**
  * One `key: value` line of a block mapping: indentation, the key (quotes
@@ -136,7 +217,17 @@ export function parseWorkflow(text) {
     if (section !== 'jobs') continue;
     jobIndent ??= indent;
     if (indent === jobIndent) {
-      job = { id: entry?.key ?? line.trim(), name: null, conditional: false, unparsed: !entry };
+      job = {
+        id: entry?.key ?? line.trim(),
+        name: null,
+        conditional: false,
+        continueOnError: false,
+        conditionalSteps: [],
+        steps: [],
+        stepIndent: null,
+        key: null,
+        unparsed: !entry,
+      };
       if (entry && entry.value !== '') job.unparsed = true;
       jobs.push(job);
       keyIndent = null;
@@ -144,15 +235,58 @@ export function parseWorkflow(text) {
     }
     if (!job || indent < jobIndent) continue;
     keyIndent ??= indent;
+    if (indent > keyIndent) {
+      // Inside a job: steps (`- if: ...`, `  continue-on-error: ...`) and other nested values.
+      if (/^ *- *\{/.test(line)) job.unparsed = true; // a flow-style step is not read, so not trusted
+      if (job.key === 'steps') readStep(job, line);
+      const nested = mappingLine(line.replace(/^( *)- /, '$1  '));
+      if (nested?.key === 'continue-on-error') job.continueOnError = true;
+      if (nested?.key === 'if' && !STEP_CONDITIONS_THAT_CANNOT_SKIP.has(nested.value))
+        job.conditionalSteps.push(nested.value);
+      continue;
+    }
     if (indent !== keyIndent) continue;
     if (!entry || !JOB_KEYS.has(entry.key)) {
       job.unparsed = true;
       continue;
     }
+    job.key = entry.key;
     if (entry.key === 'name') job.name = entry.value === '' ? null : entry.value;
     if (entry.key === 'if') job.conditional = true;
+    if (entry.key === 'continue-on-error') job.continueOnError = true;
   }
   return { pullRequest, jobs };
+}
+
+/**
+ * Adds one line under `steps:` to the job's steps: a `- ` item at the steps' indentation starts a
+ * step; its keys, `if:`, `uses:` and `run:` command (including a `|` or `>` block) are recorded.
+ */
+function readStep(job, line) {
+  const item = /^( *)- /.exec(line);
+  if (item && (job.stepIndent ?? item[1].length) === item[1].length) {
+    job.stepIndent = item[1].length;
+    job.steps.push({ condition: null, run: null, uses: null, keys: [], runIndent: null });
+  }
+  const step = job.steps.at(-1);
+  if (!step) return;
+  const plain = line.replace(/^( *)- /, '$1  ');
+  const indent = /^ */.exec(plain)[0].length;
+  if (step.runIndent !== null && indent > step.runIndent) {
+    step.run += `\n${plain.trim()}`;
+    return;
+  }
+  step.runIndent = null;
+  if (indent !== job.stepIndent + 2) return;
+  const entry = mappingLine(plain);
+  if (!entry) return;
+  step.keys.push(entry.key);
+  if (entry.key === 'if') step.condition = entry.value;
+  if (entry.key === 'uses') step.uses = entry.value;
+  if (entry.key === 'run') {
+    step.run = entry.value;
+    step.runIndent = indent;
+  }
 }
 
 /** Job display names (`name:` directly under a job) in a workflow file. */
@@ -192,6 +326,21 @@ export function checkWorkflows(workflows) {
       if (job.conditional)
         problems.push(
           `${file}: required job "${job.name}" has a job-level if: (a skipped required check counts as passing)`,
+        );
+      if (job.continueOnError)
+        problems.push(
+          `${file}: required job "${job.name}" uses continue-on-error (a failing step would leave the check green)`,
+        );
+      for (const step of job.steps) {
+        const reason = step.condition === null ? null : notDiagnostic(step);
+        if (reason !== null)
+          problems.push(
+            `${file}: required job "${job.name}" has an if: ${step.condition} step that is not diagnostics-only (${reason}); a build, scan or test step guarded like this is skipped while the job is green`,
+          );
+      }
+      for (const condition of job.conditionalSteps)
+        problems.push(
+          `${file}: required job "${job.name}" has a step with if: ${condition} (only failure() or always() are allowed: a skipped step leaves the check green)`,
         );
     }
   }
@@ -255,6 +404,10 @@ export function checkRuleset(ruleset, availableJobs) {
     const doubled = listed.filter((context, index) => listed.indexOf(context) !== index);
     if (doubled.length > 0)
       problems.push(`duplicate required check(s): ${[...new Set(doubled)].join(', ')}`);
+    for (const required of REQUIRED_CHECKS) {
+      if (!listed.includes(required))
+        problems.push(`approved required check "${required}" is missing from the ruleset`);
+    }
     for (const job of availableJobs) {
       if (!OPTIONAL_JOBS.includes(job) && !listed.includes(job))
         problems.push(

@@ -46,12 +46,34 @@ export interface ProblemDocument {
   code: string;
   requestId?: string;
   issues?: { path: (string | number)[]; message: string }[];
+  /**
+   * Stable refinement of `code`. For `conflict` (409): `slug_taken`,
+   * `published_slug_taken`, `stale_revision`, `locale_exists`, `single_entry_exists`,
+   * `media_in_use`, `already_exists`, `reference_conflict`. Absent for other
+   * conflicts. Branch on `code`/`reason`, never on `detail` text.
+   */
+  reason?: ConflictReason | (string & {});
+  /** Public details: the input `field` concerned, or the server's `currentRevision`. */
+  details?: { field?: string; currentRevision?: number };
 }
+
+/** Documented `reason` values of 409 `conflict` problems. */
+export type ConflictReason =
+  | 'slug_taken'
+  | 'published_slug_taken'
+  | 'stale_revision'
+  | 'locale_exists'
+  | 'single_entry_exists'
+  | 'media_in_use'
+  | 'already_exists'
+  | 'reference_conflict';
 
 /** Thrown for every non-2xx response. Carries the server's problem document. */
 export class OrvenApiError extends Error {
   readonly status: number;
   readonly code: string;
+  /** The problem's stable `reason` (e.g. `slug_taken`), if the server sent one. */
+  readonly reason: string | undefined;
   readonly problem: ProblemDocument | undefined;
 
   constructor(status: number, problem: ProblemDocument | undefined, fallbackMessage: string) {
@@ -59,6 +81,7 @@ export class OrvenApiError extends Error {
     this.name = 'OrvenApiError';
     this.status = status;
     this.code = problem?.code ?? 'http_error';
+    this.reason = typeof problem?.reason === 'string' ? problem.reason : undefined;
     this.problem = problem;
   }
 }

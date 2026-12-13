@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { checkRuleset, checkWorkflows, jobNames, parseWorkflow } from './check-ruleset.mjs';
+import {
+  REQUIRED_CHECKS,
+  checkRuleset,
+  checkWorkflows,
+  jobNames,
+  parseWorkflow,
+} from './check-ruleset.mjs';
 
 const committed = JSON.parse(
   readFileSync(new URL('../.github/rulesets/main.json', import.meta.url), 'utf8'),
@@ -32,6 +38,32 @@ test('reads job display names from a workflow', () => {
 
 test('the committed ruleset passes against the committed workflows', () => {
   assert.deepEqual(checkRuleset(committed, jobs), []);
+});
+
+test('the committed ruleset requires exactly the six approved checks', () => {
+  const listed = committed.rules
+    .find((r) => r.type === 'required_status_checks')
+    .parameters.required_status_checks.map((check) => check.context);
+  assert.equal(REQUIRED_CHECKS.length, 6);
+  assert.deepEqual([...listed].sort(), [...REQUIRED_CHECKS].sort());
+});
+
+test('dropping an approved check from both the workflow and the ruleset fails', () => {
+  for (const dropped of [
+    'TanStack Start example (demo mode)',
+    'TanStack Start example (connected mode)',
+  ]) {
+    const ruleset = clone();
+    const checks = ruleset.rules.find((r) => r.type === 'required_status_checks').parameters;
+    checks.required_status_checks = checks.required_status_checks.filter(
+      (check) => check.context !== dropped,
+    );
+    const remainingJobs = jobs.filter((job) => job !== dropped);
+    assert.match(
+      checkRuleset(ruleset, remainingJobs).join('\n'),
+      new RegExp(`approved required check "${dropped.replace(/[()]/g, '\\$&')}" is missing`),
+    );
+  }
 });
 
 test('a workflow job missing from the required checks fails', () => {
@@ -188,6 +220,24 @@ test('reads pull_request triggers in block and inline form', () => {
   assert.equal(parseWorkflow(workflow(['on:', '  push:'], job)).pullRequest.present, false);
 });
 
+test('diagnostic steps that run only on failure or always are allowed', () => {
+  const steps = [
+    '    steps:',
+    '      - run: pnpm test',
+    '      - if: failure()',
+    '        run: cat log',
+    '      - name: Upload',
+    '        if: always()',
+    '        uses: actions/upload-artifact@0123456789abcdef0123456789abcdef01234567 # v1',
+  ];
+  assert.deepEqual(
+    checkWorkflows([
+      { file: 'w.yml', text: workflow(['on:', '  pull_request:'], [...job, ...steps]) },
+    ]),
+    [],
+  );
+});
+
 test('workflow changes that could switch a required check off fail', () => {
   const cases = [
     [workflow(['on:', '  push:'], job), /without a pull_request trigger/],
@@ -202,6 +252,70 @@ test('workflow changes that could switch a required check off fail', () => {
     [
       workflow(['on:', '  pull_request:'], ['  build:', '    runs-on: ubuntu-latest']),
       /no explicit name/,
+    ],
+    // A skipped or swallowed test step leaves a required check green (review of #29).
+    [
+      workflow(
+        ['on:', '  pull_request:'],
+        [...job, '    steps:', '      - if: ${{ false }}', '        run: pnpm test'],
+      ),
+      /step with if: \$\{\{ false \}\}/,
+    ],
+    [
+      workflow(
+        ['on:', '  pull_request:'],
+        [...job, '    steps:', '      - run: pnpm test', "        if: github.event_name == 'push'"],
+      ),
+      /step with if: github.event_name == 'push'/,
+    ],
+    [
+      workflow(
+        ['on:', '  pull_request:'],
+        [...job, '    steps:', '      - run: pnpm test', '        continue-on-error: true'],
+      ),
+      /continue-on-error/,
+    ],
+    [
+      workflow(['on:', '  pull_request:'], [...job, '    continue-on-error: true']),
+      /continue-on-error/,
+    ],
+    // failure() and always() are for diagnostics: on a test step, failure() skips the suite.
+    [
+      workflow(
+        ['on:', '  pull_request:'],
+        [...job, '    steps:', '      - run: pnpm install', '        if: failure()'],
+      ),
+      /if: failure\(\) step that is not diagnostics-only \(its run: calls pnpm\)/,
+    ],
+    [
+      workflow(
+        ['on:', '  pull_request:'],
+        [
+          ...job,
+          '    steps:',
+          '      - if: ${{ failure() }}',
+          '        working-directory: examples/tanstack-start',
+          '        run: |',
+          '          echo start',
+          '          pnpm test:e2e:connected',
+        ],
+      ),
+      /if: \$\{\{ failure\(\) \}\} step that is not diagnostics-only \(its run: calls pnpm\)/,
+    ],
+    [
+      workflow(
+        ['on:', '  pull_request:'],
+        [...job, '    steps:', '      - if: always()', '        run: npx playwright test'],
+      ),
+      /not diagnostics-only \(its run: calls npx\)/,
+    ],
+    // A flow-style step is not read, so it cannot be trusted.
+    [
+      workflow(
+        ['on:', '  pull_request:'],
+        [...job, '    steps:', '      - { run: pnpm test, if: false }'],
+      ),
+      /could not be read/,
     ],
   ];
   for (const [text, expected] of cases) {
@@ -250,14 +364,14 @@ test('workflow changes that could switch a required check off fail', () => {
     ]).join('\n'),
     /job-level if:/,
   );
-  // A step-level if: is fine.
+  // A step-level always() on a diagnostics step is fine.
   assert.deepEqual(
     checkWorkflows([
       {
         file: 'w.yml',
         text: workflow(
           ['on:', '  pull_request:'],
-          [...job, '    steps:', '      - if: always()', '        run: true'],
+          [...job, '    steps:', '      - if: always()', '        run: echo done'],
         ),
       },
     ]),
@@ -277,4 +391,102 @@ test('comments do not hide jobs or break the trigger', () => {
   ].join('\n');
   assert.deepEqual(checkWorkflows([{ file: 'w.yml', text }]), []);
   assert.deepEqual(jobNames(text), ['Build']);
+});
+
+// Failure-only and always-run steps are diagnostics: an allow-list of actions and commands, so a
+// build, vulnerability scan or test cannot hide behind if: failure() (second review of #29).
+const P = '0123456789abcdef0123456789abcdef01234567';
+const guarded = (condition, stepLines) =>
+  workflow(
+    ['on:', '  pull_request:'],
+    [...job, '    steps:', '      - run: pnpm test', `      - if: ${condition}`, ...stepLines],
+  );
+const verdict = (text) => checkWorkflows([{ file: 'w.yml', text }]).join('\n');
+
+test('diagnostics-only failure and always steps are allowed', () => {
+  for (const text of [
+    guarded('failure()', [
+      `        uses: actions/upload-artifact@${P} # v7`,
+      '        with:',
+      '          path: out',
+    ]),
+    guarded('always()', ['        run: cat "$RUNNER_TEMP/orven.log"']),
+    guarded('${{ failure() }}', [
+      '        run: |',
+      '          docker logs orven-ci 2>&1 | tail -n 200',
+      '          cat "$RUNNER_TEMP/orven.log" &> /dev/stderr',
+      '          ls -la "$RUNNER_TEMP"; echo done',
+    ]),
+  ])
+    assert.equal(verdict(text), '');
+});
+
+test('a build, scan or test step cannot be made failure-only or always-run', () => {
+  const cases = [
+    // The Docker build and vulnerability gate (docker.yml) behind if: failure().
+    [
+      [
+        '        run: |',
+        '          set -euo pipefail',
+        '          docker buildx build --file Dockerfile .',
+      ],
+      /calls set/,
+    ],
+    [['        run: docker buildx build --file Dockerfile .'], /calls docker/],
+    [
+      ['        run: |', '          docker run --rm "$TRIVY_IMAGE" image --exit-code 1 x.tar'],
+      /calls docker/,
+    ],
+    [[`        uses: aquasecurity/trivy-action@${P}`], /not an allowed diagnostic action/],
+    [[`        uses: docker/build-push-action@${P}`], /not an allowed diagnostic action/],
+    [
+      ['        uses: actions/upload-artifact@v7'],
+      /not an allowed diagnostic action pinned by commit/,
+    ],
+    [['        run: node infrastructure/docker/smoke-test.mjs'], /calls node/],
+    [['        run: bash -c "pnpm test"'], /calls bash/],
+    [['        run: cat log | sh'], /calls sh/],
+    [['        run: echo $(pnpm test)'], /command substitution/],
+    [['        run: cat log', '        shell: bash -c "pnpm test" {0}'], /it sets shell/],
+    [['        run: cat log', '        env:', '          BASH_ENV: ./tests.sh'], /it sets env/],
+    [['        name: nothing'], /neither uses: nor run:/],
+    // Review of 5bcfa4d: a single & and ${{ }} expressions.
+    [['        run: echo smoke & node infrastructure/docker/smoke-test.mjs'], /calls node/],
+    [['        run: echo start &pnpm test:e2e:connected'], /calls pnpm/],
+    [['        run: cat ${{ env.SMOKE }}'], /\$\{\{ \}\} expression/],
+  ];
+  for (const condition of ['failure()', 'always()', '${{ failure() }}'])
+    for (const [lines, expected] of cases) {
+      const result = verdict(guarded(condition, lines));
+      assert.match(result, /not diagnostics-only/, `${condition} ${lines.join(' / ')}`);
+      assert.match(result, expected, `${condition} ${lines.join(' / ')}`);
+    }
+});
+
+test('the real Docker build and vulnerability gate cannot be made failure-only', () => {
+  const docker = workflowFiles.find(({ file }) => file === 'docker.yml');
+  assert.ok(docker, 'docker.yml is read');
+  for (const step of ['Build (linux/amd64', 'Vulnerability gate', 'Smoke test']) {
+    const marker = `      - name: ${step}`;
+    assert.ok(docker.text.includes(marker), `docker.yml has the step "${step}"`);
+    const text = docker.text
+      .split('\n')
+      .flatMap((line) => (line.startsWith(marker) ? [line, '        if: failure()'] : [line]))
+      .join('\n');
+    const result = checkWorkflows([{ file: 'docker.yml', text }]).join('\n');
+    assert.match(
+      result,
+      /Docker image \(build, smoke, scan\)" has an if: failure\(\) step that is not diagnostics-only/,
+      step,
+    );
+  }
+  // The smoke test disguised behind a harmless first command (review of 5bcfa4d). Its env: block
+  // is dropped so that only the & separator can catch it.
+  const smoke = /( {6}- name: Smoke test.*\n)(?: {8}env:\n(?: {10}.*\n)*)?( {8}run: )(node .*)/;
+  assert.match(docker.text, smoke, 'docker.yml runs the smoke test');
+  const disguised = docker.text.replace(smoke, '$1        if: failure()\n$2echo smoke & $3');
+  assert.match(
+    checkWorkflows([{ file: 'docker.yml', text: disguised }]).join('\n'),
+    /not diagnostics-only \(its run: calls node\)/,
+  );
 });

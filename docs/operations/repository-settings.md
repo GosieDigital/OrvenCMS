@@ -21,8 +21,9 @@ The owner imported the ruleset. The full read-back is in section 15 of
 `docs/audits/PHASE3_CONTINUATION.md`:
 
 - **Active:** ruleset `main protection` (id `29363877`) targets `refs/heads/main`, has no bypass
-  actors, and enforces the five rules and four required checks of section 2. `main` reports
-  `protected: true`.
+  actors, and enforces the five rules and the four required checks that the file listed at the
+  time. `main` reports `protected: true`. The two TanStack Start checks were added to the file
+  later and need an update of the imported ruleset (section 2).
 - **One extra parameter (no effect at 0 approvals):** the import added
   `require_extra_approval_for_unattributed_changes: true`, which the file does not set.
 - **Not applied yet:** the merge settings of section 3 (merge commits and rebase merging are still
@@ -91,6 +92,18 @@ to report:
 
 - a required job with a job-level `if:`. GitHub counts a skipped required check as passing, so
   this could switch a gate off;
+- a required job with `continue-on-error` (on the job or a step), or a step whose `if:` is
+  anything but `failure()` or `always()`. Either could leave the check green with a test step
+  skipped or its failure swallowed;
+- a `failure()` or `always()` step in a required job that is not diagnostics-only. Those
+  conditions are for collecting evidence: on a build, scan or test step, `if: failure()` skips it
+  whenever the job is green so far, and the check passes without it. Such a step may only use
+  `actions/upload-artifact` pinned by commit, or `run:` commands from a fixed list (`cat`, `tail`,
+  `head`, `echo`, `printf`, `ls`, `df`, `du`, `docker logs`, `docker ps`, `docker inspect`) with no
+  command substitution and no `${{ }}` expressions (GitHub pastes those into the script before it
+  runs), and may not set `shell:` or `env:`. Every command counts, including after `&`. Anything
+  else, a new action or command included, is reported until the list is changed in a reviewed
+  pull request. A flow-style step (`- { run: ... }`) is not read and is reported too;
 - a required job whose workflow does not run on `pull_request`, or runs on it only with `branches`,
   `paths` or `types` filters. Such a check never reports on some pull requests, so they wait for it
   forever ("Expected") instead of merging;
@@ -119,17 +132,33 @@ On the ruleset side, it fails if:
 | Block force pushes (`non_fast_forward`) | On: history on `main` cannot be rewritten                                                                                                                                                                                                                                         |
 | Require linear history                  | On (matches squash-only merges)                                                                                                                                                                                                                                                   |
 | Require a pull request                  | On: changes reach `main` only through a pull request, so direct pushes are refused. 0 required approvals (section 1). Stale approvals are dismissed on push, all review conversations must be resolved, and merges are squash only. Code-owner review is off (no CODEOWNERS file) |
-| Require status checks                   | The four checks below, each bound to GitHub Actions (`integration_id` 15368), so a check with the same name from another app does not count. The branch must be up to date with `main` (`strict`), and checks are also required when the branch is created                        |
+| Require status checks                   | The six checks below, each bound to GitHub Actions (`integration_id` 15368), so a check with the same name from another app does not count. The branch must be up to date with `main` (`strict`), and checks are also required when the branch is created                         |
 
 **Required status checks** are the exact check-run names that GitHub reports for these jobs; they
 were read from the check runs on `main`:
 
-| Context                              | Workflow file                  | Job           |
-| ------------------------------------ | ------------------------------ | ------------- |
-| `Lint, typecheck, unit tests, build` | `.github/workflows/ci.yml`     | `quality`     |
-| `Integration tests (PostgreSQL)`     | `.github/workflows/ci.yml`     | `integration` |
-| `End-to-end tests (Playwright)`      | `.github/workflows/ci.yml`     | `e2e`         |
-| `Docker image (build, smoke, scan)`  | `.github/workflows/docker.yml` | `image`       |
+| Context                                   | Workflow file                  | Job                                |
+| ----------------------------------------- | ------------------------------ | ---------------------------------- |
+| `Lint, typecheck, unit tests, build`      | `.github/workflows/ci.yml`     | `quality`                          |
+| `Integration tests (PostgreSQL)`          | `.github/workflows/ci.yml`     | `integration`                      |
+| `End-to-end tests (Playwright)`           | `.github/workflows/ci.yml`     | `e2e`                              |
+| `Docker image (build, smoke, scan)`       | `.github/workflows/docker.yml` | `image`                            |
+| `TanStack Start example (demo mode)`      | `.github/workflows/ci.yml`     | `example-tanstack-start`           |
+| `TanStack Start example (connected mode)` | `.github/workflows/ci.yml`     | `example-tanstack-start-connected` |
+
+The two TanStack Start example jobs were added to the file by the pull request that put the
+showcase's demo and connected suites in CI. The owner decided (Phase 3A.3) that all six are
+required: `REQUIRED_CHECKS` in `scripts/check-ruleset.mjs` lists them, and `pnpm check:ruleset`
+fails if one is dropped from the file, even together with its job. An imported ruleset must be
+updated (section "Import") so GitHub requires them too.
+
+Both TanStack jobs run the React and the Redact suites. The connected job sets
+`ORVEN_E2E_STRICT=true`, so a test whose prerequisite is missing (the viewer account, the second
+organization from the `platform:create-organization` grant, the live-suite variables) fails
+instead of skipping: a skipped test reports green, and a required check must not pass with its
+tests unrun. In CI the connected Playwright config refuses to start without that flag. Local runs
+keep skipping. `examples/tanstack-start/scripts/test-prerequisites.test.ts` pins all of this,
+including the two jobs' steps in `ci.yml`.
 
 **Not added on purpose:** "Restrict updates" (`update`) lets only bypass actors push to `main`.
 With no bypass actors, it would most likely block pull request merges as well. The pull request
@@ -156,11 +185,22 @@ rule already refuses direct pushes.
    ruleset page still shows "Disabled" or "Evaluate", set **Enforcement status** to **Active** and
    save.
 6. Check that the target shows exactly the branch `main`, and that the bypass list is empty.
-7. Check that all four required checks are listed with the GitHub Actions source.
+7. Check that all six required checks are listed with the GitHub Actions source.
 8. Run the read-back in section 4. The ruleset counts as active only when that read-back shows it.
 
 When the file changes later, edit the existing ruleset to match it, or delete it and import the file
 again. Do not keep two rulesets with different lists.
+
+**Order for the two TanStack Start checks.** The live ruleset requires four checks until the pull
+request that adds the `TanStack Start example (demo mode)` and `(connected mode)` jobs to `ci.yml`
+is merged. Add both to the live ruleset right after that merge, not before. The pull request that
+adds the jobs does report them, because `pull_request` workflows run from its own merge ref. Every
+other open pull request whose branch lacks the jobs would never report them, and GitHub would block
+it until it merges `main`. Removing a check from the live ruleset to get a merge through is
+weakening it; do not. All six jobs run on every `pull_request` without `paths` filters or
+job-level `if:`, so each reports on every pull request once it is on `main`. Branches cut before
+that merge report only four; `strict` already makes them merge `main` first, which brings the
+jobs in.
 
 ## 3. Repository and security settings (D1, D2)
 
@@ -207,7 +247,7 @@ Expected:
 - `rules/branches/main` lists `deletion`, `non_fast_forward`, `required_linear_history`,
   `pull_request` and `required_status_checks`.
 - The ruleset's details (the `rulesets/$ID` command above) show the target `refs/heads/main`, no bypass actors,
-  and exactly the four contexts of section 2.
+  and exactly the six contexts of section 2.
 - `default_workflow_permissions` is `read` and `can_approve_pull_request_reviews` is `false`.
 
 **Functional checks:**
