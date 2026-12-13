@@ -32,7 +32,9 @@ Earlier reads, including the 23-point matrix, are in sections 15 to 18 of
 - **Active and verified:**
   - Ruleset `main protection` (id `29419613`, created 2026-12-13T16:43:47Z by the owner) is the
     only ruleset. It replaced `29368260` (now 404). It equals `.github/rulesets/main.json` on
-    `main` exactly: the six required checks of section 2 at `integration_id` 15368, `strict`,
+    `main` (GitHub adds the empty defaults `required_reviewers: []` and
+    `dismissal_restriction: {enabled: false}`, which the file leaves out): the six required checks
+    of section 2 at `integration_id` 15368, `strict`,
     `require_extra_approval_for_unattributed_changes: true`, no bypass actors. `main` reports
     `protected: true`, and every rule on `main` comes from this ruleset.
   - Merge settings (owner change): merge commits off, rebase merging off, squash merging on, head

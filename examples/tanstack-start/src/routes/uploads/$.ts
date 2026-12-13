@@ -26,7 +26,8 @@ export const Route = createFileRoute('/uploads/$')({
             'Content-Type': media.mimeType,
             'Content-Length': String(bytes.byteLength),
             'Cache-Control': 'private, max-age=3600',
-            'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+            'Content-Security-Policy':
+              "default-src 'none'; style-src 'unsafe-inline'; sandbox; frame-ancestors 'none'",
             'X-Content-Type-Options': 'nosniff',
             'Content-Disposition': `inline; filename="${(key.split('/').pop() ?? 'file').replace(/[^\w.-]/g, '_')}"`,
           },
