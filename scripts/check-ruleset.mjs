@@ -80,6 +80,13 @@ const STEP_CONDITIONS_THAT_CANNOT_SKIP = new Set([
 ]);
 
 /**
+ * A `failure()` or `always()` step may collect diagnostics, but it may not run the project's own
+ * tooling: put on a test step, `if: failure()` skips the suite whenever the job is green so far
+ * (review of #29). A step whose `run:` calls one of these is reported.
+ */
+const PROJECT_TOOLING = /(^|[^\w-])(pnpm|npm|npx|yarn|node|turbo|vitest|playwright|tsx)([^\w-]|$)/;
+
+/**
  * One `key: value` line of a block mapping: indentation, the key (quotes
  * removed, so `"if"`, `'if'` and `if :` all read as `if`) and the value with a
  * trailing comment removed. Returns null for anything else (sequence items,
@@ -167,6 +174,9 @@ export function parseWorkflow(text) {
         conditional: false,
         continueOnError: false,
         conditionalSteps: [],
+        steps: [],
+        stepIndent: null,
+        key: null,
         unparsed: !entry,
       };
       if (entry && entry.value !== '') job.unparsed = true;
@@ -178,6 +188,8 @@ export function parseWorkflow(text) {
     keyIndent ??= indent;
     if (indent > keyIndent) {
       // Inside a job: steps (`- if: ...`, `  continue-on-error: ...`) and other nested values.
+      if (/^ *- *\{/.test(line)) job.unparsed = true; // a flow-style step is not read, so not trusted
+      if (job.key === 'steps') readStep(job, line);
       const nested = mappingLine(line.replace(/^( *)- /, '$1  '));
       if (nested?.key === 'continue-on-error') job.continueOnError = true;
       if (nested?.key === 'if' && !STEP_CONDITIONS_THAT_CANNOT_SKIP.has(nested.value))
@@ -189,11 +201,40 @@ export function parseWorkflow(text) {
       job.unparsed = true;
       continue;
     }
+    job.key = entry.key;
     if (entry.key === 'name') job.name = entry.value === '' ? null : entry.value;
     if (entry.key === 'if') job.conditional = true;
     if (entry.key === 'continue-on-error') job.continueOnError = true;
   }
   return { pullRequest, jobs };
+}
+
+/**
+ * Adds one line under `steps:` to the job's steps: a `- ` item at the steps' indentation starts a
+ * step; its `if:` and its `run:` command (including a `|` or `>` block) are recorded.
+ */
+function readStep(job, line) {
+  const item = /^( *)- /.exec(line);
+  if (item && (job.stepIndent ?? item[1].length) === item[1].length) {
+    job.stepIndent = item[1].length;
+    job.steps.push({ condition: null, run: '', runIndent: null });
+  }
+  const step = job.steps.at(-1);
+  if (!step) return;
+  const plain = line.replace(/^( *)- /, '$1  ');
+  const indent = /^ */.exec(plain)[0].length;
+  if (step.runIndent !== null && indent > step.runIndent) {
+    step.run += `\n${plain.trim()}`;
+    return;
+  }
+  step.runIndent = null;
+  if (indent !== job.stepIndent + 2) return;
+  const entry = mappingLine(plain);
+  if (entry?.key === 'if') step.condition = entry.value;
+  if (entry?.key === 'run') {
+    step.run = entry.value;
+    step.runIndent = indent;
+  }
 }
 
 /** Job display names (`name:` directly under a job) in a workflow file. */
@@ -238,6 +279,11 @@ export function checkWorkflows(workflows) {
         problems.push(
           `${file}: required job "${job.name}" uses continue-on-error (a failing step would leave the check green)`,
         );
+      for (const step of job.steps)
+        if (step.condition !== null && PROJECT_TOOLING.test(step.run))
+          problems.push(
+            `${file}: required job "${job.name}" runs project tooling only when if: ${step.condition} (a test step guarded like this is skipped while the job is green)`,
+          );
       for (const condition of job.conditionalSteps)
         problems.push(
           `${file}: required job "${job.name}" has a step with if: ${condition} (only failure() or always() are allowed: a skipped step leaves the check green)`,
