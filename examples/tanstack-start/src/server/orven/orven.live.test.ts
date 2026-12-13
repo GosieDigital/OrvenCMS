@@ -25,11 +25,20 @@ import {
   saveEntry,
   uploadMedia,
 } from './orven.service';
+import { prerequisitesRequired } from '../../../e2e/prerequisites';
 
 const apiUrl = process.env.ORVEN_LIVE_API_URL;
 const email = process.env.ORVEN_LIVE_EMAIL;
 const password = process.env.ORVEN_LIVE_PASSWORD;
 const enabled = Boolean(apiUrl && email && password);
+
+// Skipped without the variables, except in a CI job that must run it (ORVEN_E2E_STRICT=true):
+// there a missing variable fails instead of reporting a green, empty suite.
+if (!enabled && prerequisitesRequired()) {
+  throw new Error(
+    'The live suite needs ORVEN_LIVE_API_URL, ORVEN_LIVE_EMAIL and ORVEN_LIVE_PASSWORD (ORVEN_E2E_STRICT=true).',
+  );
+}
 
 if (enabled && apiUrl) {
   const host = new URL(apiUrl).hostname;
