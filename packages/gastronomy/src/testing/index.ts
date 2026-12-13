@@ -32,7 +32,10 @@ function slugConflict<T extends Identified & { slug: string }>(
 ): ConflictError | null {
   for (const record of records) {
     if (record.id !== candidate.id && sameNamespace(record) && record.slug === candidate.slug) {
-      return new ConflictError(`Slug "${candidate.slug}" is already in use`);
+      return new ConflictError(`Slug "${candidate.slug}" is already in use`, {
+        reason: 'slug_taken',
+        details: { field: 'slug' },
+      });
     }
   }
   return null;
@@ -80,7 +83,7 @@ export function createInMemoryGastronomyRepositories(): InMemoryGastronomyStore 
       existing?.organizationId !== dish.organizationId ||
       existing.revision !== expectedRevision
     ) {
-      return new ConflictError(STALE_DISH);
+      return new ConflictError(STALE_DISH, { reason: 'stale_revision' });
     }
     return slugConflict(
       dishes.values(),
@@ -99,7 +102,9 @@ export function createInMemoryGastronomyRepositories(): InMemoryGastronomyStore 
     return existing?.organizationId === candidate.organizationId &&
       existing.revision === expectedRevision
       ? null
-      : new ConflictError('The record was changed by someone else; reload and retry');
+      : new ConflictError('The record was changed by someone else; reload and retry', {
+          reason: 'stale_revision',
+        });
   };
 
   /** An active location needs an active brand (ADR 0017). */
@@ -124,7 +129,10 @@ export function createInMemoryGastronomyRepositories(): InMemoryGastronomyStore 
         for (const existing of organizations.values()) {
           if (existing.slug === organization.slug) {
             return Promise.reject(
-              new ConflictError(`Slug "${organization.slug}" is already in use`),
+              new ConflictError(`Slug "${organization.slug}" is already in use`, {
+                reason: 'slug_taken',
+                details: { field: 'slug' },
+              }),
             );
           }
         }
@@ -148,7 +156,9 @@ export function createInMemoryGastronomyRepositories(): InMemoryGastronomyStore 
         const existing = organizations.get(organization.id);
         if (existing?.revision !== expectedRevision) {
           return Promise.reject(
-            new ConflictError('The record was changed by someone else; reload and retry'),
+            new ConflictError('The record was changed by someone else; reload and retry', {
+              reason: 'stale_revision',
+            }),
           );
         }
         organizations.set(organization.id, structuredClone(organization));
@@ -313,7 +323,7 @@ export function createInMemoryGastronomyRepositories(): InMemoryGastronomyStore 
         if (conflict) return Promise.reject(conflict);
         const history = dishVersions.get(dish.id) ?? [];
         if (history.some((existing) => existing.version === version.version)) {
-          return Promise.reject(new ConflictError(STALE_DISH));
+          return Promise.reject(new ConflictError(STALE_DISH, { reason: 'stale_revision' }));
         }
         dishes.set(dish.id, structuredClone(dish));
         dishVersions.set(dish.id, [...history, structuredClone(version)]);
@@ -325,10 +335,10 @@ export function createInMemoryGastronomyRepositories(): InMemoryGastronomyStore 
           existing?.organizationId === organizationId &&
           (await contentReferences(organizationId, dishId))
         ) {
-          throw new ConflictError(DISH_IN_USE);
+          throw new ConflictError(DISH_IN_USE, { reason: 'reference_conflict' });
         }
         if (existing?.organizationId !== organizationId || existing.revision !== expectedRevision) {
-          throw new ConflictError(STALE_DISH);
+          throw new ConflictError(STALE_DISH, { reason: 'stale_revision' });
         }
         dishes.delete(dishId);
         dishVersions.delete(dishId);
