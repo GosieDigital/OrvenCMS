@@ -68,6 +68,18 @@ const JOB_KEYS = new Set([
 ]);
 
 /**
+ * Step conditions that cannot keep a step from running when the job is green so far: `failure()`
+ * steps only add diagnostics after a failure, `always()` steps run in every case. Any other step
+ * `if:` in a required job could skip a test step and leave the check green.
+ */
+const STEP_CONDITIONS_THAT_CANNOT_SKIP = new Set([
+  'failure()',
+  'always()',
+  '${{ failure() }}',
+  '${{ always() }}',
+]);
+
+/**
  * One `key: value` line of a block mapping: indentation, the key (quotes
  * removed, so `"if"`, `'if'` and `if :` all read as `if`) and the value with a
  * trailing comment removed. Returns null for anything else (sequence items,
@@ -149,7 +161,14 @@ export function parseWorkflow(text) {
     if (section !== 'jobs') continue;
     jobIndent ??= indent;
     if (indent === jobIndent) {
-      job = { id: entry?.key ?? line.trim(), name: null, conditional: false, unparsed: !entry };
+      job = {
+        id: entry?.key ?? line.trim(),
+        name: null,
+        conditional: false,
+        continueOnError: false,
+        conditionalSteps: [],
+        unparsed: !entry,
+      };
       if (entry && entry.value !== '') job.unparsed = true;
       jobs.push(job);
       keyIndent = null;
@@ -157,6 +176,14 @@ export function parseWorkflow(text) {
     }
     if (!job || indent < jobIndent) continue;
     keyIndent ??= indent;
+    if (indent > keyIndent) {
+      // Inside a job: steps (`- if: ...`, `  continue-on-error: ...`) and other nested values.
+      const nested = mappingLine(line.replace(/^( *)- /, '$1  '));
+      if (nested?.key === 'continue-on-error') job.continueOnError = true;
+      if (nested?.key === 'if' && !STEP_CONDITIONS_THAT_CANNOT_SKIP.has(nested.value))
+        job.conditionalSteps.push(nested.value);
+      continue;
+    }
     if (indent !== keyIndent) continue;
     if (!entry || !JOB_KEYS.has(entry.key)) {
       job.unparsed = true;
@@ -164,6 +191,7 @@ export function parseWorkflow(text) {
     }
     if (entry.key === 'name') job.name = entry.value === '' ? null : entry.value;
     if (entry.key === 'if') job.conditional = true;
+    if (entry.key === 'continue-on-error') job.continueOnError = true;
   }
   return { pullRequest, jobs };
 }
@@ -205,6 +233,14 @@ export function checkWorkflows(workflows) {
       if (job.conditional)
         problems.push(
           `${file}: required job "${job.name}" has a job-level if: (a skipped required check counts as passing)`,
+        );
+      if (job.continueOnError)
+        problems.push(
+          `${file}: required job "${job.name}" uses continue-on-error (a failing step would leave the check green)`,
+        );
+      for (const condition of job.conditionalSteps)
+        problems.push(
+          `${file}: required job "${job.name}" has a step with if: ${condition} (only failure() or always() are allowed: a skipped step leaves the check green)`,
         );
     }
   }
