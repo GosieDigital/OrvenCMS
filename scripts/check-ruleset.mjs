@@ -118,10 +118,13 @@ function notDiagnostic(step) {
   }
   if (step.run === null) return 'it has neither uses: nor run:';
   if (/\$\(|`|[<>]\(/.test(step.run)) return 'its run: uses command substitution';
+  // GitHub substitutes expressions into the script text before the shell runs it.
+  if (step.run.includes('${{')) return 'its run: uses a ${{ }} expression';
   const script = step.run
     .replace(/^[|>][+-]?\d*\s*$/m, '')
     .replace(/\\\n/g, ' ')
-    .split(/\n|&&|\|\||;|\|/);
+    .replace(/\d*>&\d*-?|&>>?/g, '>') // descriptor redirections (2>&1, &>file) are not separators
+    .split(/\n|&&|\|\||;|\||&/); // a single & runs the next command in parallel
   for (const raw of script) {
     const command = raw.trim();
     if (command === '' || command.startsWith('#')) continue;

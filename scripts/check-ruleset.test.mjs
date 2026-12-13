@@ -414,6 +414,7 @@ test('diagnostics-only failure and always steps are allowed', () => {
     guarded('${{ failure() }}', [
       '        run: |',
       '          docker logs orven-ci 2>&1 | tail -n 200',
+      '          cat "$RUNNER_TEMP/orven.log" &> /dev/stderr',
       '          ls -la "$RUNNER_TEMP"; echo done',
     ]),
   ])
@@ -449,6 +450,10 @@ test('a build, scan or test step cannot be made failure-only or always-run', () 
     [['        run: cat log', '        shell: bash -c "pnpm test" {0}'], /it sets shell/],
     [['        run: cat log', '        env:', '          BASH_ENV: ./tests.sh'], /it sets env/],
     [['        name: nothing'], /neither uses: nor run:/],
+    // Review of 5bcfa4d: a single & and ${{ }} expressions.
+    [['        run: echo smoke & node infrastructure/docker/smoke-test.mjs'], /calls node/],
+    [['        run: echo start &pnpm test:e2e:connected'], /calls pnpm/],
+    [['        run: cat ${{ env.SMOKE }}'], /\$\{\{ \}\} expression/],
   ];
   for (const condition of ['failure()', 'always()', '${{ failure() }}'])
     for (const [lines, expected] of cases) {
@@ -475,4 +480,13 @@ test('the real Docker build and vulnerability gate cannot be made failure-only',
       step,
     );
   }
+  // The smoke test disguised behind a harmless first command (review of 5bcfa4d). Its env: block
+  // is dropped so that only the & separator can catch it.
+  const smoke = /( {6}- name: Smoke test.*\n)(?: {8}env:\n(?: {10}.*\n)*)?( {8}run: )(node .*)/;
+  assert.match(docker.text, smoke, 'docker.yml runs the smoke test');
+  const disguised = docker.text.replace(smoke, '$1        if: failure()\n$2echo smoke & $3');
+  assert.match(
+    checkWorkflows([{ file: 'docker.yml', text: disguised }]).join('\n'),
+    /not diagnostics-only \(its run: calls node\)/,
+  );
 });

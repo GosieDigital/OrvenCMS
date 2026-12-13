@@ -100,9 +100,10 @@ to report:
   whenever the job is green so far, and the check passes without it. Such a step may only use
   `actions/upload-artifact` pinned by commit, or `run:` commands from a fixed list (`cat`, `tail`,
   `head`, `echo`, `printf`, `ls`, `df`, `du`, `docker logs`, `docker ps`, `docker inspect`) with no
-  command substitution, and may not set `shell:` or `env:`. Anything else, a new action or
-  command included, is reported until the list is changed in a reviewed pull request. A
-  flow-style step (`- { run: ... }`) is not read and is reported too;
+  command substitution and no `${{ }}` expressions (GitHub pastes those into the script before it
+  runs), and may not set `shell:` or `env:`. Every command counts, including after `&`. Anything
+  else, a new action or command included, is reported until the list is changed in a reviewed
+  pull request. A flow-style step (`- { run: ... }`) is not read and is reported too;
 - a required job whose workflow does not run on `pull_request`, or runs on it only with `branches`,
   `paths` or `types` filters. Such a check never reports on some pull requests, so they wait for it
   forever ("Expected") instead of merging;
