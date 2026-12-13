@@ -100,14 +100,14 @@ socket address and ignores the header. "Showcase listed" below means the showcas
 `X-Forwarded-For` (the socket address, or the right-most entry it received when
 `ORVEN_SHOWCASE_TRUST_PROXY=true`).
 
-| Showcase trust | OrvenCMS trust    | Topology                                                       | Bucket OrvenCMS uses                    | Verdict                    |
-| -------------- | ----------------- | -------------------------------------------------------------- | --------------------------------------- | -------------------------- |
-| any            | showcase unlisted | any                                                            | the showcase server: shared by everyone | shared budget              |
-| `false`        | showcase listed   | visitors → proxy → showcase                                    | the proxy: shared by everyone           | shared budget              |
-| `true`         | showcase listed   | visitors reach the showcase directly                           | whatever the visitor writes in XFF      | **spoofable**              |
-| `true`         | showcase listed   | visitors → CDN → proxy → showcase                              | the CDN edge                            | shared per edge            |
-| `true`         | showcase listed   | OrvenCMS also reachable by others                              | others: their own socket address        | per client (not spoofable) |
-| `true`         | showcase listed   | visitors → one appending proxy → showcase → OrvenCMS (private) | the visitor                             | **the only correct setup** |
+| Showcase trust | OrvenCMS trust    | Topology                                                       | Bucket OrvenCMS uses                    | Verdict                                           |
+| -------------- | ----------------- | -------------------------------------------------------------- | --------------------------------------- | ------------------------------------------------- |
+| any            | showcase unlisted | any                                                            | the showcase server: shared by everyone | shared budget                                     |
+| `false`        | showcase listed   | visitors → proxy → showcase                                    | the proxy: shared by everyone           | shared budget                                     |
+| `true`         | showcase listed   | visitors reach the showcase directly                           | whatever the visitor writes in XFF      | **spoofable**                                     |
+| `true`         | showcase listed   | visitors → CDN → proxy → showcase                              | the CDN edge                            | shared per edge                                   |
+| `true`         | showcase listed   | OrvenCMS also reachable by others                              | others: their own socket address        | per client, unless from a listed address (step 3) |
+| `true`         | showcase listed   | visitors → one appending proxy → showcase → OrvenCMS (private) | the visitor                             | **the only correct setup**                        |
 
 The working setup:
 
