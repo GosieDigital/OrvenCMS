@@ -37,7 +37,7 @@ register); those are different decisions.
 | P3-01  | register, DOC-01, ARC-11                                | Completed (`ef0333a`)                                                                                                                                                                                 | —          | —                     |
 | P3-02  | OPS-03, ARC-01                                          | Completed in part (`2d5e076`); CodeQL, CODEOWNERS, `pnpm audit` step and Turbo `transit` not done                                                                                                     | —          | — (CodeQL: none)      |
 | P3-03a | OPS-07                                                  | Completed (`952d583`)                                                                                                                                                                                 | —          | —                     |
-| P3-03b | OPS-02, DOC-03                                          | Completed (`78350dc`); a required check once the owner imports the ruleset                                                                                                                            | P3-02      | D3, D4, D15 (decided) |
+| P3-03b | OPS-02, DOC-03                                          | Completed (`78350dc`); a required check since the ruleset import (section 15)                                                                                                                         | P3-02      | D3, D4, D15 (decided) |
 | P3-04  | OPS-09                                                  | Completed (`856792c`)                                                                                                                                                                                 | —          | —                     |
 | P3-05a | DB-01                                                   | Completed (`43ca2fc`)                                                                                                                                                                                 | —          | —                     |
 | P3-05b | CNT-10                                                  | Stage 1 completed (`29f6094`: deprecation signal, SDK, docs, tests; section 12); stage 2 after the migration window                                                                                   | P3-05a     | D12                   |
@@ -1068,8 +1068,9 @@ After #29 (the TanStack Start jobs) and #47 (the canonical file with six checks)
 
 - `GET repos/{repo}/rulesets`: one ruleset, `main protection` (id `29419613`, created
   2026-12-13T16:43:47Z). `29368260` answers 404.
-- It equals `.github/rulesets/main.json` on `main` key for key: active, `refs/heads/main` only, no
-  bypass actors, the five rules, the extra-approval parameter, and six required checks at
+- It equals `.github/rulesets/main.json` on `main`, apart from the empty defaults GitHub adds
+  (`required_reviewers: []`, `dismissal_restriction: {enabled: false}`): active,
+  `refs/heads/main` only, no bypass actors, the five rules, the extra-approval parameter, and six required checks at
   `integration_id` 15368 with `strict`. `GET rules/branches/main` lists only this ruleset's five
   rules, and `main` reports `protected: true`.
 - CI on `main` `138a616` reported all six checks green, among them the two TanStack Start jobs
