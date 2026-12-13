@@ -150,8 +150,8 @@ The working setup:
 
 With two proxy hops, the right-most entry is the inner proxy. OrvenCMS takes a list of trusted
 proxies (`ORVEN_TRUSTED_PROXIES`); the showcase does not yet (see `PHASE-3A-REMEDIATION.md`,
-U1). The limiter also lives in memory per OrvenCMS process, so several OrvenCMS replicas each
-keep their own budget (ARC-08).
+U1). OrvenCMS counts these limits in PostgreSQL, so several OrvenCMS replicas share one budget
+(core ADR 0019).
 
 Topologies, local development, multiple instances and production notes:
 [`DEPLOYMENT.md`](DEPLOYMENT.md).
