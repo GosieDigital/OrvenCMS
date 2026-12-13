@@ -1,6 +1,8 @@
 import { getRequestHeader, getRequestIP } from '@tanstack/react-start/server';
 import { createOrvenClient } from '@orven/sdk';
 import type { OrganizationDto, OrvenClient } from '@orven/sdk';
+import { z } from 'zod';
+import { TAB_ORGANIZATION_HEADER, TAB_USER_HEADER } from '../../lib/tab-context';
 import { WrongModeError, getShowcaseConfig } from '../config.server';
 import type { ShowcaseConfig } from '../config.server';
 import { readOrganizationPreference, readSession } from './session.server';
@@ -82,11 +84,36 @@ export class SignedOutError extends Error {
   }
 }
 
+/**
+ * The tab that sent this request no longer matches the server's view: the session belongs to
+ * another user (`account`), or the tab's organization is not one of the user's memberships
+ * (`workspace`). The request is refused, never redirected to other data. `guard.server.ts`
+ * turns it into a redirect to `/session-changed`.
+ */
+export class TabContextChangedError extends Error {
+  constructor(readonly reason: 'account' | 'workspace') {
+    super(
+      reason === 'account'
+        ? 'This tab belongs to another account.'
+        : 'This tab’s organization is not available.',
+    );
+    this.name = 'TabContextChangedError';
+  }
+}
+
+/** Refuses a request from a tab that shows another user than the session in the cookie. */
+export function assertTabUser(session: StoredSession, tabUserId: string | undefined): void {
+  if (tabUserId !== undefined && tabUserId !== session.userId) {
+    throw new TabContextChangedError('account');
+  }
+}
+
 /** The SDK client for the current request's visitor. Throws `SignedOutError` without a session. */
 export function getRequestOrvenClient(): OrvenClient {
   const config = getConnectedConfig();
   const session = readSession(config);
   if (!session) throw new SignedOutError();
+  assertTabUser(session, getRequestHeader(TAB_USER_HEADER));
   return buildOrvenClient(config, { session, ...visitorMetadata(config) });
 }
 
@@ -113,21 +140,37 @@ export interface OrvenContext {
  * 403 without the permission), so a forged cookie cannot reach another tenant.
  */
 export function resolveOrvenContext(): Promise<OrvenContext> {
+  const config = getConnectedConfig();
+  const tabOrganization = getRequestHeader(TAB_ORGANIZATION_HEADER);
   return selectOrvenContext(
     getRequestOrvenClient(),
-    getConnectedConfig(),
-    readOrganizationPreference(),
+    config,
+    tabOrganization ?? readOrganizationPreference(config),
+    { strict: tabOrganization !== undefined },
   );
 }
 
-/** The request-independent part of `resolveOrvenContext`, for tests. */
+/**
+ * The request-independent part of `resolveOrvenContext`, for tests.
+ *
+ * `strict` (the id came from the tab, not the cookie): the organization must be one of the
+ * user's memberships, otherwise `TabContextChangedError('workspace')`. Falling back to another
+ * organization would let the tab show or write the wrong one.
+ */
 export async function selectOrvenContext(
   orven: OrvenClient,
   config: Pick<ConnectedConfig, 'defaultOrganizationId' | 'locale'>,
   requestedId: string | undefined,
+  options: { strict?: boolean } = {},
 ): Promise<OrvenContext> {
+  if (options.strict && !z.uuid().safeParse(requestedId).success) {
+    throw new TabContextChangedError('workspace');
+  }
   // `organizations.list()` takes no cursor in the SDK; the server returns every membership.
   const { data: organizations } = await orven.organizations.list();
+  if (options.strict && !organizations.some((o) => o.id === requestedId)) {
+    throw new TabContextChangedError('workspace');
+  }
   const organization =
     organizations.find((o) => o.id === requestedId) ??
     organizations.find((o) => o.id === config.defaultOrganizationId) ??

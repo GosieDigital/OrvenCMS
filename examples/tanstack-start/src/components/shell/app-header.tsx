@@ -37,6 +37,8 @@ import { markNotificationsReadFn } from '@/server/functions/workspace.functions'
 import { notificationsQuery, shellQuery } from '@/lib/queries';
 import { qk } from '@/lib/query-keys';
 import { initials } from '@/lib/format';
+import { announceSession } from '@/lib/session-channel';
+import { clearTabContext, setTabOrganization } from '@/lib/tab-context';
 import { THEMES, useTheme } from '@/lib/theme';
 import type { Theme } from '@/lib/theme';
 import { USER_ROLE_LABELS } from '@/lib/domain';
@@ -93,6 +95,9 @@ function WorkspaceSwitcher({ shell }: { shell: ShellData }) {
     // undefined here.
     mutationFn: (workspaceId: string) => switchWorkspace({ data: { workspaceId } }),
     onSuccess: async (workspace) => {
+      // Only this tab moves. Other tabs keep the organization they show, even though the cookie
+      // now names this one (docs/ADR-0003-PER-TAB-CONTEXT.md).
+      setTabOrganization(workspace.id);
       // Every cached query belongs to the old workspace. The shell is reset in place rather than
       // removed: clear() would detach the mounted header's observer from the shell query, so the
       // header would keep showing the old workspace until a reload.
@@ -306,6 +311,9 @@ function UserMenu({ shell }: { shell: ShellData }) {
       // everything cached for this user.
       await navigate({ to: '/sign-in', search: { reason: 'signed-out' }, replace: true });
       queryClient.clear();
+      clearTabContext();
+      // Every other tab of this browser lost the session too.
+      announceSession({ type: 'signed-out' });
       if (outcome === 'already-ended')
         toast.info('Signed out on this device. The OrvenCMS session had already ended.');
       if (outcome === 'unconfirmed')

@@ -1,5 +1,5 @@
 import { createServerFn } from '@tanstack/react-start';
-import { deleteCookie } from '@tanstack/react-start/server';
+import { deleteCookie, getRequestHeader } from '@tanstack/react-start/server';
 import { z } from 'zod';
 import { safeRedirect, signInSchema } from '../../lib/orven';
 import type { SignInStatus } from '../../lib/orven';
@@ -7,9 +7,17 @@ import { getShowcaseMode } from '../config.server';
 import type { ServiceResult } from '../services/errors';
 import { fail } from '../services/errors';
 import { buildOrvenClient, getConnectedConfig, visitorMetadata } from '../orven/client.server';
-import { isSessionEnded, signIn, signOut, type SignOutOutcome } from '../orven/auth.server';
 import {
-  ORGANIZATION_COOKIE,
+  isSessionEnded,
+  signIn,
+  signOut,
+  signOutForTab,
+  type SignOutOutcome,
+} from '../orven/auth.server';
+import { endSessionIfSignedOut } from '../orven/guard.server';
+import { TAB_USER_HEADER } from '../../lib/tab-context';
+import {
+  organizationCookieName,
   clearSession,
   cookieAttributes,
   readSession,
@@ -76,7 +84,7 @@ export const getSignInStatusFn = createServerFn({ method: 'GET' }).handler(
 
 export const signInFn = createServerFn({ method: 'POST' })
   .validator(signInSchema.extend({ redirect: z.string().max(512).optional() }))
-  .handler(async ({ data }): Promise<ServiceResult<{ redirect: string }>> => {
+  .handler(async ({ data }): Promise<ServiceResult<{ redirect: string; userId: string }>> => {
     if (getShowcaseMode() !== 'connected') {
       return fail('forbidden', 'The demo has no sign-in.');
     }
@@ -91,18 +99,29 @@ export const signInFn = createServerFn({ method: 'POST' })
     if (previous) await signOut(config, previous, meta);
     writeSession(config, result.session);
     // Organization preferences belong to the previous user.
-    deleteCookie(ORGANIZATION_COOKIE, cookieAttributes(config));
-    return { ok: true, redirect: safeRedirect(data.redirect) };
+    deleteCookie(organizationCookieName(config), cookieAttributes(config));
+    // The user id is not secret (the shell shows it); the page tells other tabs who signed in.
+    return { ok: true, redirect: safeRedirect(data.redirect), userId: result.session.userId };
   });
 
 export const signOutFn = createServerFn({ method: 'POST' }).handler(
   async (): Promise<{ ok: true; outcome: SignOutOutcome }> => {
     if (getShowcaseMode() !== 'connected') return { ok: true, outcome: 'already-ended' };
     const config = getConnectedConfig();
-    const session = readSession(config);
-    const { outcome } = session
-      ? await signOut(config, session, visitorMetadata(config))
-      : { outcome: 'already-ended' as const };
+    let outcome: SignOutOutcome;
+    try {
+      ({ outcome } = await signOutForTab(
+        config,
+        readSession(config),
+        getRequestHeader(TAB_USER_HEADER),
+        visitorMetadata(config),
+      ));
+    } catch (error) {
+      // A stale tab of another account: send it to /session-changed and keep the cookies,
+      // which belong to the browser's current, valid session.
+      endSessionIfSignedOut(error);
+      throw error;
+    }
     // Deleted in every case: the visitor asked to leave this device.
     clearSession(config);
     return { ok: true, outcome };

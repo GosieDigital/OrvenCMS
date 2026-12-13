@@ -13,6 +13,14 @@ export function signInReason(error: AnyRedirect): SignInReason | undefined {
 }
 
 /**
+ * A redirect to `/session-changed`: another tab signed in to another account, or this tab's
+ * organization is no longer one of the user's memberships (`TabContextChangedError`).
+ */
+export function isSessionChanged(error: AnyRedirect): boolean {
+  return (error.options as { to?: unknown }).to === '/session-changed';
+}
+
+/**
  * Adds the current location to a sign-in redirect thrown by a server function (which does not
  * know the page). Other redirects pass through unchanged.
  */

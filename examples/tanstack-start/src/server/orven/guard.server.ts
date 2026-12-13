@@ -1,7 +1,7 @@
 import { redirect } from '@tanstack/react-router';
 import type { SignInReason } from '../../lib/orven';
 import type { ServiceFailure } from '../services/errors';
-import { SignedOutError, getConnectedConfig } from './client.server';
+import { SignedOutError, TabContextChangedError, getConnectedConfig } from './client.server';
 import { isSessionEnded } from './auth.server';
 import { clearSession } from './session.server';
 
@@ -15,8 +15,15 @@ export function endSession(reason: SignInReason): never {
   throw redirect({ to: '/sign-in', search: { reason } });
 }
 
-/** Re-throws "no session" and "session expired" (401) as a sign-in redirect. */
+/**
+ * Re-throws "no session" and "session expired" (401) as a sign-in redirect, and a tab whose
+ * account or organization changed as a redirect to `/session-changed`. The latter keeps the
+ * cookies: they belong to the browser's current session, which is valid.
+ */
 export function endSessionIfSignedOut(error: unknown): void {
+  if (error instanceof TabContextChangedError) {
+    throw redirect({ to: '/session-changed', search: { reason: error.reason } });
+  }
   if (error instanceof SignedOutError) endSession('signed-out');
   if (isSessionEnded(error)) endSession('expired');
 }
