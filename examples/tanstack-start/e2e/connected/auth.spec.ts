@@ -3,10 +3,12 @@ import {
   API,
   ORGANIZATION_COOKIE,
   SESSION_COOKIE,
-  VIEWER,
   SECOND_ORG,
+  TWO_ORGANIZATIONS,
   apiSessionOf,
   ensureSecondOrganization,
+  requirePrerequisite,
+  requireViewer,
   sessionCookie,
   signIn,
   testAddress,
@@ -119,7 +121,7 @@ test('organizations: only memberships count, and switching clears the cache', as
 
   await switcher.click();
   const options = page.getByRole('menuitemradio');
-  test.skip((await options.count()) < 2, 'The account belongs to one organization only.');
+  requirePrerequisite((await options.count()) >= 2, TWO_ORGANIZATIONS);
   await options.filter({ hasText: SECOND_ORG }).click();
   await expect(page.getByText(`Switched to ${SECOND_ORG}`)).toBeVisible();
   await expect(switcher).toContainText(SECOND_ORG);
@@ -146,7 +148,7 @@ test('switching organization after the session ended goes to sign-in, not a cras
     .first();
   await switcher.click();
   const options = page.getByRole('menuitemradio');
-  test.skip((await options.count()) < 2, 'The account belongs to one organization only.');
+  requirePrerequisite((await options.count()) >= 2, TWO_ORGANIZATIONS);
 
   const { cookie, csrfToken } = apiSessionOf((await sessionCookie(context))?.value ?? '');
   const response = await fetch(`${API}/v1/auth/logout`, {
@@ -236,11 +238,10 @@ test('sign out ends the OrvenCMS session and protects every page again', async (
 });
 
 test('a viewer can read but the API refuses their writes', async ({ page, context }) => {
-  test.skip(!VIEWER, 'Set ORVEN_E2E_VIEWER_EMAIL and ORVEN_E2E_VIEWER_PASSWORD for this test.');
-  if (!VIEWER) return;
-  await signIn(page, VIEWER);
+  const viewer = requireViewer();
+  await signIn(page, viewer);
   await page.getByRole('button', { name: /^Account:/ }).click();
-  await expect(page.getByRole('menu').getByText(VIEWER.email)).toBeVisible();
+  await expect(page.getByRole('menu').getByText(viewer.email)).toBeVisible();
   await expect(
     page
       .getByRole('menu')

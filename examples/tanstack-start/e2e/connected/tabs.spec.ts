@@ -3,9 +3,11 @@ import { expect, open, test } from '../fixtures';
 import {
   OWNER,
   SECOND_ORG,
-  VIEWER,
+  TWO_ORGANIZATIONS,
   apiSession,
   ensureSecondOrganization,
+  requirePrerequisite,
+  requireViewer,
   signIn,
   submitSignIn,
   testAddress,
@@ -58,7 +60,7 @@ test('F7: a tab keeps saving into its own organization after another tab switche
   const tab2 = await secondTab(context, '/');
   await switcherOf(tab2).click();
   const options = tab2.getByRole('menuitemradio');
-  test.skip((await options.count()) < 2, 'The account belongs to one organization only.');
+  requirePrerequisite((await options.count()) >= 2, TWO_ORGANIZATIONS);
   await options.filter({ hasText: SECOND_ORG }).click();
   await expect(tab2.getByText(`Switched to ${SECOND_ORG}`)).toBeVisible();
 
@@ -102,8 +104,7 @@ test('F8: signing in to another account in one tab closes the other tabs’ cont
   page,
   context,
 }) => {
-  test.skip(!VIEWER, 'Set ORVEN_E2E_VIEWER_EMAIL and ORVEN_E2E_VIEWER_PASSWORD for this test.');
-  if (!VIEWER) return;
+  const viewer = requireViewer();
   // A signed-in visitor cannot open the sign-in page, so a second account comes from a sign-in
   // form another tab opened earlier (or after the first session expired).
   const tab2 = await secondTab(context, '/sign-in');
@@ -118,7 +119,7 @@ test('F8: signing in to another account in one tab closes the other tabs’ cont
   await expect(page).toHaveURL(/\/orven\/content/);
 
   // Another account: this tab leaves the owner's content at once.
-  await submitSignIn(tab2, VIEWER);
+  await submitSignIn(tab2, viewer);
   await expect(page).toHaveURL(/\/session-changed\?reason=account$/);
   await expect(page.getByTestId('session-changed')).toBeVisible();
   await expect(page.locator('body')).not.toContainText(OWNER.email);
@@ -129,15 +130,14 @@ test('F8: signing in to another account in one tab closes the other tabs’ cont
   await expect(page).not.toHaveURL(/session-changed/);
   await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
   await page.getByRole('button', { name: /^Account:/ }).click();
-  await expect(page.getByRole('menu').getByText(VIEWER.email)).toBeVisible();
+  await expect(page.getByRole('menu').getByText(viewer.email)).toBeVisible();
 });
 
 test('F8: without the broadcast, the server still refuses the stale tab', async ({
   page,
   context,
 }) => {
-  test.skip(!VIEWER, 'Set ORVEN_E2E_VIEWER_EMAIL and ORVEN_E2E_VIEWER_PASSWORD for this test.');
-  if (!VIEWER) return;
+  const viewer = requireViewer();
   // An older browser, or a message that never arrives: no BroadcastChannel in any tab.
   await context.addInitScript(() => {
     Reflect.deleteProperty(window, 'BroadcastChannel');
@@ -149,7 +149,7 @@ test('F8: without the broadcast, the server still refuses the stale tab', async 
   await page.locator('#field-title').fill(title);
   await page.locator('#field-body').fill('Written by the owner.');
 
-  await submitSignIn(tab2, VIEWER);
+  await submitSignIn(tab2, viewer);
   // Tab 1 has not noticed.
   await expect(page).toHaveURL(/\/orven\/content\/new/);
 
@@ -176,15 +176,14 @@ test("F8: a stale tab's sign-out does not end another account's session", async 
   page,
   context,
 }) => {
-  test.skip(!VIEWER, 'Set ORVEN_E2E_VIEWER_EMAIL and ORVEN_E2E_VIEWER_PASSWORD for this test.');
-  if (!VIEWER) return;
+  const viewer = requireViewer();
   // No BroadcastChannel: tab 1 never hears that tab 2 signed in as someone else.
   await context.addInitScript(() => {
     Reflect.deleteProperty(window, 'BroadcastChannel');
   });
   const tab2 = await secondTab(context, '/sign-in');
   await signIn(page, OWNER);
-  await submitSignIn(tab2, VIEWER);
+  await submitSignIn(tab2, viewer);
   // Tab 1 has not noticed.
   await expect(page).not.toHaveURL(/\/(session-changed|sign-in)/);
 
@@ -199,5 +198,5 @@ test("F8: a stale tab's sign-out does not end another account's session", async 
   await tab2.locator('html[data-hydrated]').waitFor({ state: 'attached' });
   await expect(tab2).not.toHaveURL(/\/sign-in/);
   await tab2.getByRole('button', { name: /^Account:/ }).click();
-  await expect(tab2.getByRole('menu').getByText(VIEWER.email)).toBeVisible();
+  await expect(tab2.getByRole('menu').getByText(viewer.email)).toBeVisible();
 });
