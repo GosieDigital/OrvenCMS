@@ -126,8 +126,8 @@ showcase's address, so all local users share one OrvenCMS bucket; the showcase p
 on the browser's socket address. That is fine for one developer.
 
 Cookies in development: `http://localhost` is a secure context in current Chromium and Firefox,
-so the default `Secure` cookies of connected mode (the `__Host-` session and device cookies and
-the organization cookie) work there without HTTPS. Reaching the dev server over plain HTTP by
+so the default `Secure`, `__Host-` cookies of connected mode (session, device, organization)
+work there without HTTPS. Reaching the dev server over plain HTTP by
 another name (a LAN address, a container hostname) drops them: set
 `ORVEN_SHOWCASE_COOKIE_SECURE=false` for that development session only. Production refuses
 that setting (see "Production notes").
@@ -180,11 +180,11 @@ Consequences:
   showcase; use `https://` for `ORVEN_API_URL` on any network you do not fully control. Connected
   mode is not production-ready while B1 is open.
 - HTTPS is required. In connected mode, `ORVEN_SHOWCASE_COOKIE_SECURE=false` stops a
-  production runtime at start-up, so in production the session and known-device cookies are
-  always `Secure` with the `__Host-` prefix (`__Host-orven_showcase_session`,
-  `__Host-orven_showcase_device`) and the organization-preference cookie (`orven_organization`)
-  is `Secure` without a prefix (`SECURITY.md`, F7). The UI's `sidebar_state` cookie is set by
-  browser script, holds only the sidebar's open state, and is neither `Secure` nor `HttpOnly`.
+  production runtime at start-up, so in production the session, known-device and
+  organization-preference cookies are always `Secure` with the `__Host-` prefix
+  (`__Host-orven_showcase_session`, `__Host-orven_showcase_device`,
+  `__Host-orven_organization`). The UI's `sidebar_state` cookie is set by browser script, holds
+  only the sidebar's open state, and is neither `Secure` nor `HttpOnly`.
   A production runtime is any `vite build` output (what `pnpm start` serves), even one built
   with `NODE_ENV=development`, or any process with `NODE_ENV=production`. Terminate TLS at the
   proxy and keep the proxy-to-showcase hop on a private network. Demo mode has no accounts and
