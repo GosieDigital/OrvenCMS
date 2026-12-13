@@ -4,7 +4,8 @@
 - Date: 2026-12-12
 - Related: [0010](0010-setup-and-admin-authentication.md) (sessions, password change), the
   TanStack Start showcase's security backlog (`examples/tanstack-start/docs/SECURITY-BACKLOG.md`,
-  "Session-token replay" and "No user session management")
+  added with the showcase's Phase 3A.2 work, PR #53; "Session-token replay" and "No user session
+  management")
 
 ## Context
 

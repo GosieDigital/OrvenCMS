@@ -4,7 +4,8 @@
 - Date: 2026-12-12
 - Related: [0010](0010-setup-and-admin-authentication.md) (sessions), [0020](0020-user-session-list-and-revoke.md)
   (session list), the TanStack Start showcase's security backlog
-  (`examples/tanstack-start/docs/SECURITY-BACKLOG.md`, "No expiry warning")
+  (`examples/tanstack-start/docs/SECURITY-BACKLOG.md`, added with the showcase's Phase 3A.2 work,
+  PR #53; "No expiry warning")
 
 ## Context
 
