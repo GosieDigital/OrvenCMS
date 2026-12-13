@@ -85,14 +85,14 @@ refuses that setting (see "Production notes").
 
 ## Unsupported topologies
 
-| Topology                                                           | Consequence                                                                 |
-| ------------------------------------------------------------------ | --------------------------------------------------------------------------- |
-| Two proxy hops (CDN in front of the proxy, or two proxies)         | the showcase takes the inner hop: one bucket per CDN edge or proxy (shared) |
-| A shared address (Docker gateway, NAT) in `ORVEN_TRUSTED_PROXIES`  | anyone behind it can send a forged `X-Forwarded-For`: **spoofable** bucket  |
-| Showcase not listed in `ORVEN_TRUSTED_PROXIES`                     | every showcase visitor counts as the showcase server: one **shared** bucket |
-| Showcase reachable directly with `ORVEN_SHOWCASE_TRUST_PROXY=true` | the visitor writes the right-most entry: **spoofable** bucket               |
-| Appending proxy between showcase and OrvenCMS, showcase unlisted   | OrvenCMS stops at the showcase's address: one **shared** bucket             |
-| Several OrvenCMS processes                                         | per-IP budget multiplies by the number of processes                         |
+| Topology                                                           | Consequence                                                                           |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| Two proxy hops (CDN in front of the proxy, or two proxies)         | the showcase takes the inner hop: one bucket per CDN edge or proxy (shared)           |
+| A shared address (Docker gateway, NAT) in `ORVEN_TRUSTED_PROXIES`  | anyone behind it can send a forged `X-Forwarded-For`: **spoofable** bucket            |
+| Showcase not listed in `ORVEN_TRUSTED_PROXIES`                     | every showcase visitor counts as the showcase server: one **shared** bucket           |
+| Showcase reachable directly with `ORVEN_SHOWCASE_TRUST_PROXY=true` | the visitor writes the right-most entry: **spoofable** bucket                         |
+| Appending proxy between showcase and OrvenCMS, showcase unlisted   | OrvenCMS stops at the showcase's address: one **shared** bucket                       |
+| Several OrvenCMS processes with `ORVEN_RATE_LIMIT_STORE=memory`    | per-IP budget multiplies by the number of processes (memory is refused in production) |
 
 A shared bucket means one person guessing passwords blocks sign-in for every showcase user
 until the window passes (F1). A spoofable bucket means a guesser rotates addresses and is
