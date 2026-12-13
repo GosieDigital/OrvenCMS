@@ -71,8 +71,10 @@ parsing, safe handling of unknown addresses and no permissive default.
 
 - Operators behind a proxy must list it. Docker deployments list the address the proxy connects
   from (for a proxy on the host, the compose network gateway, e.g. from
-  `docker network inspect`), not `127.0.0.1`. A wrong list fails safe: clients share the proxy's
-  bucket, which limits more, not less.
+  `docker network inspect`), not `127.0.0.1`. A missing entry fails safe: clients share the
+  proxy's bucket, which limits more, not less. An over-broad entry does not: the compose gateway
+  also relays every other local connection to the published port, so that port must stay bound
+  to `127.0.0.1` with only the proxy connecting to it.
 - Deployments with `ORVEN_TRUST_PROXY=true` stop at start-up until they are migrated. This is a
   deliberate breaking configuration change, listed in the changelog.
 - The integration test harness lists `127.0.0.1,::1`, because it acts as its own proxy.

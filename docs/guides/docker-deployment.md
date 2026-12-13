@@ -242,6 +242,11 @@ OrvenCMS speaks plain HTTP and expects a reverse proxy (Caddy, Traefik, nginx) t
   bucket. The old `ORVEN_TRUST_PROXY=true` trusted every peer and now stops the server at start-up
   ([ADR 0018](../architecture/decisions/0018-trusted-proxies.md)).
 - Keep the published port on `127.0.0.1` (the default) when the proxy runs on the same host.
+  Trusting the gateway trusts every connection Docker relays to the container through it, not
+  only the proxy's: any local process that connects to the published port can then choose its
+  own address with `X-Forwarded-For`. So publish the port only on `127.0.0.1` and let nothing
+  but the proxy connect to it locally. Where possible, run the proxy in the compose network
+  instead and list its container address.
 
 Minimal Caddyfile:
 
