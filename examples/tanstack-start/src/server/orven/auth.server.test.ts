@@ -11,6 +11,7 @@ import {
   signOut,
   signOutForTab,
   syncDeviceAfterSignIn,
+  withDeviceCookie,
 } from './auth.server';
 
 const API = 'https://cms.example.test';
@@ -433,5 +434,33 @@ describe('signOutForTab', () => {
       signOutForTab({ apiUrl: API }, undefined, 'any', { fetch: fake.fetch }),
     ).resolves.toEqual({ outcome: 'already-ended' });
     expect(fake.calls).toHaveLength(0);
+  });
+});
+
+describe('withDeviceCookie', () => {
+  const device = { apiCookie: 'orven_device', token: 'a'.repeat(43) } as const;
+  const login = `${API}/v1/auth/login`;
+
+  it('adds the device cookie to POST /v1/auth/login only', () => {
+    const request = withDeviceCookie(new Request(login, { method: 'POST' }), device);
+    expect(request.headers.get('cookie')).toBe(`orven_device=${device.token}`);
+  });
+
+  it('never sends the device to another endpoint or method', () => {
+    const others = [
+      new Request(`${API}/v1/auth/session`, { method: 'GET' }),
+      new Request(`${API}/v1/auth/logout`, { method: 'POST' }),
+      new Request(`${API}/v1/organizations`, { method: 'POST' }),
+      new Request(login, { method: 'GET' }),
+      new Request(`${login}/extra`, { method: 'POST' }),
+    ];
+    for (const request of others) {
+      expect(withDeviceCookie(request, device).headers.get('cookie')).toBeNull();
+    }
+  });
+
+  it('leaves the login request alone without a device', () => {
+    const request = new Request(login, { method: 'POST' });
+    expect(withDeviceCookie(request, undefined)).toBe(request);
   });
 });

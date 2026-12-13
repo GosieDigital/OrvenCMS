@@ -18,12 +18,49 @@ describe('loadConfig', () => {
       port: 3000,
       autoMigrate: false,
       corsOrigins: [],
-      trustProxy: false,
       auth: { mode: 'none' },
       sessions: { secureCookies: false, idleTimeoutMs: 7_200_000, absoluteTimeoutMs: 604_800_000 },
       preview: { ttlSeconds: 1800 },
       media: { dir: './data/media' },
     });
+    expect(config.trustedProxies.entries).toEqual([]);
+  });
+
+  it('trusts only the reverse proxies listed in ORVEN_TRUSTED_PROXIES (U1)', () => {
+    const config = loadConfig({ ...base, ORVEN_TRUSTED_PROXIES: '10.0.0.5, 2001:db8::/32' });
+    expect(config.trustedProxies.entries).toEqual(['10.0.0.5/32', '2001:db8::/32']);
+    expect(() => loadConfig({ ...base, ORVEN_TRUSTED_PROXIES: '10.0.0.0/33' })).toThrow(
+      /ORVEN_TRUSTED_PROXIES/,
+    );
+    expect(() => loadConfig({ ...base, ORVEN_TRUSTED_PROXIES: '0.0.0.0/0' })).toThrow(
+      /ORVEN_TRUSTED_PROXIES/,
+    );
+  });
+
+  it('refuses the removed ORVEN_TRUST_PROXY=true instead of trusting any peer', () => {
+    expect(() => loadConfig({ ...base, ORVEN_TRUST_PROXY: 'true' })).toThrow(
+      /ORVEN_TRUST_PROXY .*ORVEN_TRUSTED_PROXIES/,
+    );
+    expect(() => loadConfig({ ...base, ORVEN_TRUST_PROXY: '1' })).toThrow(ConfigurationError);
+    expect(loadConfig({ ...base, ORVEN_TRUST_PROXY: 'false' }).trustedProxies.entries).toEqual([]);
+  });
+
+  it('counts sign-in limits in PostgreSQL by default and refuses memory in production (D10)', () => {
+    expect(loadConfig(base).rateLimit).toEqual({ store: 'postgres' });
+    expect(loadConfig({ ...base, ORVEN_RATE_LIMIT_STORE: 'memory' }).rateLimit).toEqual({
+      store: 'memory',
+    });
+    expect(() => loadConfig({ ...base, ORVEN_RATE_LIMIT_STORE: 'redis' })).toThrow(
+      ConfigurationError,
+    );
+    expect(() =>
+      loadConfig({
+        ...base,
+        NODE_ENV: 'production',
+        ORVEN_SETUP_TOKEN: 'a-setup-token-of-24-chars',
+        ORVEN_RATE_LIMIT_STORE: 'memory',
+      }),
+    ).toThrow(/ORVEN_RATE_LIMIT_STORE/);
   });
 
   it('enables local bearer tokens in development when a secret is configured', () => {

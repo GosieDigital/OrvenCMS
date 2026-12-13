@@ -11,7 +11,7 @@ approval before implementation.
 
 | Risk                         | Severity | Showcase fix                                                             | Upstream fix                                     |
 | ---------------------------- | -------- | ------------------------------------------------------------------------ | ------------------------------------------------ |
-| Shared login budget (F1)     | High     | S2 pre-limit, showcase allowlist (**done**; mitigation, not a fix)       | U1 (#48), D10 store (#49): open PRs              |
+| Shared login budget (F1)     | High     | S2 pre-limit, showcase allowlist (**done**; mitigation, not a fix)       | U1 (#48), D10 store (#49): merged                |
 | Targeted lockout (F2, F9)    | Medium   | S1 keep the known-device cookie (**done**; mitigates known devices only) | B7 failures that decay with time (core)          |
 | Token replay                 | Medium   | none that changes who can replay                                         | U2 user-visible session list and revoke          |
 | Lost edits on expiry (F5)    | Medium   | S4 in-place re-sign-in (**done**); S3 declined                           | U3 idle deadline in the session response         |
@@ -149,13 +149,13 @@ OrvenCMS).
 
 ## Upstream work (OrvenCMS)
 
-### U1. Trusted proxy list (F1). Implemented upstream in an open PR
+### U1. Trusted proxy list (F1). Done upstream
 
 Accepted by the owner in Phase 3A.2 and implemented in OrvenCMS as `ORVEN_TRUSTED_PROXIES`
-(core ADR 0018, GosieDigital/OrvenCMS#48, **not merged**). There is no deprecated alias:
+(core ADR 0018, GosieDigital/OrvenCMS#48, merged). There is no deprecated alias:
 `ORVEN_TRUST_PROXY=true` is refused, because it trusts any peer. The showcase uses the same rule
 for `ORVEN_SHOWCASE_TRUSTED_PROXIES` (S2). The shared limiter store (ARC-08, D10) is core ADR
-0019, GosieDigital/OrvenCMS#49, also **not merged**.
+0019, GosieDigital/OrvenCMS#49, also merged.
 
 Topologies: [`DEPLOYMENT.md`](DEPLOYMENT.md).
 

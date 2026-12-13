@@ -60,10 +60,11 @@ Authentication details are in `AUTHENTICATION.md`.
 - **Shared login budget (F1).** OrvenCMS counts failed logins per client IP (successes are
   refunded since #26). It sees each visitor's address only in one setup, see
   [the deployment matrix](#login-rate-limits-deployment-matrix). In every other setup the
-  visitors share one bucket, so one person guessing passwords blocks sign-in for everyone until
-  the window passes. Since Phase 3A.2 the showcase's own pre-limit (S2, 5 failures per visitor
-  and 15 minutes) caps how fast one visitor spends that bucket, but it is a mitigation, not a
-  fix: the shared bucket remains until OrvenCMS sees each visitor's address (U1, #48).
+  visitors share one bucket, so one person guessing passwords blocks sign-in until the window
+  passes for everyone signing in from a browser without a known-device cookie (F2, F9 below).
+  Since Phase 3A.2 the showcase's own pre-limit (S2, 5 failures per visitor and 15 minutes) caps
+  how fast one visitor spends that bucket, but it is a mitigation, not a fix: in those setups
+  the bucket stays shared.
 - **Account lockout and known devices (F2, F9).** Mitigated in Phase 3A.2 for known devices
   ([ADR-0002](ADR-0002-KNOWN-DEVICE.md), accepted). OrvenCMS locks an account for 15 minutes
   after 10 failures from any address; a browser that signed in before (a "known device") is
@@ -136,32 +137,29 @@ Authentication details are in `AUTHENTICATION.md`.
 ## Login rate limits: deployment matrix
 
 Each side reads `X-Forwarded-For` only from the peers it lists (showcase:
-`ORVEN_SHOWCASE_TRUSTED_PROXIES`; OrvenCMS: `ORVEN_TRUSTED_PROXIES` with core ADR 0018, or the
-boolean `ORVEN_TRUST_PROXY` before it is merged). The showcase forwards the visitor address it
-resolved.
+`ORVEN_SHOWCASE_TRUSTED_PROXIES`; OrvenCMS: `ORVEN_TRUSTED_PROXIES`, core ADR 0018) and walks it
+from the right past listed hops. The showcase forwards the visitor address it resolved.
 
-| Showcase list          | OrvenCMS trust                     | Topology                                                       | Bucket OrvenCMS uses                    | Verdict         |
-| ---------------------- | ---------------------------------- | -------------------------------------------------------------- | --------------------------------------- | --------------- |
-| any                    | none                               | any                                                            | the showcase server: shared by everyone | shared budget   |
-| empty                  | the showcase                       | visitors → proxy → showcase                                    | the proxy: shared by everyone           | shared budget   |
-| the proxy              | `ORVEN_TRUST_PROXY=true` (pre-#48) | OrvenCMS also reachable by others                              | whatever those clients send             | **spoofable**   |
-| the proxy              | the showcase (#48)                 | OrvenCMS also reachable by others                              | those clients' own socket address       | per client      |
-| the proxy only         | the showcase                       | visitors → CDN → proxy → showcase                              | the CDN edge                            | shared per edge |
-| the CDN ranges + proxy | the showcase                       | visitors → CDN → proxy → showcase                              | the visitor                             | correct         |
-| the proxy              | the showcase                       | visitors → one appending proxy → showcase → OrvenCMS (private) | the visitor                             | **correct**     |
+| Showcase list          | OrvenCMS list | Topology                                                       | Bucket OrvenCMS uses                    | Verdict         |
+| ---------------------- | ------------- | -------------------------------------------------------------- | --------------------------------------- | --------------- |
+| any                    | none          | any                                                            | the showcase server: shared by everyone | shared budget   |
+| empty                  | the showcase  | visitors → proxy → showcase                                    | the proxy: shared by everyone           | shared budget   |
+| the proxy              | the showcase  | OrvenCMS also reachable by others                              | those clients' own socket address       | per client      |
+| the proxy only         | the showcase  | visitors → CDN → proxy → showcase                              | the CDN edge                            | shared per edge |
+| the CDN ranges + proxy | the showcase  | visitors → CDN → proxy → showcase                              | the visitor                             | correct         |
+| the proxy              | the showcase  | visitors → one appending proxy → showcase → OrvenCMS (private) | the visitor                             | **correct**     |
 
 The working setup:
 
 1. Every proxy in front of the showcase appends the peer address to `X-Forwarded-For` and is
    listed in `ORVEN_SHOWCASE_TRUSTED_PROXIES`.
-2. The showcase reaches OrvenCMS over a private network. OrvenCMS trusts the showcase:
-   `ORVEN_TRUSTED_PROXIES=<showcase address>` with #48, `ORVEN_TRUST_PROXY=true` before.
-3. Before #48, only the showcase may reach that OrvenCMS port. Otherwise anyone can send a
-   forged `X-Forwarded-For` to it.
+2. The showcase reaches OrvenCMS over a private network. List the showcase's address in
+   `ORVEN_TRUSTED_PROXIES` on OrvenCMS, and nothing broader.
+3. OrvenCMS reads `X-Forwarded-For` only from listed peers, so never list an address other
+   clients share (such as a Docker gateway that relays every local connection).
 
-The per-IP limiter lives in memory per OrvenCMS process until the shared store (core ADR 0019,
-#49) is merged, so several OrvenCMS replicas each keep their own budget (ARC-08, D10). The
-showcase pre-limit is in memory per showcase process by design.
+OrvenCMS counts these limits in PostgreSQL, so several OrvenCMS replicas share one budget (core
+ADR 0019). The showcase pre-limit is in memory per showcase process by design.
 
 Topologies, local development, multiple instances and production notes:
 [`DEPLOYMENT.md`](DEPLOYMENT.md).

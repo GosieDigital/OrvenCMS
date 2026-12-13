@@ -31,9 +31,8 @@ if (!['localhost', '127.0.0.1', '::1'].includes(host)) {
  *
  * Every test sends its own `X-Forwarded-For` address, and the showcase runs with
  * ORVEN_SHOWCASE_TRUSTED_PROXIES=127.0.0.1,::1 (Playwright connects from localhost), so OrvenCMS
- * (which must trust the showcase as a proxy: ORVEN_TRUST_PROXY=true, or ORVEN_TRUSTED_PROXIES
- * once core ADR 0018 is merged) rate-limits sign-ins per test, as it would per visitor behind a
- * proxy. The showcase's own pre-limit (S2) is per test address as well.
+ * (which must list the showcase in ORVEN_TRUSTED_PROXIES) rate-limits sign-ins per test, as it
+ * would per visitor behind a proxy. The showcase's own pre-limit (S2) is per test address as well.
  */
 export default defineConfig({
   testDir: './e2e/connected',

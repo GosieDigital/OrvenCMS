@@ -128,6 +128,13 @@ test('weakening the ruleset fails', () => {
     [(r) => delete r.name, /name is required/],
     [
       (r) =>
+        (r.rules.find(
+          (x) => x.type === 'pull_request',
+        ).parameters.require_extra_approval_for_unattributed_changes = false),
+      /require_extra_approval_for_unattributed_changes/,
+    ],
+    [
+      (r) =>
         delete r.rules.find((x) => x.type === 'pull_request').parameters.require_code_owner_review,
       /require_code_owner_review must be a boolean/,
     ],
@@ -228,7 +235,7 @@ test('diagnostic steps that run only on failure or always are allowed', () => {
     '        run: cat log',
     '      - name: Upload',
     '        if: always()',
-    '        uses: actions/upload-artifact@v1',
+    '        uses: actions/upload-artifact@0123456789abcdef0123456789abcdef01234567 # v1',
   ];
   assert.deepEqual(
     checkWorkflows([
@@ -285,7 +292,7 @@ test('workflow changes that could switch a required check off fail', () => {
         ['on:', '  pull_request:'],
         [...job, '    steps:', '      - run: pnpm install', '        if: failure()'],
       ),
-      /runs project tooling only when if: failure\(\)/,
+      /if: failure\(\) step that is not diagnostics-only \(its run: calls pnpm\)/,
     ],
     [
       workflow(
@@ -300,14 +307,14 @@ test('workflow changes that could switch a required check off fail', () => {
           '          pnpm test:e2e:connected',
         ],
       ),
-      /runs project tooling only when if: \$\{\{ failure\(\) \}\}/,
+      /if: \$\{\{ failure\(\) \}\} step that is not diagnostics-only \(its run: calls pnpm\)/,
     ],
     [
       workflow(
         ['on:', '  pull_request:'],
         [...job, '    steps:', '      - if: always()', '        run: npx playwright test'],
       ),
-      /runs project tooling/,
+      /not diagnostics-only \(its run: calls npx\)/,
     ],
     // A flow-style step is not read, so it cannot be trusted.
     [
@@ -364,14 +371,14 @@ test('workflow changes that could switch a required check off fail', () => {
     ]).join('\n'),
     /job-level if:/,
   );
-  // A step-level if: is fine.
+  // A step-level always() on a diagnostics step is fine.
   assert.deepEqual(
     checkWorkflows([
       {
         file: 'w.yml',
         text: workflow(
           ['on:', '  pull_request:'],
-          [...job, '    steps:', '      - if: always()', '        run: true'],
+          [...job, '    steps:', '      - if: always()', '        run: echo done'],
         ),
       },
     ]),
@@ -391,4 +398,102 @@ test('comments do not hide jobs or break the trigger', () => {
   ].join('\n');
   assert.deepEqual(checkWorkflows([{ file: 'w.yml', text }]), []);
   assert.deepEqual(jobNames(text), ['Build']);
+});
+
+// Failure-only and always-run steps are diagnostics: an allow-list of actions and commands, so a
+// build, vulnerability scan or test cannot hide behind if: failure() (second review of #29).
+const P = '0123456789abcdef0123456789abcdef01234567';
+const guarded = (condition, stepLines) =>
+  workflow(
+    ['on:', '  pull_request:'],
+    [...job, '    steps:', '      - run: pnpm test', `      - if: ${condition}`, ...stepLines],
+  );
+const verdict = (text) => checkWorkflows([{ file: 'w.yml', text }]).join('\n');
+
+test('diagnostics-only failure and always steps are allowed', () => {
+  for (const text of [
+    guarded('failure()', [
+      `        uses: actions/upload-artifact@${P} # v7`,
+      '        with:',
+      '          path: out',
+    ]),
+    guarded('always()', ['        run: cat "$RUNNER_TEMP/orven.log"']),
+    guarded('${{ failure() }}', [
+      '        run: |',
+      '          docker logs orven-ci 2>&1 | tail -n 200',
+      '          cat "$RUNNER_TEMP/orven.log" &> /dev/stderr',
+      '          ls -la "$RUNNER_TEMP"; echo done',
+    ]),
+  ])
+    assert.equal(verdict(text), '');
+});
+
+test('a build, scan or test step cannot be made failure-only or always-run', () => {
+  const cases = [
+    // The Docker build and vulnerability gate (docker.yml) behind if: failure().
+    [
+      [
+        '        run: |',
+        '          set -euo pipefail',
+        '          docker buildx build --file Dockerfile .',
+      ],
+      /calls set/,
+    ],
+    [['        run: docker buildx build --file Dockerfile .'], /calls docker/],
+    [
+      ['        run: |', '          docker run --rm "$TRIVY_IMAGE" image --exit-code 1 x.tar'],
+      /calls docker/,
+    ],
+    [[`        uses: aquasecurity/trivy-action@${P}`], /not an allowed diagnostic action/],
+    [[`        uses: docker/build-push-action@${P}`], /not an allowed diagnostic action/],
+    [
+      ['        uses: actions/upload-artifact@v7'],
+      /not an allowed diagnostic action pinned by commit/,
+    ],
+    [['        run: node infrastructure/docker/smoke-test.mjs'], /calls node/],
+    [['        run: bash -c "pnpm test"'], /calls bash/],
+    [['        run: cat log | sh'], /calls sh/],
+    [['        run: echo $(pnpm test)'], /command substitution/],
+    [['        run: cat log', '        shell: bash -c "pnpm test" {0}'], /it sets shell/],
+    [['        run: cat log', '        env:', '          BASH_ENV: ./tests.sh'], /it sets env/],
+    [['        name: nothing'], /neither uses: nor run:/],
+    // Review of 5bcfa4d: a single & and ${{ }} expressions.
+    [['        run: echo smoke & node infrastructure/docker/smoke-test.mjs'], /calls node/],
+    [['        run: echo start &pnpm test:e2e:connected'], /calls pnpm/],
+    [['        run: cat ${{ env.SMOKE }}'], /\$\{\{ \}\} expression/],
+  ];
+  for (const condition of ['failure()', 'always()', '${{ failure() }}'])
+    for (const [lines, expected] of cases) {
+      const result = verdict(guarded(condition, lines));
+      assert.match(result, /not diagnostics-only/, `${condition} ${lines.join(' / ')}`);
+      assert.match(result, expected, `${condition} ${lines.join(' / ')}`);
+    }
+});
+
+test('the real Docker build and vulnerability gate cannot be made failure-only', () => {
+  const docker = workflowFiles.find(({ file }) => file === 'docker.yml');
+  assert.ok(docker, 'docker.yml is read');
+  for (const step of ['Build (linux/amd64', 'Vulnerability gate', 'Smoke test']) {
+    const marker = `      - name: ${step}`;
+    assert.ok(docker.text.includes(marker), `docker.yml has the step "${step}"`);
+    const text = docker.text
+      .split('\n')
+      .flatMap((line) => (line.startsWith(marker) ? [line, '        if: failure()'] : [line]))
+      .join('\n');
+    const result = checkWorkflows([{ file: 'docker.yml', text }]).join('\n');
+    assert.match(
+      result,
+      /Docker image \(build, smoke, scan\)" has an if: failure\(\) step that is not diagnostics-only/,
+      step,
+    );
+  }
+  // The smoke test disguised behind a harmless first command (review of 5bcfa4d). Its env: block
+  // is dropped so that only the & separator can catch it.
+  const smoke = /( {6}- name: Smoke test.*\n)(?: {8}env:\n(?: {10}.*\n)*)?( {8}run: )(node .*)/;
+  assert.match(docker.text, smoke, 'docker.yml runs the smoke test');
+  const disguised = docker.text.replace(smoke, '$1        if: failure()\n$2echo smoke & $3');
+  assert.match(
+    checkWorkflows([{ file: 'docker.yml', text: disguised }]).join('\n'),
+    /not diagnostics-only \(its run: calls node\)/,
+  );
 });

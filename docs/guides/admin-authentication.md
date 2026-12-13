@@ -44,10 +44,15 @@ Each attempt is counted before its password is checked (and a success is taken b
 many attempts at once gets no more password checks than sending them one by one: at most 10 per
 account per lock, 10 per IP and 5 per device.
 
-Behind a reverse proxy, set `ORVEN_TRUST_PROXY=true` (exactly one proxy that appends the client
-address). Otherwise all clients share one per-IP budget; the device cookie still keeps known
-browsers in, but new browsers of every user share that budget. The limiter is held in memory per
-server process (see ARC-08 for multi-replica deployments).
+Behind a reverse proxy, list the addresses it connects from in `ORVEN_TRUSTED_PROXIES` (IPs or
+CIDR ranges; several hops are supported). `X-Forwarded-For` is read only from those peers and is
+walked from the right, so clients cannot choose their own address
+([ADR 0018](../architecture/decisions/0018-trusted-proxies.md)). Otherwise all clients share one
+per-IP budget; the device cookie still keeps known browsers in, but new browsers of every user
+share that budget. The counters live in PostgreSQL and are shared by every server instance; if they
+cannot be counted, sign-in answers `503` instead of skipping the limit
+([ADR 0019](../architecture/decisions/0019-shared-rate-limit-store.md),
+[runbook](../operations/rate-limit-store.md)).
 
 ## Permissions come from the server
 
