@@ -16,6 +16,7 @@ import {
   ServiceUnavailableError,
   ValidationError,
   toValidationIssues,
+  type RateLimitStore,
 } from '@orven/core';
 import type { GastronomyService } from '@orven/gastronomy';
 import type { Logger } from '@orven/logger';
@@ -48,6 +49,7 @@ import {
   SECURE_SESSION_COOKIE,
   SESSION_COOKIE,
   createRateLimiter,
+  type RateLimitEvent,
 } from './security.js';
 
 export const API_VERSION = '0.1.0';
@@ -94,7 +96,20 @@ export interface ApiDependencies {
     login?: { limit: number; windowMs: number };
     setup?: { limit: number; windowMs: number };
   };
+  /**
+   * Shared counter store for the login, setup and password-change limits
+   * (D10). Omit for an in-memory store per process (development and tests).
+   */
+  rateLimitStore?: RateLimitStore;
+  /** Monitoring hook for refused hits and store failures (D10). */
+  onRateLimitEvent?: (event: RateLimitEvent) => void;
 }
+
+/** Default sign-in limits. Login and setup windows share one store but never a key. */
+export const DEFAULT_RATE_LIMITS = {
+  login: { limit: 10, windowMs: 15 * 60_000 },
+  setup: { limit: 10, windowMs: 60 * 60_000 },
+} as const;
 
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
 const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -154,6 +169,10 @@ export function createApi(deps: ApiDependencies): OpenAPIHono<ApiEnv> {
   const secureCookies = deps.secureCookies ?? true;
   const cookieName = secureCookies ? SECURE_SESSION_COOKIE : SESSION_COOKIE;
   const clientIp = deps.clientIp ?? (() => 'unknown');
+  const limiterOptions = {
+    ...(deps.rateLimitStore && { store: deps.rateLimitStore }),
+    ...(deps.onRateLimitEvent && { onEvent: deps.onRateLimitEvent }),
+  };
   const authOptions: AuthRouteOptions = {
     accounts: deps.accounts,
     roleAssignments: deps.roleAssignments,
@@ -161,8 +180,14 @@ export function createApi(deps: ApiDependencies): OpenAPIHono<ApiEnv> {
     deviceCookieName: secureCookies ? SECURE_DEVICE_COOKIE : DEVICE_COOKIE,
     secureCookies,
     clientIp,
-    loginLimiter: createRateLimiter(deps.rateLimits?.login ?? { limit: 10, windowMs: 15 * 60_000 }),
-    setupLimiter: createRateLimiter(deps.rateLimits?.setup ?? { limit: 10, windowMs: 60 * 60_000 }),
+    loginLimiter: createRateLimiter({
+      ...(deps.rateLimits?.login ?? DEFAULT_RATE_LIMITS.login),
+      ...limiterOptions,
+    }),
+    setupLimiter: createRateLimiter({
+      ...(deps.rateLimits?.setup ?? DEFAULT_RATE_LIMITS.setup),
+      ...limiterOptions,
+    }),
   };
 
   app.use('*', async (c, next) => {
@@ -185,7 +210,20 @@ export function createApi(deps: ApiDependencies): OpenAPIHono<ApiEnv> {
       durationMs: Math.round(performance.now() - started),
     });
   });
-  app.use('*', secureHeaders());
+  // Security headers are set after the handler and overwrite whatever it set, so
+  // handlers cannot weaken them. Media files are public by URL (see
+  // docs/development/media-security.md) and meant to be embedded by sites on other
+  // origins, so only `/media/*` allows cross-origin embedding; every other header
+  // is identical.
+  const defaultSecurityHeaders: MiddlewareHandler<ApiEnv> = secureHeaders();
+  const mediaSecurityHeaders: MiddlewareHandler<ApiEnv> = secureHeaders({
+    crossOriginResourcePolicy: 'cross-origin',
+  });
+  const selectSecurityHeaders: MiddlewareHandler<ApiEnv> = (c, next) =>
+    (c.req.method === 'GET' || c.req.method === 'HEAD') && c.req.path.startsWith('/media/')
+      ? mediaSecurityHeaders(c, next)
+      : defaultSecurityHeaders(c, next);
+  app.use('*', selectSecurityHeaders);
   if (deps.corsOrigins && deps.corsOrigins.length > 0) {
     app.use(
       '*',
@@ -387,7 +425,7 @@ export function createApi(deps: ApiDependencies): OpenAPIHono<ApiEnv> {
         'cache-control': 'public, max-age=31536000, immutable',
         'x-content-type-options': 'nosniff',
         'content-security-policy': "default-src 'none'; sandbox",
-        'cross-origin-resource-policy': 'cross-origin',
+        // Cross-Origin-Resource-Policy comes from the media security headers above.
       });
     });
   }

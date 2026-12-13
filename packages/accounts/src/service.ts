@@ -162,10 +162,10 @@ export const DEVICE_POLICY = {
  * when it succeeds, so only failures use up the budget, even under bursts.
  */
 export interface LoginAttemptLimiter {
-  /** Counts one attempt; throws (e.g. `RateLimitError`) when the budget is used up. */
-  reserve(): void;
+  /** Counts one attempt; rejects (e.g. `RateLimitError`) when the budget is used up. */
+  reserve(): Promise<void> | void;
   /** Gives back the attempt of a successful sign-in. */
-  release(): void;
+  release(): Promise<void> | void;
 }
 
 export interface LoginMeta {
@@ -432,7 +432,7 @@ export function createAccountsService(deps: AccountsServiceDependencies) {
         }
       }
       // Untrusted clients: the caller's per-client budget (throws when used up).
-      if (!trustedDevice) meta.limiter?.reserve();
+      if (!trustedDevice) await meta.limiter?.reserve();
       if (!account) {
         await verifyDummyPassword(credentials.password);
         // SEC-10: the same database write as a known account (it matches no
@@ -456,7 +456,7 @@ export function createAccountsService(deps: AccountsServiceDependencies) {
         }
         throw failure;
       }
-      if (!trustedDevice) meta.limiter?.release();
+      if (!trustedDevice) await meta.limiter?.release();
       // A known device must not clear an active lock: that would hand an attacker
       // a fresh set of guesses every time the owner signs in (review M1). The
       // repository checks the lock in the same statement, so a lock that a

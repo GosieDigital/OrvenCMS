@@ -1,0 +1,25 @@
+node_modules
+.DS_Store
+dist
+dist-ssr
+*.local
+.env
+.env.*
+.nitro
+.tanstack
+.output
+.vinxi
+__unconfig*
+
+# Local SQLite database and uploaded files (recreated by `pnpm db:seed`)
+data/
+
+# Third-party agent skills are restored from skills-lock.json with `npx skills install`
+.claude/skills/
+
+# Test output
+playwright-report/
+test-results/
+coverage/
+
+*.tsbuildinfo

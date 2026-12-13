@@ -6,8 +6,44 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### API contract and showcase (Phase 3A, TanStack Start example)
+
+- **Conflict reasons (additive)**: `409 conflict` problem documents may carry a stable `reason`
+  (`slug_taken`, `published_slug_taken`, `stale_revision`, `locale_exists`,
+  `single_entry_exists`, `media_in_use`, `already_exists`, `reference_conflict`) and an
+  allowlisted `details` object (`field`, `currentRevision`). `code` stays `conflict`, so existing
+  clients keep working. Clients should branch on `code` and `reason`, never on `detail` text.
+  Stale writes to dishes and gastronomy records carry `stale_revision`; deleting a dish or entry
+  that content still references carries `reference_conflict`.
+  `@orven/sdk` exposes `OrvenApiError.reason` and the `ConflictReason` type; the SDK README's
+  `entries.create` example is corrected and tested.
+- **Media embedding**: `GET`/`HEAD /media/*` now send `Cross-Origin-Resource-Policy:
+  cross-origin`, so public media can be embedded by sites on other origins (the handler's header
+  was overwritten by the global security headers before). Every other route keeps `same-origin`
+  and all other security headers.
+- **Showcase (`examples/tanstack-start`)**: connected mode signs each visitor in with their own
+  OrvenCMS password session (backend-for-frontend) instead of one shared `ORVEN_TOKEN`, which is
+  now refused. CI runs the showcase's demo suites on React and Redact and a connected job against
+  a local OrvenCMS.
+
 ### Security and reliability (production hardening Phase 3)
 
+- **U1, trusted proxies (breaking configuration)**: `X-Forwarded-For` is read only when the
+  socket peer is listed in the new `ORVEN_TRUSTED_PROXIES` (IP addresses and CIDR ranges, empty by
+  default). The header is walked from the right through trusted hops; entries a client added are
+  ignored, malformed entries stop the walk, and `/0` ranges or invalid entries stop the server.
+  `ORVEN_TRUST_PROXY=true`, which trusted every peer, is now refused at start-up; `false` is still
+  accepted. See ADR 0018. The showcase's connected CI job now trusts only the showcase server on
+  the runner (`ORVEN_TRUSTED_PROXIES: '127.0.0.1,::1'`), and the showcase guides name
+  `ORVEN_TRUSTED_PROXIES` instead of the refused setting.
+- **D10, shared sign-in limits (ARC-08 for sign-in, OPS-11)**: login, setup and password-change
+  limits are counted in PostgreSQL (migration `0009_rate_limit_counters`, keys hashed), so they
+  hold across replicas and restarts. Counting is one atomic upsert on the database clock. If the
+  store cannot count, the attempt fails closed with `503`; a failed refund leaves the attempt
+  counted. New `ORVEN_RATE_LIMIT_STORE` (`postgres` default; `memory` is refused in production).
+  Limits, windows, lockout and known-device rules are unchanged. `RateLimiter` methods are now
+  async, and `LoginAttemptLimiter.reserve`/`release` may return promises. See ADR 0019 and the
+  runbook `docs/operations/rate-limit-store.md`.
 - **P3-09 follow-up**: a sign-in from a known device no longer clears an account lock that other
   clients set while that sign-in was in progress; the lock is checked in the same database
   statement that resets the failure count.

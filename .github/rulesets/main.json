@@ -51,6 +51,14 @@
           {
             "context": "Docker image (build, smoke, scan)",
             "integration_id": 15368
+          },
+          {
+            "context": "TanStack Start example (demo mode)",
+            "integration_id": 15368
+          },
+          {
+            "context": "TanStack Start example (connected mode)",
+            "integration_id": 15368
           }
         ]
       }

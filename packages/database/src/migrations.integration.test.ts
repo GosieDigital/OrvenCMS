@@ -94,6 +94,7 @@ describe('migration upgrade paths', () => {
       'Up 0006_dish_publication',
       'Up 0007_hospitality_lifecycle',
       'Up 0008_known_devices',
+      'Up 0009_rate_limit_counters',
     ]);
     // No installation row (setup never ran): nobody receives a platform grant.
     expect(await count(db, 'platform_grants')).toBe(0);
@@ -189,6 +190,7 @@ describe('migration upgrade paths', () => {
       'Up 0006_dish_publication',
       'Up 0007_hospitality_lifecycle',
       'Up 0008_known_devices',
+      'Up 0009_rate_limit_counters',
     ]);
 
     const rows = await sql<{ id: string; publishedSlug: string | null }>`
@@ -228,6 +230,8 @@ describe('migration upgrade paths', () => {
       db,
     );
 
+    expect(await migrateDown(db)).toEqual(['Down 0009_rate_limit_counters']);
+
     expect(await migrateDown(db)).toEqual(['Down 0008_known_devices']);
 
     expect(await migrateDown(db)).toEqual(['Down 0007_hospitality_lifecycle']);
@@ -244,6 +248,7 @@ describe('migration upgrade paths', () => {
       'Up 0006_dish_publication',
       'Up 0007_hospitality_lifecycle',
       'Up 0008_known_devices',
+      'Up 0009_rate_limit_counters',
     ]);
     const scope = await sql<{ brandId: string | null }>`
       SELECT brand_id FROM media_assets WHERE id = ${asset}`.execute(db);
@@ -261,6 +266,7 @@ describe('migration upgrade paths', () => {
       'Up 0006_dish_publication',
       'Up 0007_hospitality_lifecycle',
       'Up 0008_known_devices',
+      'Up 0009_rate_limit_counters',
     ]);
     const grants = await sql<{ userId: string; permission: string; source: string }>`
       SELECT user_id, permission, source FROM platform_grants ORDER BY permission`.execute(db);
@@ -273,6 +279,7 @@ describe('migration upgrade paths', () => {
       sql`INSERT INTO platform_grants (user_id, permission, source)
           VALUES (${ids.editor}, 'platform:everything', 'test')`.execute(db),
     ).rejects.toThrow();
+    expect(await migrateDown(db)).toEqual(['Down 0009_rate_limit_counters']);
     expect(await migrateDown(db)).toEqual(['Down 0008_known_devices']);
     expect(await migrateDown(db)).toEqual(['Down 0007_hospitality_lifecycle']);
     expect(await migrateDown(db)).toEqual(['Down 0006_dish_publication']);
@@ -282,6 +289,7 @@ describe('migration upgrade paths', () => {
       'Up 0006_dish_publication',
       'Up 0007_hospitality_lifecycle',
       'Up 0008_known_devices',
+      'Up 0009_rate_limit_counters',
     ]);
   });
 
@@ -296,6 +304,7 @@ describe('migration upgrade paths', () => {
       'Up 0006_dish_publication',
       'Up 0007_hospitality_lifecycle',
       'Up 0008_known_devices',
+      'Up 0009_rate_limit_counters',
     ]);
 
     const repos = createPostgresRepositories(database?.db as never);
@@ -337,6 +346,7 @@ describe('migration upgrade paths', () => {
     // Rolling back keeps the working copies; `unpublished` becomes `archived`.
     await sql`
       UPDATE dishes SET status = 'unpublished', revision = 2 WHERE id = ${ids.dish}`.execute(db);
+    expect(await migrateDown(db)).toEqual(['Down 0009_rate_limit_counters']);
     expect(await migrateDown(db)).toEqual(['Down 0008_known_devices']);
     expect(await migrateDown(db)).toEqual(['Down 0007_hospitality_lifecycle']);
     expect(await migrateDown(db)).toEqual(['Down 0006_dish_publication']);
@@ -347,6 +357,7 @@ describe('migration upgrade paths', () => {
       'Up 0006_dish_publication',
       'Up 0007_hospitality_lifecycle',
       'Up 0008_known_devices',
+      'Up 0009_rate_limit_counters',
     ]);
   });
 
@@ -358,6 +369,7 @@ describe('migration upgrade paths', () => {
     expect(await migrateToLatest(db)).toEqual([
       'Up 0007_hospitality_lifecycle',
       'Up 0008_known_devices',
+      'Up 0009_rate_limit_counters',
     ]);
 
     const repos = createPostgresRepositories(database?.db as never);
@@ -383,6 +395,7 @@ describe('migration upgrade paths', () => {
 
     // Rolling back keeps every row; archived records simply become active again.
     await sql`UPDATE locations SET archived_at = now() WHERE id = ${ids.location}`.execute(db);
+    expect(await migrateDown(db)).toEqual(['Down 0009_rate_limit_counters']);
     expect(await migrateDown(db)).toEqual(['Down 0008_known_devices']);
     expect(await migrateDown(db)).toEqual(['Down 0007_hospitality_lifecycle']);
     for (const [table, rows] of [
@@ -397,6 +410,7 @@ describe('migration upgrade paths', () => {
     expect(await migrateToLatest(db)).toEqual([
       'Up 0007_hospitality_lifecycle',
       'Up 0008_known_devices',
+      'Up 0009_rate_limit_counters',
     ]);
   });
 });
