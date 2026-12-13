@@ -24,6 +24,8 @@ Significant architecture decisions are recorded here in a lightweight
 | [0017](0017-hospitality-lifecycle.md)                | Organization, brand and location lifecycle               | Accepted |
 | [0018](0018-trusted-proxies.md)                      | Trusted reverse proxies for client IPs                   | Accepted |
 | [0019](0019-shared-rate-limit-store.md)              | Shared store for sign-in rate limits                     | Accepted |
+| [0020](0020-user-session-list-and-revoke.md)         | Users list and revoke their own sessions (U2)            | Proposed |
+| [0021](0021-session-deadlines-in-the-api.md)         | Session deadlines in the API (U3)                        | Proposed |
 
 To propose a change, add a new ADR with the next number and status `Proposed`. When it replaces an
 earlier decision, mark the old ADR `Superseded by NNNN` instead of rewriting it.
