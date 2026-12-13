@@ -33,7 +33,7 @@ register); those are different decisions.
 
 | Task   | Findings                                                | State                                                                                                                                                                                          | Depends on | Owner decision        |
 | ------ | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | --------------------- |
-| P3-00  | OPS-15                                                  | **In part**: D1 ruleset active on `main` (read back, section 15); D1 merge settings and all of D2 not applied                                                                                  | —          | D1, D2                |
+| P3-00  | OPS-15                                                  | **In part**: ruleset, merge settings and Dependabot security updates verified (section 18); secret scanning (4 features) `disabled`; Dependabot alerts and Actions permissions not readable    | —          | D1, D2                |
 | P3-01  | register, DOC-01, ARC-11                                | Completed (`ef0333a`)                                                                                                                                                                          | —          | —                     |
 | P3-02  | OPS-03, ARC-01                                          | Completed in part (`2d5e076`); CodeQL, CODEOWNERS, `pnpm audit` step and Turbo `transit` not done                                                                                              | —          | — (CodeQL: none)      |
 | P3-03a | OPS-07                                                  | Completed (`952d583`)                                                                                                                                                                          | —          | —                     |
@@ -728,6 +728,8 @@ None of these blocks a release criterion. Each would be its own reviewed PR.
 
 ## 15. D1/D2 read-back after the ruleset import (2026-12-12)
 
+_Historical: ruleset `29363877` named here was replaced by `29368260` at 15:32:59Z (section 17)._
+
 The owner imported `.github/rulesets/main.json` by hand. This is a read of the live GitHub
 configuration at 2026-12-12T13:24Z, not of the JSON file. Ruleset `main protection` (id `29363877`) was
 created 2026-12-12T13:23:24Z. `main` was at `f0223f5`.
@@ -793,3 +795,268 @@ attempted to prove this; the evidence is the rules GitHub reports as effective o
 D2 approved enabling secret scanning, push protection, Dependabot alerts and Dependabot security
 updates. None is active. P3-00 and release criterion 1 stay open until the owner applies section 3
 of `docs/operations/repository-settings.md` and a new read-back confirms it.
+
+## 16. P3-00 repository hardening attempt (2026-12-12)
+
+_Historical: ruleset `29363877` named here was replaced by `29368260` at 15:32:59Z (section 17)._
+
+The mandate was to apply the remaining D1 and D2 settings, and the Actions workflow permissions,
+through the GitHub API, then verify them. The session's GitHub proxy refused every settings write.
+**Nothing in the GitHub settings was changed.** P3-00 stays **partially complete**.
+
+### Initial state (read 2026-12-12T13:49:26Z)
+
+- **Repository:** `GosieDigital/OrvenCMS`, owned by an organization, public, default branch `main`.
+  `main` is at `78174c8`.
+- **Ruleset:** one ruleset, `main protection` (id `29363877`), `active`. It is unchanged since its
+  creation at 13:23:24Z and is the only protection; classic protection answers 404.
+- **Merge settings:** merge commits on, rebase on, squash on, `delete_branch_on_merge` off.
+- **Security:** all five `security_and_analysis` entries are `disabled`. Private vulnerability
+  reporting is off (not in D2).
+- **Not readable (proxy 403):** `vulnerability-alerts`, `automated-security-fixes`,
+  `actions/permissions` and `actions/permissions/workflow`.
+- **Dependabot configuration:** `.github/dependabot.yml` covers github-actions, npm and docker
+  version updates. The "Dependabot Updates" workflow is `active`. Alerts and security updates are
+  repository settings, not part of that file.
+- **Open pull requests:** #29, #38, #41, #43 and #44 (Phase 3A examples). None is about repository
+  hardening.
+
+### Writes attempted (all refused, HTTP 403 from the session proxy)
+
+| Call                                                                                                                                    | Proxy message                                                            |
+| --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `PATCH repos/{repo}` (`allow_merge_commit=false`, `allow_rebase_merge=false`, `allow_squash_merge=true`, `delete_branch_on_merge=true`) | "Repository settings writes are not permitted through this proxy"        |
+| `PATCH repos/{repo}` (`security_and_analysis`: the four secret-scanning entries)                                                        | "Repository settings writes are not permitted through this proxy"        |
+| `PUT repos/{repo}/vulnerability-alerts`                                                                                                 | "Access to this GitHub API path is not permitted through this proxy"     |
+| `PUT repos/{repo}/automated-security-fixes`                                                                                             | "Access to this GitHub API path is not permitted through this proxy"     |
+| `PUT repos/{repo}/actions/permissions/workflow` (`read`, approve PRs `false`)                                                           | "Access to this GitHub Actions path is not permitted through this proxy" |
+
+**Cause of the 403s.** The cause is the session's proxy, not GitHub. The same token reports
+`permissions.admin: true` on the repository, and the message names the proxy. These calls did not
+reach GitHub, so the test says nothing about missing GitHub App permissions, organization policy or
+the plan. Each write is an owner action (`docs/operations/repository-settings.md` section 3).
+
+### Changes made in the repository (this PR)
+
+- `.github/rulesets/main.json` now sets `require_extra_approval_for_unattributed_changes: true`.
+  **Owner decision, 2026-12-12**, given in the P3-00 mandate to the session (section 8, "Decision:
+  Keep the setting enabled"): keep it, and record it in the file and the documentation. This closes
+  the open choice of section 15. The file now equals the live ruleset, apart from the empty defaults
+  `required_reviewers: []` and `dismissal_restriction: {enabled: false}` that GitHub adds.
+- `pnpm check:ruleset` fails if that parameter is not `true`, and a test covers it.
+- The runbook lists the D1 and D2 targets as tables, including non-provider patterns and validity
+  checks, with a plan-eligibility caveat. It also lists the exact refused calls, and its read-back
+  reads `automated-security-fixes`.
+
+### D3 evidence: Docker CI
+
+- **Workflow:** `.github/workflows/docker.yml` ("Docker") is `active`. Its job `image` ("Docker
+  image (build, smoke, scan)") verifies mirror digests and validates the D15 exceptions. It builds
+  linux/amd64 with SBOM and provenance and without pushing, runs the compose smoke test
+  (migrations, setup, outage, restart, logs), and applies the fixable HIGH/CRITICAL vulnerability
+  gate. It then uploads the reports.
+- **Required check:** the context is required in ruleset `29363877` with `integration_id` 15368
+  (GitHub Actions).
+- **Latest `main` run:** Docker run `48980143589` on `78174c8`, `success`. The CI run on the same
+  commit is `48980143543` (quality, integration and e2e), also `success`. Every check run reports
+  app 15368 / `github-actions`.
+
+### Workflow permissions (YAML; the live setting is unknown)
+
+Both workflows declare `permissions: contents: read` at the top level. Neither has job-level
+grants, `write` scopes or `pull_request_target`. A read-only repository default therefore breaks
+nothing. The YAML does not show the live repository default, so items 21 and 22 below stay
+unverified.
+
+### Verification matrix (second read-back, 2026-12-12T13:50:49Z)
+
+| #   | Requirement                    | Live state                                                                    | Result                             |
+| --- | ------------------------------ | ----------------------------------------------------------------------------- | ---------------------------------- |
+| 1   | Main ruleset                   | `29363877` `active`                                                           | Already correctly configured       |
+| 2   | Target                         | include `["refs/heads/main"]`, exclude `[]`                                   | Already correctly configured       |
+| 3   | Force-push protection          | `non_fast_forward`                                                            | Already correctly configured       |
+| 4   | Deletion protection            | `deletion`                                                                    | Already correctly configured       |
+| 5   | Pull requests required         | `pull_request`, 0 approvals, stale approvals dismissed                        | Already correctly configured       |
+| 6   | Required checks                | exactly the 4 contexts, each `@15368`, strict `true`                          | Already correctly configured       |
+| 7   | Conversation resolution        | `required_review_thread_resolution: true`                                     | Already correctly configured       |
+| 8   | Merge strategy into `main`     | ruleset `allowed_merge_methods: ["squash"]`                                   | Already correctly configured       |
+| 9   | Bypass actors                  | `[]`; `current_user_can_bypass: never`                                        | Already correctly configured       |
+| 10  | `main` protected               | `protected: true`; `rules/branches/main` = the 5 rules of `29363877`          | Already correctly configured       |
+| 11  | Merge commits                  | `allow_merge_commit: true`                                                    | **Blocked by permissions** (proxy) |
+| 12  | Rebase merging                 | `allow_rebase_merge: true`                                                    | **Blocked by permissions** (proxy) |
+| 13  | Squash merging                 | `allow_squash_merge: true`                                                    | Already correctly configured       |
+| 14  | Automatic branch deletion      | `delete_branch_on_merge: false`                                               | **Blocked by permissions** (proxy) |
+| 15  | Secret scanning                | `disabled`                                                                    | **Blocked by permissions** (proxy) |
+| 16  | Push protection                | `disabled`                                                                    | **Blocked by permissions** (proxy) |
+| 17  | Non-provider patterns          | `disabled`; plan eligibility not verified                                     | **Blocked by permissions** (proxy) |
+| 18  | Validity checks                | `disabled`; plan eligibility not verified                                     | **Blocked by permissions** (proxy) |
+| 19  | Dependabot alerts              | read refused (403)                                                            | **Not verified**                   |
+| 20  | Dependabot security updates    | `security_and_analysis`: `disabled`                                           | **Blocked by permissions** (proxy) |
+| 21  | Actions default permissions    | read refused (403)                                                            | **Not verified**                   |
+| 22  | Actions may create/approve PRs | read refused (403)                                                            | **Not verified**                   |
+| 23  | Extra Copilot approval         | `require_extra_approval_for_unattributed_changes: true`; now also in the file | Already correctly configured       |
+
+The ruleset read at 13:50:49Z is byte-identical to the one at 13:49:26Z, apart from
+`current_user_can_bypass`, which is not compared.
+
+### Owner actions (in the GitHub UI, or `gh` from the owner's own machine)
+
+1. **Settings → General → Pull Requests:** turn off "Allow merge commits" and "Allow rebase
+   merging", keep "Allow squash merging", and turn on "Automatically delete head branches".
+2. **Settings → Code security:**
+   - Enable Dependabot alerts, then Dependabot security updates.
+   - Enable secret scanning, push protection, non-provider patterns and validity checks.
+   - If a toggle is unavailable or needs a license, record it as "unavailable due to plan".
+3. **Settings → Actions → General → Workflow permissions:** select "Read repository contents and
+   packages permissions" and clear "Allow GitHub Actions to create and approve pull requests".
+4. **Read-back:** run the read-back of `docs/operations/repository-settings.md` section 4 and record
+   the output here. Items 11 to 22 count as done only when that read-back shows them.
+
+### Remaining risks until then
+
+- Merge commits and rebase merges remain possible into branches other than `main`.
+- Committed secrets are not detected or blocked.
+- Vulnerable dependencies may not be reported.
+- The `GITHUB_TOKEN` default for workflows that do not declare permissions is unknown.
+
+Production readiness is not affected by this section. It stays **not ready** per section 9.
+
+## 17. P3-00 final verification after the owner's ruleset update (2026-12-12)
+
+This section is a fresh read of the live configuration, taken at 2026-12-12T15:35:05Z and again at
+15:35:51Z. It does not reuse sections 15 and 16. The automation changed no setting; the mandate
+allowed verification and documentation only.
+
+### Ruleset: replaced, identical configuration
+
+- **Live ruleset:** exactly one, `main protection`, id **`29368260`**, `active`, source type
+  `Repository`. It was created at 2026-12-12T15:32:59.072Z (`created_at`), by the owner per the
+  owner's report; the API does not name the creator. No organization ruleset applies,
+  so nothing overlaps or conflicts.
+- **Previous ruleset `29363877`:** `GET rulesets/29363877` answers 404, so it was removed. The new
+  ruleset's name, target, enforcement, bypass list and rules are identical to the last read of
+  `29363877` (13:50:49Z).
+- **Rules on `main`:** `rules/branches/main` returns `deletion`, `non_fast_forward`,
+  `required_linear_history`, `pull_request` and `required_status_checks`, all from `29368260`.
+  `main` (`78174c8`) reports `protected: true`. Classic branch protection answers 404.
+- **Comparison with the canonical file:**
+  - The live ruleset equals `.github/rulesets/main.json` as changed by PR #47. That version sets
+    `require_extra_approval_for_unattributed_changes: true`. The only difference is the two empty
+    defaults GitHub adds: `required_reviewers: []` and `dismissal_restriction: {enabled: false}`.
+  - The file on `main` (before #47) lacks that one parameter. The live value is `true`.
+  - The decision to keep it is the owner's, 2026-12-12, recorded in section 16.
+- **Stable between the two reads:** the ruleset is byte-identical apart from
+  `current_user_can_bypass`, which is `never` in both.
+
+### Docker CI (D3)
+
+- `.github/workflows/docker.yml` ("Docker") is `active`.
+- **Job `image`:**
+  - verifies the mirror digests;
+  - validates the D15 exceptions;
+  - builds with `--sbom=true --provenance=mode=max`, outputting only `type=docker` and
+    `type=local`. It has no push or registry login;
+  - runs the compose smoke test (`infrastructure/docker/smoke-test.mjs`);
+  - applies the vulnerability gate: Trivy, `HIGH,CRITICAL`, `--ignore-unfixed`, `--exit-code 1`.
+- **Latest `main` run:** `48980143589` on `78174c8`, `success`.
+- **Required check:** the context `Docker image (build, smoke, scan)` stays required in `29368260`,
+  with `integration_id` 15368.
+
+### Workflow permissions (YAML only)
+
+`ci.yml` and `docker.yml` declare only top-level `permissions: contents: read`. Neither uses
+`write`, `write-all` or `pull_request_target`. The live repository default is still not readable
+(items 21 and 22).
+
+### Verification matrix (final read 2026-12-12T15:35:51Z)
+
+| #   | Requirement                       | Live state                                                                                            | Status                           |
+| --- | --------------------------------- | ----------------------------------------------------------------------------------------------------- | -------------------------------- |
+| 1   | Main ruleset active               | `29368260` `active` (replaces `29363877`)                                                             | Manually configured and verified |
+| 2   | Target only `refs/heads/main`     | include `["refs/heads/main"]`, exclude `[]`                                                           | Manually configured and verified |
+| 3   | Force pushes blocked              | `non_fast_forward`                                                                                    | Manually configured and verified |
+| 4   | Deletion blocked                  | `deletion`                                                                                            | Manually configured and verified |
+| 5   | Pull requests required            | `pull_request`; 0 approvals; `dismiss_stale_reviews_on_push: true`                                    | Manually configured and verified |
+| 6   | Exactly the four checks           | the 4 contexts, each `integration_id` 15368; `strict_required_status_checks_policy: true`             | Manually configured and verified |
+| 7   | Conversations resolved            | `required_review_thread_resolution: true`                                                             | Manually configured and verified |
+| 8   | Squash only into `main`           | `allowed_merge_methods: ["squash"]`                                                                   | Manually configured and verified |
+| 9   | No bypass actors                  | `bypass_actors: []`; `current_user_can_bypass: never`                                                 | Manually configured and verified |
+| 10  | `main` protected                  | `protected: true`; effective rules all from `29368260`                                                | Manually configured and verified |
+| 11  | Merge commits disabled            | `allow_merge_commit: true`                                                                            | Incorrect                        |
+| 12  | Rebase merging disabled           | `allow_rebase_merge: true`                                                                            | Incorrect                        |
+| 13  | Squash merging enabled            | `allow_squash_merge: true`                                                                            | Already correctly configured     |
+| 14  | Automatic branch deletion         | `delete_branch_on_merge: false`                                                                       | Incorrect                        |
+| 15  | Secret scanning                   | `disabled`                                                                                            | Incorrect                        |
+| 16  | Push protection                   | `disabled`                                                                                            | Incorrect                        |
+| 17  | Non-provider patterns             | `disabled` (plan eligibility not verified)                                                            | Incorrect                        |
+| 18  | Validity checks                   | `disabled` (plan eligibility not verified)                                                            | Incorrect                        |
+| 19  | Dependabot alerts                 | `vulnerability-alerts`: proxy 403, never reached GitHub                                               | Blocked by proxy                 |
+| 20  | Dependabot security updates       | `security_and_analysis.dependabot_security_updates: disabled` (`automated-security-fixes`: proxy 403) | Incorrect                        |
+| 21  | Actions default permissions       | `actions/permissions/workflow`: proxy 403                                                             | Blocked by proxy                 |
+| 22  | Actions cannot create/approve PRs | `actions/permissions/workflow`: proxy 403                                                             | Blocked by proxy                 |
+| 23  | Copilot extra approval            | `require_extra_approval_for_unattributed_changes: true` in `29368260`                                 | Manually configured and verified |
+
+"Incorrect" means GitHub returned the value and it is not the approved target. The owner has not
+changed these since section 16 (13:50Z).
+
+None of these values shows whether non-provider patterns and validity checks are available on this
+plan; the API reports both only as `disabled`. Only the owner's Settings → Code security page can
+show a plan restriction.
+
+### P3-00 status: partially complete
+
+- **Done and verified:** items 1–10, 13 and 23.
+- **Remaining owner actions:**
+  - Settings → General: items 11, 12 and 14.
+  - Settings → Code security: items 15–20.
+  - Settings → Actions → General: items 21 and 22.
+  - Then a read-back from a machine without this proxy, for items 19, 21 and 22.
+
+## 18. P3-00 verification after the owner's settings changes (2026-12-12)
+
+The owner reported changing the outstanding settings. This is a fresh read at 2026-12-12T16:06:07Z,
+repeated at 16:07:53Z, with the same results. The automation changed no setting. The session's
+`gh` still goes through the proxy, which refuses the same endpoints as before (HTTP 403).
+
+### What changed since section 17
+
+- **Merge settings (owner):** `allow_merge_commit: false`, `allow_rebase_merge: false`,
+  `allow_squash_merge: true`, `delete_branch_on_merge: true`. All four match the target.
+- **Dependabot security updates (owner):** `dependabot_security_updates` in
+  `security_and_analysis` is `enabled`.
+- **Unchanged and still `disabled`:** `secret_scanning`, `secret_scanning_push_protection`,
+  `secret_scanning_non_provider_patterns` and `secret_scanning_validity_checks`. The API does not
+  say why. Possible causes are a toggle that was not saved, or an organization policy or plan
+  restriction. Only the owner's Settings → Code security page shows which.
+- **Ruleset `29368260`:** byte-identical to section 17, apart from `current_user_can_bypass`. It
+  equals `.github/rulesets/main.json` of this PR, apart from GitHub's two empty defaults.
+
+### Verification matrix (2026-12-12T16:07:53Z)
+
+| #    | Requirement                       | Live state                                                                     | Status                           |
+| ---- | --------------------------------- | ------------------------------------------------------------------------------ | -------------------------------- |
+| 1–10 | Ruleset and `main` protection     | `29368260` active, `refs/heads/main` only, 5 rules, 4 checks @15368, no bypass | Manually configured and verified |
+| 11   | Merge commits disabled            | `allow_merge_commit: false`                                                    | Manually configured and verified |
+| 12   | Rebase merging disabled           | `allow_rebase_merge: false`                                                    | Manually configured and verified |
+| 13   | Squash merging enabled            | `allow_squash_merge: true`                                                     | Already correctly configured     |
+| 14   | Automatic branch deletion         | `delete_branch_on_merge: true`                                                 | Manually configured and verified |
+| 15   | Secret scanning                   | `disabled`                                                                     | Incorrect                        |
+| 16   | Push protection                   | `disabled`                                                                     | Incorrect                        |
+| 17   | Non-provider patterns             | `disabled` (plan eligibility not shown by the API)                             | Incorrect                        |
+| 18   | Validity checks                   | `disabled` (plan eligibility not shown by the API)                             | Incorrect                        |
+| 19   | Dependabot alerts                 | `vulnerability-alerts`: proxy 403                                              | Blocked by proxy                 |
+| 20   | Dependabot security updates       | `security_and_analysis.dependabot_security_updates: enabled`                   | Manually configured and verified |
+| 21   | Actions default permissions       | `actions/permissions/workflow`: proxy 403                                      | Blocked by proxy                 |
+| 22   | Actions cannot create/approve PRs | `actions/permissions/workflow`: proxy 403                                      | Blocked by proxy                 |
+| 23   | Copilot extra approval            | `require_extra_approval_for_unattributed_changes: true`                        | Manually configured and verified |
+
+Item 19 is not inferred from item 20. They are separate settings, and the alerts endpoint was not
+readable.
+
+### P3-00 status: partially complete
+
+- **Open, owner action:**
+  - Items 15–18: check Settings → Code security. If a toggle is unavailable, record the stated plan
+    or policy restriction.
+  - Items 19, 21 and 22: run the read-back of `docs/operations/repository-settings.md` section 4
+    from a machine without this proxy. Record the output here.
