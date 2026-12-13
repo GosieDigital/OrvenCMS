@@ -45,7 +45,7 @@ export async function startTestServer(env: Record<string, string> = {}): Promise
       ORVEN_AUTO_MIGRATE: 'true',
       ORVEN_AUTH_MODE: 'none',
       ORVEN_COOKIE_SECURE: 'false',
-      ORVEN_TRUST_PROXY: 'true',
+      ORVEN_TRUSTED_PROXIES: '127.0.0.1,::1',
       ...env,
     });
     application = createOrvenApplication(config, { logger: createNoopLogger() });

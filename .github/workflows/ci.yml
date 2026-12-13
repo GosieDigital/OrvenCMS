@@ -159,7 +159,8 @@ jobs:
       ORVEN_AUTH_MODE: local
       ORVEN_PORT: '4000'
       # Login rate limits per visitor: the showcase forwards the address in X-Forwarded-For.
-      ORVEN_TRUST_PROXY: 'true'
+      # Only the showcase server on this runner is trusted as a proxy (ADR 0018).
+      ORVEN_TRUSTED_PROXIES: '127.0.0.1,::1'
       ORVEN_E2E_API_URL: http://localhost:4000
       ORVEN_E2E_EMAIL: owner@showcase.test
       ORVEN_E2E_VIEWER_EMAIL: viewer@showcase.test

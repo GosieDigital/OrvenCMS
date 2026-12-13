@@ -28,6 +28,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Security and reliability (production hardening Phase 3)
 
+- **U1, trusted proxies (breaking configuration)**: `X-Forwarded-For` is read only when the
+  socket peer is listed in the new `ORVEN_TRUSTED_PROXIES` (IP addresses and CIDR ranges, empty by
+  default). The header is walked from the right through trusted hops; entries a client added are
+  ignored, malformed entries stop the walk, and `/0` ranges or invalid entries stop the server.
+  `ORVEN_TRUST_PROXY=true`, which trusted every peer, is now refused at start-up; `false` is still
+  accepted. See ADR 0018. The showcase's connected CI job now trusts only the showcase server on
+  the runner (`ORVEN_TRUSTED_PROXIES: '127.0.0.1,::1'`), and the showcase guides name
+  `ORVEN_TRUSTED_PROXIES` instead of the refused setting.
 - **D10, shared sign-in limits (ARC-08 for sign-in, OPS-11)**: login, setup and password-change
   limits are counted in PostgreSQL (migration `0009_rate_limit_counters`, keys hashed), so they
   hold across replicas and restarts. Counting is one atomic upsert on the database clock. If the
