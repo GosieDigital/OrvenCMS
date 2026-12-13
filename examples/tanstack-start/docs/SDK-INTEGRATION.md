@@ -11,7 +11,7 @@ API can do; this page covers how the example uses it.
    The server must run in self-hosted mode (`ORVEN_DEPLOYMENT_MODE=self-hosted`), because the
    showcase signs people in with OrvenCMS password sessions. To let OrvenCMS rate-limit logins
    per visitor rather than per showcase server, list the showcase's address in
-   `ORVEN_TRUSTED_PROXIES` on it (for a local setup, `127.0.0.1,::1`).
+   `ORVEN_TRUSTED_PROXIES` on it (for a local setup, `127.0.0.1,::1`). See `DEPLOYMENT.md`.
 2. Have an account: the owner from the OrvenCMS setup wizard, or one created with
    `pnpm --filter @orven/server admin grant-owner --email … --organization …`. Members added in
    the admin app work too.
@@ -22,14 +22,16 @@ API can do; this page covers how the example uses it.
 ORVEN_SHOWCASE_MODE=connected ORVEN_API_URL=http://localhost:4000 pnpm dev
 ```
 
-| Variable                       | Required  | Meaning                                                                                                                                  |
-| ------------------------------ | --------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `ORVEN_SHOWCASE_MODE`          | prod      | `demo` or `connected`. Defaults to `demo` only in development; production refuses to start without it                                    |
-| `ORVEN_API_URL`                | connected | API base URL without `/v1`, http(s) only                                                                                                 |
-| `ORVEN_SHOWCASE_COOKIE_SECURE` | no        | `true` (default): `__Host-` + `Secure` session cookie; `false` only for plain HTTP off localhost, refused in production (HTTPS required) |
-| `ORVEN_SHOWCASE_TRUST_PROXY`   | no        | `true`: take the visitor's address from `X-Forwarded-For` (behind a proxy only)                                                          |
-| `ORVEN_ORGANIZATION_ID`        | no        | Organization to open first (UUID); otherwise the first membership                                                                        |
-| `ORVEN_LOCALE`                 | no        | Content locale (`de`, `en-GB`); otherwise the organization's default locale                                                              |
+| Variable                               | Required  | Meaning                                                                                                                                  |
+| -------------------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `ORVEN_SHOWCASE_MODE`                  | prod      | `demo` or `connected`. Defaults to `demo` only in development; production refuses to start without it                                    |
+| `ORVEN_API_URL`                        | connected | API base URL without `/v1`, http(s) only                                                                                                 |
+| `ORVEN_SHOWCASE_COOKIE_SECURE`         | no        | `true` (default): `__Host-` + `Secure` session cookie; `false` only for plain HTTP off localhost, refused in production (HTTPS required) |
+| `ORVEN_SHOWCASE_TRUSTED_PROXIES`       | no        | Proxies (IPs, CIDR ranges) whose `X-Forwarded-For` is read; empty by default                                                             |
+| `ORVEN_SHOWCASE_SIGNIN_LIMIT`          | no        | Failed sign-ins per visitor and window before the showcase refuses (default 5)                                                           |
+| `ORVEN_SHOWCASE_SIGNIN_WINDOW_SECONDS` | no        | Pre-limit window in seconds (default 900)                                                                                                |
+| `ORVEN_ORGANIZATION_ID`                | no        | Organization to open first (UUID); otherwise the first membership                                                                        |
+| `ORVEN_LOCALE`                         | no        | Content locale (`de`, `en-GB`); otherwise the organization's default locale                                                              |
 
 Invalid settings stop the server with a list of problems that names each variable and never
 echoes its value (`src/server/config.server.ts`).

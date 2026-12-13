@@ -30,8 +30,9 @@ if (!['localhost', '127.0.0.1', '::1'].includes(host)) {
  * deletes its own entries and images.
  *
  * Every test sends its own `X-Forwarded-For` address, and the showcase runs with
- * ORVEN_SHOWCASE_TRUST_PROXY=true, so OrvenCMS (which must list the showcase in ORVEN_TRUSTED_PROXIES)
- * rate-limits sign-ins per test, as it would per visitor behind a proxy.
+ * ORVEN_SHOWCASE_TRUSTED_PROXIES=127.0.0.1,::1 (Playwright connects from localhost), so OrvenCMS
+ * (which must list the showcase in ORVEN_TRUSTED_PROXIES) rate-limits sign-ins per test, as it
+ * would per visitor behind a proxy. The showcase's own pre-limit (S2) is per test address as well.
  */
 export default defineConfig({
   testDir: './e2e/connected',
@@ -52,7 +53,7 @@ export default defineConfig({
     env: {
       ORVEN_SHOWCASE_MODE: 'connected',
       ORVEN_API_URL: apiUrl,
-      ORVEN_SHOWCASE_TRUST_PROXY: 'true',
+      ORVEN_SHOWCASE_TRUSTED_PROXIES: '127.0.0.1,::1',
       ...(process.env.ORVEN_RUNTIME && { ORVEN_RUNTIME: process.env.ORVEN_RUNTIME }),
     },
   },

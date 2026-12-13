@@ -32,8 +32,8 @@ _Prepared_, _Not yet implemented_.
   not enforced). Do not expose it on a network.
 - **Connected sign-in is self-hosted only:** OrvenCMS password sessions. Cloud mode (OIDC only)
   is refused with an explanation. Login rate limits are per client IP in OrvenCMS, so list the
-  showcase in `ORVEN_TRUSTED_PROXIES` there or all visitors share one budget. See `AUTHENTICATION.md` and
-  `SECURITY.md`.
+  showcase in `ORVEN_TRUSTED_PROXIES` there or all visitors share one budget. The showcase adds
+  its own per-visitor pre-limit (S2). See `DEPLOYMENT.md` and `SECURITY.md`.
 - **An ended session loses unsaved editor changes:** the redirect to sign-in skips the
   unsaved-changes prompt, because nothing can be saved without a session.
 - **Connected mode follows the API's limits:** no search, sort or totals; no collections,
