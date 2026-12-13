@@ -8,7 +8,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { ALICE, ORG_A, ORG_B, ORG_FOREIGN, VICTOR, createFakeOrven } from '../../test/fake-orven';
 import type { FakeOrvenOptions } from '../../test/fake-orven';
 import type { ConnectedDraft } from '../../lib/orven';
-import { NoOrganizationError, buildOrvenClient, selectOrvenContext } from './client.server';
+import {
+  NoOrganizationError,
+  TabContextChangedError,
+  assertTabUser,
+  buildOrvenClient,
+  selectOrvenContext,
+} from './client.server';
 import { signIn } from './auth.server';
 import {
   changeEntry,
@@ -128,6 +134,69 @@ describe('workspace resolution', () => {
     await expect(client.organizations.get(ORG_A)).rejects.toMatchObject({ status: 404 });
     const alice = await context(ALICE);
     expect(alice.organizations.map((o) => o.id)).toEqual([ORG_A, ORG_B]);
+  });
+
+  describe('per-tab organization (strict, Phase 3A.1 F7)', () => {
+    const select = async (who: typeof ALICE | typeof VICTOR, requested: string) => {
+      const { signedIn } = setup();
+      const { client } = await signedIn(who);
+      return selectOrvenContext(
+        client,
+        { defaultOrganizationId: ORG_A, locale: undefined },
+        requested,
+        { strict: true },
+      );
+    };
+
+    it('uses the organization the tab names when the user is a member', async () => {
+      expect((await select(ALICE, ORG_B)).organization.id).toBe(ORG_B);
+      expect((await select(ALICE, ORG_A)).organization.id).toBe(ORG_A);
+    });
+
+    it('refuses instead of falling back for an organization the user is not a member of', async () => {
+      // Victor is a member of ORG_B only. A lenient (cookie) lookup would fall back to ORG_B;
+      // a tab that named ORG_A must not silently read or write ORG_B.
+      await expect(select(VICTOR, ORG_A)).rejects.toBeInstanceOf(TabContextChangedError);
+      await expect(select(ALICE, ORG_FOREIGN)).rejects.toMatchObject({ reason: 'workspace' });
+    });
+
+    it('refuses a malformed organization id without asking OrvenCMS', async () => {
+      const { signedIn, fake } = setup();
+      const { client } = await signedIn(ALICE);
+      const before = fake.calls.length;
+      for (const bad of ['', 'not-a-uuid', `${ORG_A} `, '../organizations']) {
+        await expect(
+          selectOrvenContext(client, { defaultOrganizationId: ORG_A, locale: undefined }, bad, {
+            strict: true,
+          }),
+        ).rejects.toBeInstanceOf(TabContextChangedError);
+      }
+      expect(fake.calls.length).toBe(before);
+    });
+
+    it('keeps the lenient fallback for the cookie', async () => {
+      const { context } = setup({}, ORG_A);
+      expect((await context(VICTOR)).organization.id).toBe(ORG_B);
+    });
+  });
+
+  describe('per-tab user (Phase 3A.1 F8)', () => {
+    it('accepts a tab without a user and a tab of the same user', async () => {
+      const { session } = await setup().signedIn(ALICE);
+      expect(() => assertTabUser(session, undefined)).not.toThrow();
+      expect(() => assertTabUser(session, session.userId)).not.toThrow();
+    });
+
+    it('refuses a tab that shows another user than the session', async () => {
+      const { session } = await setup().signedIn(VICTOR);
+      expect(() => assertTabUser(session, ALICE.id)).toThrow(TabContextChangedError);
+      expect(() => assertTabUser(session, '')).toThrow(TabContextChangedError);
+      try {
+        assertTabUser(session, ALICE.id);
+      } catch (error) {
+        expect(error).toMatchObject({ reason: 'account' });
+      }
+    });
   });
 
   it('sends the CSRF token of the session on unsafe requests only', async () => {
@@ -409,7 +478,12 @@ describe('errors', () => {
       client: buildOrvenClient(
         { apiUrl: API },
         {
-          session: { apiCookie: 'orven_session', token: 'x'.repeat(43), csrfToken: 'y'.repeat(43) },
+          session: {
+            apiCookie: 'orven_session',
+            userId: '01a00000-0000-7000-8000-000000000001',
+            token: 'x'.repeat(43),
+            csrfToken: 'y'.repeat(43),
+          },
           fetch: offline.fetch,
         },
       ),

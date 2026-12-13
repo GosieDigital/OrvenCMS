@@ -4,16 +4,18 @@ import {
   decodeSession,
   encodeSession,
   extractApiSession,
+  organizationCookieName,
   sessionCookieName,
 } from './session.server';
 
 const TOKEN = 'a'.repeat(43);
 const CSRF = 'B-_9'.repeat(11);
+const USER = '01a00000-0000-7000-8000-000000000001';
 
 describe('session cookie value', () => {
   it('round-trips both OrvenCMS cookie names', () => {
     for (const apiCookie of ['__Host-orven_session', 'orven_session'] as const) {
-      const session = { apiCookie, token: TOKEN, csrfToken: CSRF };
+      const session = { apiCookie, userId: USER, token: TOKEN, csrfToken: CSRF };
       expect(decodeSession(encodeSession(session))).toEqual(session);
     }
   });
@@ -23,13 +25,17 @@ describe('session cookie value', () => {
       undefined,
       '',
       TOKEN,
+      // v1 (no user) from before Phase 3A.1: sign in again.
+      `v1.h.${TOKEN}.${CSRF}`,
       `v2.h.${TOKEN}.${CSRF}`,
-      `v1.x.${TOKEN}.${CSRF}`,
-      `v1.h.${TOKEN}`,
-      `v1.h.short.${CSRF}`,
-      `v1.h.${TOKEN}.${CSRF}.extra`,
-      `v1.h.${TOKEN};admin=1.${CSRF}`,
-      `v1.h.${TOKEN}.${CSRF}\n`,
+      `v2.x.${USER}.${TOKEN}.${CSRF}`,
+      `v2.h.not-a-user.${TOKEN}.${CSRF}`,
+      `v2.h.${USER.toUpperCase()}.${TOKEN}.${CSRF}`,
+      `v2.h.${USER}.${TOKEN}`,
+      `v2.h.${USER}.short.${CSRF}`,
+      `v2.h.${USER}.${TOKEN}.${CSRF}.extra`,
+      `v2.h.${USER}.${TOKEN};admin=1.${CSRF}`,
+      `v2.h.${USER}.${TOKEN}.${CSRF}\n`,
     ]) {
       expect(decodeSession(value)).toBeUndefined();
     }
@@ -61,6 +67,8 @@ describe('extractApiSession', () => {
 describe('cookie policy', () => {
   it('uses a __Host- cookie that is HttpOnly, Secure, SameSite=Lax and host-only', () => {
     expect(sessionCookieName({ cookieSecure: true })).toBe('__Host-orven_showcase_session');
+    // Sibling subdomains cannot set a __Host- organization preference (Phase 3A.1, S6).
+    expect(organizationCookieName({ cookieSecure: true })).toBe('__Host-orven_organization');
     expect(cookieAttributes({ cookieSecure: true })).toEqual({
       httpOnly: true,
       secure: true,
@@ -71,6 +79,7 @@ describe('cookie policy', () => {
 
   it('drops only Secure (and the prefix it requires) for plain-HTTP development', () => {
     expect(sessionCookieName({ cookieSecure: false })).toBe('orven_showcase_session');
+    expect(organizationCookieName({ cookieSecure: false })).toBe('orven_organization');
     expect(cookieAttributes({ cookieSecure: false })).toMatchObject({
       httpOnly: true,
       secure: false,

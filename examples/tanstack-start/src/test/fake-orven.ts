@@ -24,10 +24,14 @@ export const ORG_B = '01a00000-0000-7000-8000-00000000000b';
 export const ORG_FOREIGN = '01a00000-0000-7000-8000-0000000000ff';
 
 /** Alice: editor in ORG_A (permissions configurable) and ORG_B. */
-export const ALICE = { id: 'user-alice', email: 'alice@example.com', password: 'alice-password-1' };
+export const ALICE = {
+  id: '01b00000-0000-7000-8000-0000000000a1',
+  email: 'alice@example.com',
+  password: 'alice-password-1',
+};
 /** Victor: viewer in ORG_B only. */
 export const VICTOR = {
-  id: 'user-victor',
+  id: '01b00000-0000-7000-8000-0000000000b1',
   email: 'victor@example.com',
   password: 'victor-pass-123',
 };

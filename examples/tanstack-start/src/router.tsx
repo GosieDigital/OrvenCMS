@@ -4,7 +4,7 @@ import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query
 import { routeTree } from './routeTree.gen';
 import { RouteError } from './components/app/route-states';
 import { NotFound } from './components/app/not-found';
-import { signInReason, withReturnPath } from './lib/session-redirect';
+import { isSessionChanged, signInReason, withReturnPath } from './lib/session-redirect';
 
 export interface RouterContext {
   queryClient: QueryClient;
@@ -17,11 +17,13 @@ export function getRouter() {
   // saving?" prompt (nothing can be saved without a session), and drops every cached response
   // of the ended session once the sign-in page is showing. This replaces the SSR Query
   // integration's own redirect handling (`handleRedirects: false` below), which would navigate
-  // first, without the return path and through the prompt.
+  // first, without the return path and through the prompt. A redirect to `/session-changed`
+  // (another tab changed the account, or this tab's organization is gone) is handled the same
+  // way, without a return path: the cached data belongs to a context this tab no longer has.
   let endingSession = false;
   const onError = (error: unknown) => {
     if (typeof window === 'undefined' || !isRedirect(error)) return;
-    if (!signInReason(error)) {
+    if (!signInReason(error) && !isSessionChanged(error)) {
       error.options._fromLocation = router.state.location;
       void router.navigate(router.resolveRedirect(error).options);
       return;
