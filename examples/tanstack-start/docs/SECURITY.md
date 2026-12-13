@@ -91,8 +91,10 @@ Authentication details are in `AUTHENTICATION.md`.
   carry no frame headers; they are scripts, styles and fonts, not documents. Behind a proxy,
   keep these headers or set the same values there.
 - **Cloud mode and OIDC** are not supported (see `AUTHENTICATION.md`).
-- **Demo mode** has no authentication by design. Its workspace and sidebar cookies are
-  `HttpOnly; SameSite=Lax` but not `Secure`, so the demo works over plain HTTP. Run it on
+- **Demo mode** has no authentication by design. Its workspace cookie is
+  `HttpOnly; SameSite=Lax` but not `Secure`, so the demo works over plain HTTP. The
+  `sidebar_state` cookie (both modes) is set by browser script and holds only the sidebar's open
+  state, so it is not `HttpOnly` either. Run it on
   localhost or a trusted network. A production server runs the demo only when
   `ORVEN_SHOWCASE_MODE=demo` is set explicitly, and then logs a warning at start-up.
 - **`vite preview`** is not a hardened production server. Put a real server and TLS in front
@@ -101,29 +103,36 @@ Authentication details are in `AUTHENTICATION.md`.
 
 ## Login rate limits: deployment matrix
 
-OrvenCMS picks the client address with `ORVEN_TRUST_PROXY`: `true` takes the right-most
-`X-Forwarded-For` entry, `false` takes the socket address. The showcase forwards what it
-believes is the visitor's address in `X-Forwarded-For` (the socket address, or the right-most
-entry it received when `ORVEN_SHOWCASE_TRUST_PROXY=true`).
+OrvenCMS picks the client address with `ORVEN_TRUSTED_PROXIES` (core ADR 0018): when the socket
+peer is listed, it walks `X-Forwarded-For` from the right past listed hops; otherwise it takes the
+socket address and ignores the header. "Showcase listed" below means the showcase's address is in
+`ORVEN_TRUSTED_PROXIES`. The showcase forwards what it believes is the visitor's address in
+`X-Forwarded-For` (the socket address, or the right-most entry it received when
+`ORVEN_SHOWCASE_TRUST_PROXY=true`).
 
-| Showcase trust | OrvenCMS trust | Topology                                                       | Bucket OrvenCMS uses                    | Verdict                    |
-| -------------- | -------------- | -------------------------------------------------------------- | --------------------------------------- | -------------------------- |
-| any            | `false`        | any                                                            | the showcase server: shared by everyone | shared budget              |
-| `false`        | `true`         | visitors → proxy → showcase                                    | the proxy: shared by everyone           | shared budget              |
-| `true`         | `true`         | visitors reach the showcase directly                           | whatever the visitor writes in XFF      | **spoofable**              |
-| `true`         | `true`         | visitors → CDN → proxy → showcase                              | the CDN edge                            | shared per edge            |
-| `true`         | `true`         | OrvenCMS also reachable by others                              | whatever those clients send             | **spoofable**              |
-| `true`         | `true`         | visitors → one appending proxy → showcase → OrvenCMS (private) | the visitor                             | **the only correct setup** |
+| Showcase trust | OrvenCMS trust    | Topology                                                       | Bucket OrvenCMS uses                    | Verdict                                           |
+| -------------- | ----------------- | -------------------------------------------------------------- | --------------------------------------- | ------------------------------------------------- |
+| any            | showcase unlisted | any                                                            | the showcase server: shared by everyone | shared budget                                     |
+| `false`        | showcase listed   | visitors → proxy → showcase                                    | the proxy: shared by everyone           | shared budget                                     |
+| `true`         | showcase listed   | visitors reach the showcase directly                           | whatever the visitor writes in XFF      | **spoofable**                                     |
+| `true`         | showcase listed   | visitors → CDN → proxy → showcase                              | the CDN edge                            | shared per edge                                   |
+| `true`         | showcase listed   | OrvenCMS also reachable by others                              | others: their own socket address        | per client, unless from a listed address (step 3) |
+| `true`         | showcase listed   | visitors → one appending proxy → showcase → OrvenCMS (private) | the visitor                             | **the only correct setup**                        |
 
 The working setup:
 
 1. Exactly one proxy in front of the showcase, which appends the peer address to
    `X-Forwarded-For`. Set `ORVEN_SHOWCASE_TRUST_PROXY=true`.
 2. The showcase reaches OrvenCMS over a private network, not through OrvenCMS's public proxy.
-   Set `ORVEN_TRUST_PROXY=true` on OrvenCMS.
-3. Only the showcase can reach that OrvenCMS port. Otherwise anyone can send a forged
-   `X-Forwarded-For` to it.
+   List the showcase's address in `ORVEN_TRUSTED_PROXIES` on OrvenCMS, and nothing broader.
+3. Only the showcase can reach that OrvenCMS port. OrvenCMS reads `X-Forwarded-For` only from
+   listed peers, so never list an address other clients share (such as a Docker gateway that
+   relays every local connection).
 
-With two proxy hops, the right-most entry is the inner proxy. Neither side supports a list of
-trusted proxies yet (see `PHASE-3A-REMEDIATION.md`, U1). The limiter also lives in memory per
-OrvenCMS process, so several OrvenCMS replicas each keep their own budget (ARC-08).
+With two proxy hops, the right-most entry is the inner proxy. OrvenCMS takes a list of trusted
+proxies (`ORVEN_TRUSTED_PROXIES`); the showcase does not yet (see `PHASE-3A-REMEDIATION.md`,
+U1). The limiter also lives in memory per OrvenCMS process, so several OrvenCMS replicas each
+keep their own budget (ARC-08).
+
+Topologies, local development, multiple instances and production notes:
+[`DEPLOYMENT.md`](DEPLOYMENT.md).

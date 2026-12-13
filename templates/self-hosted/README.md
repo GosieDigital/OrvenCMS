@@ -31,8 +31,8 @@ What you need to provide:
   and `ORVEN_SETUP_TOKEN` (required in production before setup can run). Nothing secret is hardcoded in the compose file; missing
   values stop `docker compose` with an error. Never commit `orven.env` (it is git-ignored).
 - **TLS termination.** Put a reverse proxy (Caddy, Traefik, nginx) in front of port 3000. Session
-  cookies are `Secure`, so browsers need HTTPS. Set `ORVEN_PUBLIC_URL` and, behind exactly one
-  proxy, `ORVEN_TRUST_PROXY=true`.
+  cookies are `Secure`, so browsers need HTTPS. Set `ORVEN_PUBLIC_URL` and list the proxy's address
+  in `ORVEN_TRUSTED_PROXIES` (see `docs/guides/docker-deployment.md`).
 - **Backups** of the database (`pg_dump`) and the `media` volume, taken together.
 
 Everyday commands:
