@@ -25,6 +25,19 @@ export type SignInResult = ServiceResult<{
 const LOGIN_PATH = '/v1/auth/login';
 
 /**
+ * Adds the known-device token as the API's device cookie, but only to `POST /v1/auth/login`
+ * (ADR-0002). Every other request is returned unchanged, so the token cannot reach another
+ * endpoint even if the sign-in client someday makes more than one call.
+ */
+export function withDeviceCookie(request: Request, device: StoredDevice | undefined): Request {
+  if (!device || request.method !== 'POST') return request;
+  if (!new URL(request.url).pathname.endsWith(LOGIN_PATH)) return request;
+  const headers = new Headers(request.headers);
+  headers.set('cookie', `${device.apiCookie}=${device.token}`);
+  return new Request(request, { headers });
+}
+
+/**
  * Signs a visitor in with `POST /v1/auth/login` through the SDK. The SDK's `fetch` hook reads
  * the session token from `Set-Cookie` (the API never puts it in the body); the CSRF token comes
  * from the response body. Every call creates a new OrvenCMS session, so a session id can never
@@ -43,13 +56,7 @@ export async function signIn(
   const baseFetch = clientOptions.fetch ?? globalThis.fetch.bind(globalThis);
   let setCookies: string[] = [];
   const capturingFetch: typeof globalThis.fetch = async (input, init) => {
-    let request = new Request(input, init);
-    if (device && request.method === 'POST' && new URL(request.url).pathname.endsWith(LOGIN_PATH)) {
-      const headers = new Headers(request.headers);
-      headers.set('cookie', `${device.apiCookie}=${device.token}`);
-      request = new Request(request, { headers });
-    }
-    const response = await baseFetch(request);
+    const response = await baseFetch(withDeviceCookie(new Request(input, init), device));
     setCookies = response.headers.getSetCookie();
     return response;
   };
