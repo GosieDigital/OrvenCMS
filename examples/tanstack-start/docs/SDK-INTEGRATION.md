@@ -10,7 +10,8 @@ API can do; this page covers how the example uses it.
    `ORVEN_PORT=4000` in the server's `.env`. The examples below assume port 4000.
    The server must run in self-hosted mode (`ORVEN_DEPLOYMENT_MODE=self-hosted`), because the
    showcase signs people in with OrvenCMS password sessions. To let OrvenCMS rate-limit logins
-   per visitor rather than per showcase server, set `ORVEN_TRUST_PROXY=true` on it.
+   per visitor rather than per showcase server, list the showcase's address in
+   `ORVEN_TRUSTED_PROXIES` on it (for a local setup, `127.0.0.1,::1`).
 2. Have an account: the owner from the OrvenCMS setup wizard, or one created with
    `pnpm --filter @orven/server admin grant-owner --email … --organization …`. Members added in
    the admin app work too.

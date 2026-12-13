@@ -17,7 +17,7 @@ export function getConnectedConfig(): ConnectedConfig {
 export interface ClientOptions {
   /** The visitor's OrvenCMS session. Omitted only for sign-in itself. */
   session?: StoredSession | undefined;
-  /** The visitor's address, forwarded so OrvenCMS rate-limits per visitor (`ORVEN_TRUST_PROXY`). */
+  /** The visitor's address, forwarded so OrvenCMS rate-limits per visitor (`ORVEN_TRUSTED_PROXIES`). */
   forwardedFor?: string | undefined;
   /** The visitor's user agent, which OrvenCMS records on new sessions. */
   userAgent?: string | undefined;
