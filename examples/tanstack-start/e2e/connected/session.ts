@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto';
 import type { BrowserContext, Page } from '@playwright/test';
-import { expect, open } from '../fixtures';
+import { expect, open, test } from '../fixtures';
+import { checkPrerequisite, prerequisitesRequired } from '../prerequisites';
 
 export const API = process.env.ORVEN_E2E_API_URL ?? '';
 export const OWNER = {
@@ -12,6 +13,27 @@ export const VIEWER =
   process.env.ORVEN_E2E_VIEWER_EMAIL && process.env.ORVEN_E2E_VIEWER_PASSWORD
     ? { email: process.env.ORVEN_E2E_VIEWER_EMAIL, password: process.env.ORVEN_E2E_VIEWER_PASSWORD }
     : undefined;
+
+/**
+ * Skips the current test when a prerequisite is missing, or fails it under ORVEN_E2E_STRICT=true
+ * (the CI job), so a missing account or grant cannot turn a required check green.
+ */
+export function requirePrerequisite(present: boolean, reason: string): void {
+  checkPrerequisite(present, reason, {
+    strict: prerequisitesRequired(),
+    skip: (why) => test.skip(true, why),
+  });
+}
+
+/** The viewer account, or skip (locally) / fail (CI) when it is not configured. */
+export function requireViewer(): { email: string; password: string } {
+  requirePrerequisite(
+    VIEWER !== undefined,
+    'set ORVEN_E2E_VIEWER_EMAIL and ORVEN_E2E_VIEWER_PASSWORD (a viewer in the same organization)',
+  );
+  if (!VIEWER) throw new Error('unreachable: requirePrerequisite skipped or failed the test');
+  return VIEWER;
+}
 
 export const SESSION_COOKIE = '__Host-orven_showcase_session';
 export const ORGANIZATION_COOKIE = '__Host-orven_organization';
@@ -77,16 +99,25 @@ export async function apiSession() {
 
 export const SECOND_ORG = 'Showcase Second Org';
 
+/** Why a test that switches organizations could not run. */
+export const TWO_ORGANIZATIONS =
+  'the account must belong to two organizations (grant platform:create-organization to the owner)';
+
 /**
  * A second organization for the switcher. Needs the platform:create-organization grant on the
- * owner (`pnpm --filter @orven/server admin platform-grant`); without it, tests that need two
- * organizations skip themselves.
+ * owner (`pnpm --filter @orven/server admin platform-grant`). Without it, tests that need two
+ * organizations skip locally and fail under ORVEN_E2E_STRICT=true (CI).
  */
 export async function ensureSecondOrganization() {
   const api = await apiSession();
   const { data } = await api.get<{ data: { name: string }[] }>('/v1/organizations');
   if (!data.some((org) => org.name === SECOND_ORG)) {
-    await api.call('POST', '/v1/organizations', { name: SECOND_ORG });
+    const created = await api.call('POST', '/v1/organizations', { name: SECOND_ORG });
+    if (!created.ok && prerequisitesRequired()) {
+      throw new Error(
+        `Creating "${SECOND_ORG}" failed with ${String(created.status)}: the owner needs platform:create-organization.`,
+      );
+    }
   }
   await api.logout();
 }
